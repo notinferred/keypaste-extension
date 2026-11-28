@@ -18,7 +18,10 @@ kpxcFields.getAllCombinations = async function(inputs) {
             continue;
         }
 
-        if (input.getLowerCaseAttribute('type') === 'password') {
+        if (kpxcCodeFields.isCodeField(input)) {
+            // A one-time code is never a username, nor a password when the site masks it
+            continue;
+        } else if (input.getLowerCaseAttribute('type') === 'password') {
             const combination = {
                 username: (!usernameField || usernameField.size < 1) ? null : usernameField,
                 password: input,
@@ -28,9 +31,6 @@ kpxcFields.getAllCombinations = async function(inputs) {
 
             combinations.push(kpxcFields.getExistingCombination(combination));
             usernameField = null;
-        } else if (kpxcCodeFields.isCodeField(input)) {
-            // A one-time code is never a username
-            continue;
         } else {
             usernameField = input;
         }

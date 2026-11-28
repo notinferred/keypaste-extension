@@ -243,3 +243,66 @@ test('The relay saying keypaste is not running is told apart from locked', async
     });
     expect(running).toEqual([ [ false, true ], [ true, true ] ]);
 });
+
+// 8.6: a username-only page releases no password, and the password and then the code continue it with no pick; the founder's
+// Linode case, login.linode.com asking the username first and the password on its next page, is this split sign-in.
+test('A split sign-in continues the tab\'s last fill once each for its password and its code, on the same site, within keypaste\'s window', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const uuid = '0123456789abcdef0123456789abcdef';
+        const tab = { id: 9, url: 'https://login.example.com/username' };
+        const asked = [];
+        keepass.features = [ 'fill', 'continued', 'frames' ];
+        keepass.keyRing = { hash: { id: 'pairing', key: 'identification-key' } };
+        keepass.isConnected = true;
+        keepass.serverPublicKey = 'server-key';
+        keepass.isDatabaseClosed = false;
+        keepass.getCryptoKey = () => [ 'pairing' ];
+        keepass.getCryptoKeys = () => [];
+        keepass.ask = async (action, _tab, data) => {
+            asked.push({ action, fill: data.fill, continued: data.continued, uuid: data.uuid });
+            const continuation = { continueSite: 'example.com', continueSeconds: 120 };
+            return action === 'get-totp'
+                ? { message: { totp: '482913', ...continuation } }
+                : { message: { entries: [ { uuid, login: 'dana', password: data.fill === 'username' ? '' : 's3cret', name: 'Example' } ], ...continuation } };
+        };
+
+        const picked = await page.fillLogin(tab, [ uuid, '', 'username' ], { url: tab.url, frameId: 0 });
+        const password = await page.continueLogin({ ...tab, url: 'https://login.example.com/password' }, [ 'password', '' ], { url: 'https://login.example.com/password', frameId: 0 });
+        const again = await page.continueLogin({ ...tab, url: 'https://login.example.com/password' }, [ 'password', '' ], { url: 'https://login.example.com/password', frameId: 0 });
+        const code = await page.continueLogin({ ...tab, url: 'https://example.com/verify' }, [ 'totp', '' ], { url: 'https://example.com/verify', frameId: 0 });
+        const elsewhere = await page.continueLogin({ ...tab, url: 'https://example.org/verify' }, [ 'totp', '' ], { url: 'https://example.org/verify', frameId: 0 });
+        return { picked: [ picked.login, picked.password ], password: password?.password, again, code: code?.totp, elsewhere, asked };
+    });
+
+    expect(result.picked).toEqual([ 'dana', '' ]);
+    expect(result.password).toBe('s3cret');
+    expect(result.again).toBeNull();
+    expect(result.code).toBe('482913');
+    expect(result.elsewhere).toBeNull();
+    expect(result.asked).toEqual([
+        { action: 'get-login', fill: 'username', continued: undefined, uuid: '0123456789abcdef0123456789abcdef' },
+        { action: 'get-login', fill: 'password', continued: 'true', uuid: '0123456789abcdef0123456789abcdef' },
+        { action: 'get-totp', fill: undefined, continued: 'true', uuid: '0123456789abcdef0123456789abcdef' },
+    ]);
+});
+
+test('With a keypaste that offers no continued fill, nothing is continued and the pick asks as 1.0.0 did', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const uuid = '0123456789abcdef0123456789abcdef';
+        const tab = { id: 10, url: 'https://login.example.com/username' };
+        const asked = [];
+        keepass.features = [];
+        keepass.getCryptoKey = () => [ 'pairing' ];
+        keepass.getCryptoKeys = () => [];
+        keepass.ask = async (action, _tab, data) => {
+            asked.push(Object.keys(data).sort().join(' '));
+            return { message: { entries: [ { uuid, login: 'dana', password: 's3cret', name: 'Example' } ] } };
+        };
+        await page.fillLogin(tab, [ uuid, '', 'username' ], { url: tab.url, frameId: 0 });
+        const continued = await page.continueLogin(tab, [ 'password', '' ], { url: tab.url, frameId: 0 });
+        return { asked, continued };
+    });
+
+    expect(result.asked).toEqual([ 'action id keys url uuid' ]);
+    expect(result.continued).toBeNull();
+});

@@ -19,6 +19,8 @@ kpxc.combinations = [];
 kpxc.credentials = [];
 kpxc.databaseState = DatabaseState.DISCONNECTED;
 kpxc.detectedFields = 0;
+// What keypaste advertised, as the background last heard it.
+kpxc.features = [];
 kpxc.improvedFieldDetectionEnabledForPage = false;
 kpxc.inputs = [];
 kpxc.settings = {};
@@ -73,6 +75,7 @@ kpxc.detectDatabaseChange = async function(response) {
             const settings = await sendMessage('load_settings');
             kpxc.settings = settings;
             kpxc.databaseState = DatabaseState.UNLOCKED;
+            kpxc.features = (await sendMessage('get_status', [ true ]))?.features ?? [];
 
             await kpxc.initCredentialFields();
             kpxcIcons.switchIcons();
@@ -306,13 +309,14 @@ kpxc.passwordFilledWithExceptions = async function(currentForm) {
     return await sendMessage('password_get_filled');
 };
 
-// Asks keypaste for the names of this page's logins, which a click on the field icon shows; the frame of another site gets none.
-kpxc.listLogins = async function() {
+// Asks keypaste for the names of this page's logins, which a click on the field icon shows; a frame keypaste is not asked about gets
+// none, and without askTrust keypaste asks the person nothing about a frame of another site.
+kpxc.listLogins = async function({ askTrust = true } = {}) {
     if (!await isIframeAllowed()) {
         return { state: 'frame', entries: [] };
     }
 
-    const answer = await sendMessage('list_logins', [ kpxc.submitUrl ]) ?? { state: 'disconnected' };
+    const answer = await sendMessage('list_logins', [ kpxc.submitUrl, { askTrust } ]) ?? { state: 'disconnected' };
     kpxc.credentials = answer.entries ?? [];
     kpxc.initLoginPopup();
     return answer;
@@ -337,6 +341,7 @@ kpxc.triggerActivatedTab = async function() {
 kpxc.updateDatabaseState = async function() {
     const res = await sendMessage('get_status', [ true ]);
 
+    kpxc.features = res.features ?? [];
     if (!res.keypasteAvailable) {
         kpxc.databaseState = DatabaseState.DISCONNECTED;
         return;
@@ -372,6 +377,49 @@ kpxc.usePredefinedSites = function() {
             kpxc.improvedFieldDetectionEnabledForPage = true;
         }
     }
+};
+
+// The login field the fill shortcut opens the list on when no field has the focus: the first form's username in the page, or
+// its password when it shows no username, as the field icon is placed.
+kpxc.firstLoginField = function() {
+    const usable = (field) => field && !field.disabled && !field.readOnly && kpxcFields.isVisible(field);
+    const fields = kpxc.combinations
+        .map(c => usable(c.username) ? c.username : usable(c.password) ? c.password : null)
+        .filter(Boolean);
+    fields.sort((a, b) => a === b ? 0 : (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    return fields[0];
+};
+
+// The field the fill shortcut, which reaches every frame of the tab, opens the list in: in the document holding the focus, or
+// the top one when the browser's own window holds it, so one list opens; the focused field, or else the first login field. A
+// focused field the person cannot see or type in, which a page can focus unseen, gets nothing.
+kpxc.shortcutField = function() {
+    const active = document.activeElement;
+    if (active instanceof HTMLIFrameElement || active instanceof HTMLFrameElement) {
+        return undefined;
+    }
+
+    if (!document.hasFocus() && window.self !== window.top) {
+        return undefined;
+    }
+
+    if (!(active instanceof HTMLInputElement)) {
+        return kpxc.firstLoginField();
+    }
+
+    return kpxcFields.isVisible(active) && !active.readOnly && !active.disabled ? active : undefined;
+};
+
+// The browser's own shortcut, which the page cannot press, does what a click on the field's key icon does: it continues the tab's
+// last fill there, or opens what the field offers. Reaching, the page's background found no field where the focus is, so this frame's
+// first login field is used, and a frame keypaste would not fill without asking shows nothing. Says whether it acted.
+kpxc.openFromShortcut = async function(reaching = false) {
+    const field = reaching ? kpxc.firstLoginField() : kpxc.shortcutField();
+    if (!field) {
+        return false;
+    }
+
+    return await kpxcIcons.activate(field, { continuing: true, reaching: reaching && window.self !== window.top });
 };
 
 /**
@@ -434,10 +482,7 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
             }
             kpxcFill.fillFromPopup(req.uuid);
         } else if (req.action === 'fill_username_password') {
-            // The browser's own shortcut, which the page cannot press, opens the list as the field icon does.
-            if (document.activeElement instanceof HTMLInputElement) {
-                await kpxcIcons.activate(document.activeElement);
-            }
+            return await kpxc.openFromShortcut(req.reaching === true);
         } else if (req.action === 'frame_message') {
             if (req.args?.[0] === 'notification_from_frame' && window.self === window.top) {
                 // Handle notification from iframe in top window
@@ -468,6 +513,7 @@ kpxc.reconnect = async function() {
     return true;
 };
 
+// Whether this frame may ask keypaste: the background decides from the browser's own word for the tab and the frame.
 const isIframeAllowed = async function() {
     sendMessage('iframe_detected', false);
 
@@ -477,12 +523,12 @@ const isIframeAllowed = async function() {
         return false;
     }
 
-    const allowed = await sendMessage('is_iframe_allowed', [ window.location.href ]);
+    const allowed = await sendMessage('is_iframe_allowed');
     if (allowed) {
         return true;
     }
 
-    logDebug(`Error: Credential request ignored from another domain: ${window.self.location.host}`);
+    logDebug(`Error: Credential request ignored from a frame keypaste does not fill: ${window.self.location.host}`);
     sendMessage('iframe_detected', true);
     return false;
 };

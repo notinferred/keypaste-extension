@@ -6,13 +6,20 @@
  */
 const kpxcFill = {};
 
+// What a field's form shows, and so what a pick there asks keypaste to release: only the fields the person can see and type in,
+// since a fill skips a read-only one, as a page that reveals its password field after the username's keeps it until then.
+kpxcFill.partFor = function(combination) {
+    const shown = (input) => Boolean(input) && kpxcFields.isVisible(input) && !input.readOnly;
+    return fillFor(shown(combination?.username), shown(combination?.password));
+};
+
 // The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept.
 kpxcFill.fillPicked = async function(combination, uuid) {
     if (!combination || !uuid) {
         return;
     }
 
-    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl ]);
+    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, kpxcFill.partFor(combination) ]);
     if (login?.uuid !== uuid) {
         kpxcUI.createNotification('warning', tr(login?.locked ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
         return;
@@ -20,6 +27,38 @@ kpxcFill.fillPicked = async function(combination, uuid) {
 
     await sendMessage('page_set_login_id', uuid);
     await kpxcFill.fillLogin(combination, login);
+};
+
+/**
+ * Fills the next part of the tab's last fill into the field the person clicked, with no list and no pick, when keypaste continues
+ * it here: the password into a password field, or the current one-time code into a code field.
+ * @param {HTMLElement} field   The field the person clicked, or the fill shortcut chose
+ * @returns {boolean}           Whether it filled; otherwise the list opens as usual
+ */
+kpxcFill.fillContinued = async function(field) {
+    if (!kpxc.features.includes(Feature.CONTINUED)) {
+        return false;
+    }
+
+    const codeFields = kpxcCodeFields.groupOf(field);
+    if (codeFields.length > 0) {
+        const submitUrl = kpxc.getFormActionUrl({ form: kpxc.getForm(field), username: field, password: null });
+        const answer = await sendMessage('continue_login', [ FillPart.TOTP, submitUrl ]);
+        return answer?.state === 'done' && await kpxcCodeFields.fill(codeFields, answer.totp);
+    }
+
+    const combination = await kpxcFields.getCombination(field);
+    if (!combination?.password || combination.password !== field) {
+        return false;
+    }
+
+    const login = await sendMessage('continue_login', [ FillPart.PASSWORD, kpxc.getFormActionUrl(combination) ]);
+    if (!login?.uuid) {
+        return false;
+    }
+
+    await kpxcFill.fillLogin(combination, login);
+    return true;
 };
 
 // Picked in the toolbar's login popup, the extension's own page
@@ -44,7 +83,7 @@ kpxcFill.fillLogin = async function(combination, login) {
     checkIdenticalPasswordFields(combination);
     checkReadOnlyUsernameField(combination);
 
-    if (combination.password && matchesWithNodeName(combination.password, 'INPUT')) {
+    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT')) {
         // Show a notification if password length exceeds the length defined in input
         if (combination.password.maxLength
             && combination.password.maxLength > 0

@@ -49,6 +49,8 @@ class PasswordOffer extends Autocomplete {
             rows.push({ kind: 'action', icon: 'refresh-cw', text: tr('generatorAnother'), act: 'another' });
         } else if (state === 'locked') {
             rows.push({ kind: 'status', icon: 'lock', text: tr('loginListKeypasteLocked'), button: tr('popupReloadButton'), act: 'another' });
+        } else if (state === 'disconnected') {
+            rows.push({ kind: 'status', icon: 'triangle-alert', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'another' });
         } else if (state === 'unpaired') {
             rows.push({ kind: 'status', icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' });
         } else {

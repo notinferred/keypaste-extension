@@ -1,8 +1,16 @@
 'use strict';
 
-// Names, labels and hints that make a text field a one-time code's.
-const CODE_WORDS = /one.?time|\botp\b|2fa|two.?factor|totp|\bmfa\b|verification.?code|verify.?code|auth(entication|enticator)?.?code|passcode|log.?in.?code|sign.?in.?code|security.?key.?code/i;
+// Words that make a field a one-time code's, read from its names, labels and hints split into words, so mfaCode, mfa_code and
+// "MFA code" read alike.
+const CODE_WORDS = /one.?time|\botp\b|\botc\b|2fa|\btfa\b|two.?factor|2.?step|totp|\bmfa\b|verification.?(code|pin)|verify.?code|auth(entication|enticator)?.?code|passcode|log.?in.?code|sign.?in.?code|security.?key.?code|\bidv.?pin\b|\b2fpin\b/i;
+// Words that say only "code", as Microsoft's (otc, "Code") and Nextcloud's (challenge) sign-ins do: a code field's only when the
+// field is also shaped as one, numeric or limited to a code's length.
+const BARE_CODE_WORDS = /\b(code|challenge|token|pin)\b/i;
+// Words that make a field some other code's.
+const OTHER_CODE_WORDS = /\b(bank|bar|coupon|post(al)?|user(name)?|zip|promo(tional)?|discount|gift|voucher|invite|invitation|referral|country|area|currency|language|captcha|comment|author|error)\b|(en|de)cod(e|ed|er|ing)\b/i;
 const CODE_FIELD_TYPES = [ 'text', 'tel', 'number', null, undefined ];
+// The lengths a field may be limited to and hold a code: Steam's five characters up to ten.
+const CODE_LENGTH = { min: 5, max: 10 };
 // How many one-character boxes a site splits a code into.
 const SPLIT_CODE_BOXES = { min: 4, max: 8 };
 
@@ -13,21 +21,45 @@ const SPLIT_CODE_BOXES = { min: 4, max: 8 };
  */
 const kpxcCodeFields = {};
 
+// A field's names, labels and hints as words: camelCase and snake_case split, so each part is a word of its own.
 const describedAs = function(input) {
     const labels = Array.from(input.labels ?? []).map(label => label.textContent);
     return [ input.name, input.id, input.getAttribute('placeholder'), input.getAttribute('aria-label'), input.getAttribute('title'), ...labels ]
-        .filter(Boolean).join(' ');
+        .filter(Boolean).join(' ')
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/[_.-]+/g, ' ');
 };
 
 const isBox = (input) => CODE_FIELD_TYPES.includes(input.getLowerCaseAttribute('type')) && input.maxLength === 1 && !input.disabled;
 
-// A code field of its own: marked one-time-code, or a text field named or labelled as a code.
+// Whether a field is shaped as a code: numeric, or limited to a code's length.
+const isCodeShaped = function(input) {
+    const numeric = [ 'tel', 'number' ].includes(input.getLowerCaseAttribute('type')) || input.getLowerCaseAttribute('inputmode') === 'numeric';
+    return numeric || (input.maxLength >= CODE_LENGTH.min && input.maxLength <= CODE_LENGTH.max);
+};
+
+/**
+ * A code field of its own: marked one-time-code; or a text field whose words ask for a code, or say only "code" while it is shaped
+ * as one; or a password field whose words ask for a code, as some sites mask theirs, which is then never taken for a password.
+ */
 const isSingleCodeField = function(input) {
-    if (input.getLowerCaseAttribute('autocomplete') === 'one-time-code') {
+    const autocomplete = input.getLowerCaseAttribute('autocomplete') ?? '';
+    if (autocomplete === 'one-time-code') {
         return true;
     }
 
-    return CODE_FIELD_TYPES.includes(input.getLowerCaseAttribute('type')) && input.maxLength !== 1 && CODE_WORDS.test(describedAs(input));
+    const words = describedAs(input);
+    const limited = input.maxLength > 0;
+    if ((limited && (input.maxLength < CODE_LENGTH.min || input.maxLength > CODE_LENGTH.max)) || input.readOnly || autocomplete.startsWith('cc-') || OTHER_CODE_WORDS.test(words)) {
+        return false;
+    }
+
+    const type = input.getLowerCaseAttribute('type');
+    if (type === 'password') {
+        return ![ 'current-password', 'new-password' ].includes(autocomplete) && CODE_WORDS.test(words);
+    }
+
+    return CODE_FIELD_TYPES.includes(type) && (CODE_WORDS.test(words) || (BARE_CODE_WORDS.test(words) && isCodeShaped(input)));
 };
 
 // The boxes a code is split into that hold input, in the page's order: siblings, or each the only field of sibling wrappers.

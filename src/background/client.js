@@ -377,7 +377,9 @@ keepassClient.nativeConnect = function() {
     return keepassClient.nativePort;
 };
 
-function onDisconnected() {
+// The host exited: nothing can answer what waits on its port any more, so each request there is answered as not connected now.
+function onDisconnected(port) {
+    navigator.locks.request('messageBuffer', () => messageBuffer.dropPort(port));
     keepassClient.nativePort = null;
     keepass.isConnected = false;
     keepass.isDatabaseClosed = true;

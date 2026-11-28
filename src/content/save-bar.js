@@ -15,7 +15,7 @@ class SaveBar {
     constructor() {
         this.wrapper = undefined;
         this.container = undefined;
-        this.shownAt = 0;
+        this.settling = new Settling();
         this.hideTimer = undefined;
     }
 
@@ -74,11 +74,17 @@ class SaveBar {
             this.container.showPopover();
         }
         this.container.classList.add('kpxc-bar--visible');
-        this.shownAt = performance.now();
+        // A bar with nothing to press, such as Saving…, never becomes ready, so a ready bar is always one that takes an answer.
+        if (buttons.length > 0) {
+            this.settling.start(this.wrapper);
+        } else {
+            this.settling.stop(this.wrapper);
+        }
     }
 
     hide() {
         clearTimeout(this.hideTimer);
+        this.settling.stop(this.wrapper);
         if (!this.container) {
             return;
         }
@@ -101,7 +107,7 @@ class SaveBar {
 
     // As the list's picks: a trusted click, once the bar has been shown a moment, on a bar the page has not faded or covered.
     isGenuine(e) {
-        if (!e.isTrusted || performance.now() - this.shownAt < LIST_SETTLE_MS || isTampered(this.wrapper) || isTampered(this.container)) {
+        if (!e.isTrusted || !this.settling.settled || isTampered(this.wrapper) || isTampered(this.container)) {
             return false;
         }
 

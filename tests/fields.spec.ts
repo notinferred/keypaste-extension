@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { loadSite, message, sentWith, settle } from './extension-stub';
+import { afterAnswers, loadSite, message, sentWith, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const BOX = 'style="width:32px;height:40px;margin:0 4px"';
@@ -27,6 +27,25 @@ test('One-time code fields are found by autocomplete, by name or label, and as o
     expect(await page.evaluate(() => [ 'marked', 'box5', 'box0' ].map(id => kpxcIcons.iconTypeOf(document.getElementById(id))))).toEqual([ ONE_TIME_CODE, ONE_TIME_CODE, ONE_TIME_CODE ]);
 });
 
+// The founder's "make sure totp fields are detected propperly" (2026-12-05): each of these sites' code fields was missed.
+test('Code fields named as Microsoft, Google and AWS name theirs, and masked ones, are code fields; a bare "code" needs a code\'s shape', async ({ page }) => {
+    await loadSite(page, `
+        <input id="microsoft" autocomplete="off" maxlength="8" name="otc" placeholder="Code" type="tel" ${FIELD}>
+        <input id="google" autocomplete="off" name="idvPin" pattern="[0-9 ]*" type="tel" ${FIELD}>
+        <input id="aws" name="mfaCode" ${FIELD}>
+        <input id="snake" name="mfa_code" ${FIELD}>
+        <input id="shaped" name="code" inputmode="numeric" maxlength="6" ${FIELD}>
+        <input id="masked" type="password" name="otp" ${FIELD}>
+        <input id="bare" name="code" ${FIELD}>
+        <input id="token" name="api_token" ${FIELD}>
+        <input id="invite" name="inviteCode" maxlength="8" ${FIELD}>
+        <input id="card" name="security_code" autocomplete="cc-csc" maxlength="4" ${FIELD}>
+        <input id="current" type="password" name="password" autocomplete="current-password" ${FIELD}>
+        <input id="short" name="otp" maxlength="4" ${FIELD}>`);
+    const codeFields = await page.evaluate(() => [ ...document.querySelectorAll('input') ].filter(field => kpxcCodeFields.isCodeField(field)).map(field => field.id));
+    expect(codeFields).toEqual([ 'microsoft', 'google', 'aws', 'snake', 'shaped', 'masked' ]);
+});
+
 test('A click in a code field lists the page\'s logins, and a pick fills only that login\'s current code', async ({ page }) => {
     await loadSite(page, `<form onsubmit="event.preventDefault()"><label>Authentication code <input id="code" ${FIELD}></label></form>`,
         { list_logins: LOGINS, fill_totp: { state: 'done', totp: '482913' } });
@@ -37,6 +56,90 @@ test('A click in a code field lists the page\'s logins, and a pick fills only th
     await expect(page.locator('#code')).toHaveValue('482913');
     expect((await sentWith(page, 'fill_totp'))[0][0]).toBe('0123456789abcdef0123456789abcdef');
     expect(await sentWith(page, 'fill_login')).toEqual([]);
+});
+
+// 8.6: after a login's fill, a click on the key icon of the next page's code field fills its current code with no list.
+test('A click on a code field\'s key icon that continues the tab\'s last fill fills the code with no list, and with nothing to continue lists logins', async ({ page }) => {
+    await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, {
+        get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+        continue_login: { state: 'done', totp: '482913', uuid: '0123456789abcdef0123456789abcdef' },
+        list_logins: LOGINS,
+    });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('.kpxc-username-icon').click();
+    await expect(page.locator('#code')).toHaveValue('482913');
+    expect(await sentWith(page, 'continue_login')).toEqual([ [ 'totp', 'https://site.test/' ] ]);
+    expect(await listOpened(page)).toBe(0);
+
+    await page.evaluate(() => {
+        window.answers.continue_login = null;
+        document.getElementById('code').value = '';
+    });
+    await page.locator('.kpxc-username-icon').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    await expect(page.locator('#code')).toHaveValue('');
+});
+
+// Security review (2026-12-06): a page can disguise a password field as anything, so a click in the field itself never continues a
+// fill; it only opens the list, where the person picks.
+test('A click in a disguised password field opens the list and continues nothing; only the key icon continues', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" aria-label="Note"
+        style="display:block;width:240px;height:28px;margin:8px 0;border:0;background:transparent"></form>`, {
+        get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+        continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
+        list_logins: LOGINS,
+    });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    const box = await page.locator('#password').boundingBox();
+    await page.mouse.click(box!.x + 40, box!.y + box!.height / 2);
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    await expect(page.locator('#password')).toHaveValue('');
+
+    await page.keyboard.press('Escape');
+    await page.locator('.kpxc-username-icon').click();
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+    expect((await sentWith(page, 'continue_login')).length).toBe(1);
+});
+
+// Security review (2026-12-06): a page can focus a field the person cannot see, so the fill shortcut gives such a field nothing.
+test('The fill shortcut in a focused field the person cannot see, or cannot type in, continues and opens nothing', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()">
+        <input id="hidden" type="password" style="display:block;width:240px;height:28px;opacity:0">
+        <input id="readonly" type="password" readonly ${FIELD}></form>`, {
+        get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+        continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
+        list_logins: LOGINS,
+    });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    for (const id of [ 'hidden', 'readonly' ]) {
+        const acted = await page.evaluate(async (id) => {
+            document.getElementById(id).focus();
+            return await kpxc.openFromShortcut();
+        }, id);
+        expect(acted).toBe(false);
+    }
+    await afterAnswers(page);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    expect(await listOpened(page)).toBe(0);
+    expect(await page.evaluate(() => [ ...document.querySelectorAll('input') ].map(input => input.value))).toEqual([ '', '' ]);
+});
+
+// The founder's Linode case (2026-11-28): login.linode.com serves one form whose password field stays read-only, and on the
+// page hidden, until the username is given, so a pick there must release the username alone and the next click the password.
+test('A pick in a form whose password field is hidden or read-only asks for the username alone', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="username" name="username" autocomplete="username" ${FIELD}>
+        <input id="password" name="password" type="password" readonly ${FIELD}></form>`, {
+        get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+        list_logins: LOGINS,
+        fill_login: { uuid: '0123456789abcdef0123456789abcdef', login: 'dana', password: '', name: 'Site' },
+    });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#username')).toHaveValue('dana');
+    expect((await sentWith(page, 'fill_login'))[0][2]).toBe('username');
 });
 
 test('A code split into one box per digit fills each box with its digit', async ({ page }) => {
@@ -73,7 +176,7 @@ test('The list opens on a person\'s click in a login field, never on focus, auto
         field.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 30, clientY: 40 }));
         field.dispatchEvent(new PointerEvent('click', { bubbles: true, detail: 1, pointerType: 'mouse' }));
     });
-    await page.waitForTimeout(300);
+    await afterAnswers(page);
     expect(await listOpened(page)).toBe(0);
 
     await page.locator('#username').click();
@@ -86,7 +189,7 @@ test('A click that lands on something the page put over the field opens nothing'
     await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="cover" style="position:absolute;inset:0"></div>'));
     const box = await page.locator('#username').boundingBox();
     await page.mouse.click(box!.x + 60, box!.y + box!.height / 2);
-    await page.waitForTimeout(300);
+    await afterAnswers(page);
     expect(await listOpened(page)).toBe(0);
 
     await page.evaluate(() => document.getElementById('cover').remove());
