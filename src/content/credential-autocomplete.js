@@ -6,6 +6,7 @@ const STATE_ROWS = {
     disconnected: { kind: 'status', icon: 'triangle-alert', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'retry' },
     refused: { kind: 'status', icon: 'triangle-alert', text: tr('loginListRefused'), button: tr('popupReloadButton'), act: 'retry' },
     frame: { kind: 'status', icon: 'info', text: tr('credentialsBlockedInIframe') },
+    'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
 
 /**
@@ -19,13 +20,21 @@ class CredentialAutocomplete extends Autocomplete {
     }
 
     // Asks keypaste for the field's logins by name and shows the list beside it, whatever the answer, so its state is always said.
-    async open(field) {
+    // Reaching, the fill shortcut chose this frame, which the person never pointed at: keypaste asks no trust, and unless it served
+    // the frame, as it does no frame it refuses and none while it is locked or out of reach, nothing shows. Says whether it showed.
+    async open(field, { reaching = false } = {}) {
         const combination = await kpxcFields.getCombination(field);
         kpxc.submitUrl = kpxc.getFormActionUrl(combination);
-        this.answer = await kpxc.listLogins();
+        const answer = await kpxc.listLogins({ askTrust: !reaching });
+        if (reaching && answer.state !== 'unlocked') {
+            return false;
+        }
+
+        this.answer = answer;
         this.elements = this.answer.entries ?? [];
         kpxc.credentials = this.elements;
         await this.showList(field);
+        return true;
     }
 
     rows() {
@@ -154,7 +163,8 @@ class CodeAutocomplete extends CredentialAutocomplete {
 
         const answer = await sendMessage('fill_totp', [ uuid, kpxc.submitUrl ]);
         if (answer?.state !== 'done' || !await kpxcCodeFields.fill(fields, answer.totp)) {
-            kpxcUI.createNotification('warning', tr(answer?.state === 'locked' ? 'loginListKeypasteLocked' : 'codeNotFilled'));
+            const words = { locked: 'loginListKeypasteLocked', disconnected: 'errorNotConnected' }[answer?.state] ?? 'codeNotFilled';
+            kpxcUI.createNotification('warning', tr(words));
             return;
         }
 

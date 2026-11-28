@@ -10,11 +10,12 @@ const SIGN_UP_WORDS = /sign.?up|regist|create.?(an.?|your.?)?account|new.?accoun
  */
 const kpxcNewPassword = {};
 
-// The visible password fields of a field's form, or of the page outside any form, in the page's order.
+// The visible password fields of a field's form, or of the page outside any form, in the page's order; a masked one-time code
+// field is not one, so a code is never offered as a password to save.
 kpxcNewPassword.passwordFields = function(field) {
     const scope = field?.form ?? document;
     return Array.from(scope.querySelectorAll('input[type=password]'))
-        .filter(input => !input.disabled && (scope !== document || !input.form) && kpxcFields.isVisible(input));
+        .filter(input => !input.disabled && (scope !== document || !input.form) && kpxcFields.isVisible(input) && !kpxcCodeFields.isCodeField(input));
 };
 
 const autocompleteOf = (input) => input.getLowerCaseAttribute('autocomplete') ?? '';

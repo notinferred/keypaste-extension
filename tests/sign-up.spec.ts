@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { loadSite, message, sentWith, settle } from './extension-stub';
+import { afterAnswers, loadSite, message, sentWith, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const SIGN_UP = `<form id="signup" onsubmit="event.preventDefault()">
@@ -87,8 +87,8 @@ test('A sent sign-up hands the background its username, new password and kind, a
     await page.locator('#create').click();
     expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
 
+    // The send the mismatch refused was not counted, so this one is not taken for its repeat.
     await page.locator('#confirm').fill('typed-password-1');
-    await page.waitForTimeout(1600);
     await page.locator('#create').click();
     const [ [ submitted ] ] = await sentWith(page, 'remember_submitted_login');
     expect(submitted).toMatchObject({ username: 'dana@example.com', password: 'typed-password-1', kind: 'new' });
@@ -104,7 +104,7 @@ test('A submit the page makes, by its own event, requestSubmit or a password it 
         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         form.requestSubmit();
     });
-    await page.waitForTimeout(300);
+    await afterAnswers(page);
     expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
 
     // A person's click on the button still sends nothing while the password is one the page put there.
@@ -127,7 +127,7 @@ test('Use checks the form again and fills nothing into fields that are no longer
     await page.evaluate(() => document.getElementById('confirm').setAttribute('type', 'text'));
     await settle(page);
     await page.getByText(message('generatorUse'), { exact: true }).click();
-    await page.waitForTimeout(300);
+    await afterAnswers(page);
     expect(await values(page)).toEqual([ '', '', '' ]);
     expect(await sentWith(page, 'keep_draft')).toEqual([]);
 });
@@ -156,6 +156,18 @@ test('A change-password form is sent as a change, and a sign-in keypaste filled 
     await page.locator('#go').click();
     const [ [ typed ] ] = await sentWith(page, 'remember_submitted_login');
     expect(typed).toMatchObject({ username: 'dana', password: 'typed-instead', kind: 'login' });
+});
+
+// The founder's "saving totp codes right now saves a static code" (2026-12-05): a code typed into a masked code field was sent as
+// the sign-in's password, which the bar then offered to save.
+test('A one-time code typed into a masked code field is never sent as a password to save', async ({ page }) => {
+    await loadSite(page, `<form id="verify" onsubmit="event.preventDefault()"><input id="user" autocomplete="username" value="dana" ${FIELD}>
+        <input id="otp" type="password" name="otp" autocomplete="off" ${FIELD}><button id="go">Verify</button></form>`);
+    await page.locator('#otp').fill('482913');
+    await page.locator('#go').click();
+    await page.locator('#otp').press('Enter');
+    expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
+    expect(await iconTypes(page)).toMatchObject({ otp: 2 });
 });
 
 const SAVE_OFFER = { id: 'offer-1', site: 'app.example.com', username: 'dana@example.com', offer: 'save', count: 0 };

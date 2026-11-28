@@ -4,6 +4,8 @@ const keepass = {};
 keepass.associated = { 'value': false, 'hash': null };
 keepass.clientID = '';
 keepass.databaseHash = '';
+// What keypaste's owner advertised in its last answer to a pairing or its check; none behaves as 1.0.0 did.
+keepass.features = [];
 keepass.isConnected = false;
 keepass.isDatabaseClosed = true;
 keepass.isEncryptionKeyUnrecognized = false;
@@ -52,13 +54,19 @@ keepass.ask = async function(kpAction, tab, messageData, triggerUnlock = false) 
     return { message, errorCode: response?.errorCode };
 };
 
-// The names of a page's logins: keypaste sends each with an empty password, which never reaches the page.
+// The names of a page's logins: keypaste sends each with an empty password, which never reaches the page. Without askTrust, a
+// frame of another site keypaste neither knows nor was told to trust is refused with no question to the person.
 keepass.listLogins = async function(tab, args = []) {
     try {
-        const [ url, submitUrl ] = args;
+        const [ url, submitUrl, topUrl, { askTrust = true } = {} ] = args;
         const associated = await keepass.testAssociation(tab, [ false, false ]);
         if (!associated || !keepass.isConnected) {
             return { state: !keepass.isKeypasteAvailable ? 'disconnected' : keepass.isDatabaseClosed ? 'locked' : 'unpaired' };
+        }
+
+        // keypaste was updated or replaced since the frame's addresses were chosen: a frame of another origin is not asked about.
+        if (topUrl && !keepass.features.includes(Feature.FRAMES)) {
+            return { state: 'frame' };
         }
 
         keepass.clearErrorMessage(tab);
@@ -67,10 +75,20 @@ keepass.listLogins = async function(tab, args = []) {
         if (submitUrl) {
             messageData.submitUrl = submitUrl;
         }
+        if (topUrl) {
+            messageData.topUrl = topUrl;
+            if (!askTrust) {
+                messageData.askTrust = 'false';
+            }
+        }
 
         const { message, errorCode } = await keepass.ask(kpActions.GET_LOGINS, tab, messageData);
         if (!message) {
-            return { state: errorCode === String(kpErrors.DATABASE_NOT_OPENED) ? 'locked' : 'refused' };
+            if ([ 'locked', 'disconnected' ].includes(refusalOf(errorCode))) {
+                return { state: refusalOf(errorCode) };
+            }
+
+            return { state: topUrl && errorCode === String(kpErrors.ACTION_CANCELLED_OR_DENIED) ? 'frame-refused' : 'refused' };
         }
 
         keepass.updateLastUsed(keepass.databaseHash);
@@ -87,20 +105,40 @@ keepass.listLogins = async function(tab, args = []) {
     }
 };
 
-// The one login the person picked, which keypaste fills at once.
+/**
+ * The one login the person picked, which keypaste fills at once, or the next part of the fill it continues. Each member keypaste
+ * would not understand is left out, so an older keypaste is asked as 1.0.0 asked it.
+ * @param {object} tab      The tab
+ * @param {Array} args      [ url, submitUrl, uuid, { fill, continued, topUrl } ]
+ * @returns {object}        The login, with continueSite and continueSeconds; or { locked } when none was released
+ */
 keepass.getLogin = async function(tab, args = []) {
     try {
-        const [ url, submitUrl, uuid ] = args;
+        const [ url, submitUrl, uuid, { fill, continued = false, topUrl } = {} ] = args;
         const [ dbid ] = keepass.getCryptoKey();
         const messageData = { action: kpActions.GET_LOGIN, id: dbid, url: url, uuid: uuid, keys: keepass.getCryptoKeys() };
         if (submitUrl) {
             messageData.submitUrl = submitUrl;
         }
+        if (fill && keepass.features.includes(Feature.FILL)) {
+            messageData.fill = fill;
+        } else if (continued) {
+            return {};
+        }
+        if (!addFeatureMembers(messageData, { continued, topUrl })) {
+            return {};
+        }
 
         const { message, errorCode } = await keepass.ask(kpActions.GET_LOGIN, tab, messageData);
         const entry = message?.entries?.[0];
         if (entry?.uuid === uuid) {
-            return { login: entry.login, password: entry.password, name: entry.name, uuid: entry.uuid };
+            return {
+                login: entry.login ?? '',
+                password: entry.password ?? '',
+                name: entry.name,
+                uuid: entry.uuid,
+                ...continuationOf(message),
+            };
         }
 
         return { locked: errorCode === String(kpErrors.DATABASE_NOT_OPENED) };
@@ -147,8 +185,12 @@ keepass.setUnlockWaits = function(count) {
     browser.runtime.sendMessage({ action: 'unlock_wait_changed', waiting: keepass.unlockWaits > 0 }).catch(() => {});
 };
 
-// What a refused request came to: keypaste locked, the pairing unknown, or a refusal.
+// What a refused request came to: keypaste out of reach, as when its host exited, locked, the pairing unknown, or a refusal.
 const refusalOf = function(errorCode) {
+    if (Number(errorCode) === kpErrors.TIMEOUT_OR_NOT_CONNECTED) {
+        return 'disconnected';
+    }
+
     if (errorCode === String(kpErrors.DATABASE_NOT_OPENED)) {
         return 'locked';
     }
@@ -207,13 +249,22 @@ keepass.writeLogin = async function(tab, args = []) {
     }
 };
 
-// The current one-time code of the login the person picked, which keypaste fills at once; nothing else of the login comes with it.
+/**
+ * The current one-time code of the login the person picked, or of the tab's last fill it continues, which keypaste fills at once;
+ * nothing else of the login comes with it.
+ * @param {object} tab      The tab
+ * @param {Array} args      [ url, submitUrl, uuid, { continued, topUrl } ]
+ * @returns {object}        { state, totp, uuid, continueSite, continueSeconds }
+ */
 keepass.getTotp = async function(tab, args = []) {
     try {
-        const [ url, submitUrl, uuid ] = args;
+        const [ url, submitUrl, uuid, { continued = false, topUrl } = {} ] = args;
         const messageData = { url: url, uuid: uuid };
         if (submitUrl) {
             messageData.submitUrl = submitUrl;
+        }
+        if (!addFeatureMembers(messageData, { continued, topUrl })) {
+            return { state: 'refused' };
         }
 
         const { message, errorCode } = await keepass.askUnlocking(kpActions.GET_TOTP, tab, messageData);
@@ -221,7 +272,7 @@ keepass.getTotp = async function(tab, args = []) {
             return { state: refusalOf(errorCode) };
         }
 
-        return { state: 'done', totp: message.totp };
+        return { state: 'done', totp: message.totp, uuid: uuid, ...continuationOf(message) };
     } catch (err) {
         logError(`getTotp failed: ${err}`);
         return { state: 'refused' };
@@ -288,6 +339,7 @@ keepass.associate = async function(tab) {
         const response = await keepassClient.sendMessage(kpAction, tab, messageData, nonce, false, true);
         if (response) {
             keepass.setCryptoKey(response.id, idKey);
+            keepass.features = featuresOf(response);
             keepass.associated.value = true;
             keepass.associated.hash = response.hash || 0;
 
@@ -362,6 +414,7 @@ keepass.testAssociation = async function(tab, args = []) {
         };
 
         const response = await keepassClient.sendMessage(kpAction, tab, messageData, nonce, enableTimeout);
+        keepass.features = featuresOf(response);
         if (!response) {
             const hash = response.hash || 0;
             keepass.deleteKey(hash);
@@ -379,6 +432,7 @@ keepass.testAssociation = async function(tab, args = []) {
         return keepass.isAssociated();
     } catch (err) {
         logError(`testAssociation failed: ${err}`);
+        keepass.features = [];
         return false;
     }
 };
@@ -661,6 +715,7 @@ keepass.getCryptoKeys = function() {
 
 keepass.reconnect = async function(tab = null, connectionTimeout = 1500) {
     keepassClient.connectToNative();
+    keepass.features = [];
 
     keepass.generateNewKeyPair();
     const keyChangeResult = await keepass
@@ -731,6 +786,7 @@ keepass.updatePopup = function() {
 keepass.updateDatabase = async function() {
     keepass.associated.value = false;
     keepass.associated.hash = null;
+    keepass.features = [];
     page.clearAllLogins();
 
     await keepass.testAssociation(null, [ true ]);
@@ -763,6 +819,39 @@ keepass.updateDatabaseHashToContent = async function() {
     } catch (err) {
         logError(`updateDatabaseHashToContent failed: ${err}`);
     }
+};
+
+// The features an answer advertises, each a string; an answer with none, or none at all, advertises nothing.
+const featuresOf = function(response) {
+    const features = response?.features;
+    return Array.isArray(features) ? features.filter(feature => typeof feature === 'string') : [];
+};
+
+// Adds what continues a fill or names a frame's tab, each only while keypaste offers it; false when keypaste does not, so nothing is asked.
+const addFeatureMembers = function(messageData, { continued = false, topUrl } = {}) {
+    if (continued) {
+        if (!keepass.features.includes(Feature.CONTINUED)) {
+            return false;
+        }
+        messageData.continued = 'true';
+    }
+
+    if (topUrl) {
+        if (!keepass.features.includes(Feature.FRAMES)) {
+            return false;
+        }
+        messageData.topUrl = topUrl;
+    }
+
+    return true;
+};
+
+// Where and for how long keypaste said the next click in the tab may continue a fill; nothing when it named none.
+const continuationOf = function(message) {
+    return {
+        continueSite: typeof message?.continueSite === 'string' ? message.continueSite.toLowerCase() : '',
+        continueSeconds: Number(message?.continueSeconds) || 0,
+    };
 };
 
 const removeDuplicateEntries = function(arr) {

@@ -159,6 +159,7 @@ tabs.onUpdated = async function(tabId, changeInfo, tab) {
     if (changeInfo.url) {
         page.clearLogins(tabId);
         page.forgetOnOtherOrigin(tabId, changeInfo.url);
+        page.forgetContinuation(tabId, changeInfo.url);
     }
 
     if (changeInfo.status === 'complete' && tabId) {

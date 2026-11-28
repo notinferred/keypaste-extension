@@ -34,12 +34,13 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('A timed request waiting behind a pairing is not taken for keypaste being unreachable', async ({ page }) => {
+    await page.clock.install();
     await page.evaluate(() => {
         send('associate', 'associate', false);
         send('hash', 'get-databasehash', true);
     });
 
-    await page.waitForTimeout(600);
+    await page.clock.runFor(600);
     expect(await page.evaluate(() => Object.keys(settled))).toEqual([]);
     expect(await page.evaluate(() => keepass.isKeypasteAvailable)).toBe(true);
 
@@ -63,13 +64,15 @@ test('A timed request with nothing ahead of it times out when keypaste does not 
 });
 
 test('A timed request still times out once the request ahead of it is answered', async ({ page }) => {
+    await page.clock.install();
     await page.evaluate(() => {
         send('associate', 'associate', false);
         send('hash', 'get-databasehash', true);
     });
 
-    await page.waitForTimeout(400);
+    await page.clock.runFor(400);
     await page.evaluate(() => answer(0));
+    await page.clock.runFor(200);
 
     await expect.poll(() => page.evaluate(() => settled.hash?.errorCode)).toBe(TIMEOUT_OR_NOT_CONNECTED);
 });
@@ -86,4 +89,23 @@ test('A request on the port a reconnect closes is answered at once as not connec
 
     await expect.poll(() => page.evaluate(() => settled.key?.errorCode), { timeout: 1000 }).toBe(TIMEOUT_OR_NOT_CONNECTED);
     expect(await page.evaluate(() => keepass.isKeypasteAvailable)).toBe(true);
+});
+
+// BACKLOG (2026-12-06): when the browser host exited, a request waiting on its port hung until a reconnect answered it.
+test('A request waiting on the port when keypaste\'s host exits is answered at once as not connected', async ({ page }) => {
+    await page.evaluate(() => {
+        const listeners = [];
+        const port = { postMessage: (request) => sent.push(request), disconnect: () => {}, onMessage: { addListener: () => {} },
+            onDisconnect: { addListener: (listener) => listeners.push(listener) } };
+        Object.assign(window, { browser: { runtime: { connectNative: () => port, lastError: null } }, hostExits: () => listeners.forEach(listener => listener(port)) });
+        Object.assign(keepass, { associated: {}, updatePopup: () => {}, updateDatabaseHashToContent: () => {} });
+        Object.assign(window, { page: { clearAllLogins: () => {} } });
+        keepassClient.nativeConnect();
+        send('login', 'get-login', false);
+    });
+
+    await page.evaluate(() => hostExits());
+
+    await expect.poll(() => page.evaluate(() => settled.login?.errorCode), { timeout: 1000 }).toBe(TIMEOUT_OR_NOT_CONNECTED);
+    expect(await page.evaluate(() => [ keepassClient.nativePort, keepass.isConnected ])).toEqual([ null, false ]);
 });

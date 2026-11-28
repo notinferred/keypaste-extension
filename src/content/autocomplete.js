@@ -5,6 +5,36 @@ const MAX_AUTOCOMPLETE_NAME_LEN = 50;
 // A pick counts only once the list has been on screen this long, so a list slipped under a click already on its way fills nothing.
 const LIST_SETTLE_MS = 500;
 
+// The attribute a list's or bar's host carries once a person's act on it counts, which the page can read as it can the host itself.
+const READY_ATTRIBUTE = 'data-keypaste-ready';
+
+/**
+ * Whether a list or bar has been on screen LIST_SETTLE_MS, so a person's act on it counts. Its host then carries READY_ATTRIBUTE,
+ * naming when that showing began in milliseconds since the epoch, so whatever drives the page can wait until a pick counts on a
+ * showing later than one it already answered, across pages too, rather than guess how long that takes.
+ */
+class Settling {
+    constructor() {
+        this.settled = false;
+        this.timer = undefined;
+    }
+
+    start(host) {
+        this.stop(host);
+        const showing = String(performance.timeOrigin + performance.now());
+        this.timer = setTimeout(() => {
+            this.settled = true;
+            host.setAttribute(READY_ATTRIBUTE, showing);
+        }, LIST_SETTLE_MS);
+    }
+
+    stop(host) {
+        clearTimeout(this.timer);
+        this.settled = false;
+        host?.removeAttribute(READY_ATTRIBUTE);
+    }
+}
+
 // How far the list keeps inside the viewport's edges.
 const VIEWPORT_MARGIN = 8;
 
@@ -43,7 +73,7 @@ class Autocomplete {
         this.wrapper = undefined;
         this.shadowRoot = undefined;
         this.container = undefined;
-        this.shownAt = 0;
+        this.settling = new Settling();
         // The fields this list answers keys in, each listened to once.
         this.keyedInputs = new WeakSet();
     }
@@ -119,7 +149,7 @@ class Autocomplete {
             this.container.showPopover();
         }
         this.updatePosition();
-        this.shownAt = performance.now();
+        this.settling.start(this.wrapper);
         inputField.focus({ preventScroll: true });
     }
 
@@ -215,7 +245,7 @@ class Autocomplete {
      * unfiltered and the topmost thing where the pointer is.
      */
     isGenuine(e) {
-        if (!e.isTrusted || !this.input || performance.now() - this.shownAt < LIST_SETTLE_MS) {
+        if (!e.isTrusted || !this.input || !this.settling.settled) {
             return false;
         }
 
@@ -262,6 +292,7 @@ class Autocomplete {
 
     closeList() {
         this.input = undefined;
+        this.settling.stop(this.wrapper);
         if (!this.shadowRoot) {
             return;
         }
@@ -361,8 +392,9 @@ document.addEventListener('click', function(e) {
 });
 
 /**
- * A person's click in a field keypaste drew its key icon in opens what the icon offers, as the icon does: only a trusted pointer
- * click on the field where it is the topmost thing, never focus, autofocus or a page script's event.
+ * A person's click in a field keypaste drew its key icon in opens what the icon offers: only a trusted pointer click on the field
+ * where it is the topmost thing, never focus, autofocus or a page script's event. Unlike the icon it never continues a fill, since
+ * a page can make a field look like anything; the list opens and the person picks.
  */
 document.addEventListener('click', function(e) {
     if (!e.isTrusted || !(e instanceof MouseEvent) || e.detail === 0) {

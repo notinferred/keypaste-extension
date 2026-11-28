@@ -139,7 +139,7 @@ const iconClicked = async function(field, icon) {
     }
 
     // The person's click is the only thing that asks keypaste for this page's logins; the list says if keypaste is locked.
-    await kpxcIcons.activate(field);
+    await kpxcIcons.activate(field, { continuing: true });
 };
 
 // A code split into one box per digit has its icon beside its last box, which is too small to hold it.

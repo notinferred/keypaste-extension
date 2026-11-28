@@ -94,8 +94,12 @@ export const loadSite = async (page: Page, body: string, answers: Record<string,
 export const sentWith = (page: Page, action: string) =>
     page.evaluate((action) => window.sentMessages.filter(m => m.action === action).map(m => m.args ?? []), action);
 
-// A pick or an answer counts only once keypaste's list or bar has been on screen half a second.
-export const settle = (page: Page) => page.waitForTimeout(600);
+// The stub answers every message with a promise already settled, so whatever a page's event set off has run once the page has
+// taken one more task; a check that nothing happened waits for this rather than for a time.
+export const afterAnswers = (page: Page) => page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+
+// A pick or an answer counts only once keypaste's list or bar has been on screen half a second, which its host then says.
+export const settle = (page: Page) => page.locator('body > [data-keypaste-ready]').first().waitFor({ state: 'attached' });
 
 declare global {
     interface Window {

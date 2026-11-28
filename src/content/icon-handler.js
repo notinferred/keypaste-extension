@@ -60,10 +60,26 @@ kpxcIcons.iconTypeOf = function(field) {
     return group.length > 1 && kpxcIcons.icons.some(i => i.field === group.at(-1)) ? kpxcIcons.iconTypes.ONE_TIME_CODE : undefined;
 };
 
-// Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes.
-kpxcIcons.activate = async function(field) {
+/**
+ * Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes. Continuing,
+ * the person clicked keypaste's own key icon or pressed the fill shortcut, and a click that continues the tab's last fill, such as
+ * the password page after the username's or the code page after the password's, fills with no list; a click in the field itself,
+ * which a page can disguise, only opens the list. Reaching, the fill shortcut chose this frame's first login field, which the
+ * person never pointed at, so only the login list may open there and only when keypaste already serves the frame. Says whether it
+ * filled or showed anything.
+ */
+kpxcIcons.activate = async function(field, { continuing = false, reaching = false } = {}) {
     const iconType = kpxcIcons.iconTypeOf(field);
     await kpxc.reconnect();
+
+    if (continuing && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field)) {
+        field.focus();
+        return true;
+    }
+
+    if (reaching) {
+        return await kpxcUserAutocomplete.open(field, { reaching: true });
+    }
 
     if (iconType === kpxcIcons.iconTypes.NEW_PASSWORD) {
         await kpxcPasswordOffer.open(field);
@@ -72,6 +88,7 @@ kpxcIcons.activate = async function(field) {
     } else {
         await kpxcUserAutocomplete.open(field);
     }
+    return true;
 };
 
 // Whether keypaste's list or offer is already open beside a field.
@@ -95,7 +112,7 @@ kpxcIcons.addIconsFromForm = async function(form) {
                 }
             }
             const usernameFieldVisible = c.username && kpxcFields.isVisible(c.username);
-            
+
             if (c.username && !c.username.readOnly && usernameFieldVisible && !kpxcCodeFields.isCodeField(c.username)) {
                 kpxcIcons.addIcon(c.username, kpxcIcons.iconTypes.DEFAULT);
             } else if (c.password && (!c.username || (c.username && (c.username.readOnly || !usernameFieldVisible)))) {

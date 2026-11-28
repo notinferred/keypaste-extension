@@ -524,9 +524,26 @@ keypaste's relay answers `get-logins` with names only, and actions of its own fi
 
 A request the person started that writes or releases (`generate-password`, `set-login`, `get-totp`, `keep-draft`, `discard-draft` and `undo-login`) carries `triggerUnlock` in the outer message and the pairing's `id` and identification `key` in the message. With every vault locked, keypaste holds that one request while the person unlocks in keypaste's own window, then checks the pairing and finishes it, so its answer can take up to two minutes; the extension sends no other request meanwhile and its popup says "Unlocking in keypaste…".
 
-`generate-password` sends the tab's `url` and the field's `passwordrules`, `minlength`, `maxlength` and `pattern`, each a string when the field has it, and is answered with `password` and `generated`, the generator history's id a draft names. `set-login` sends `answer`: `save`, `update` with the one matching login's `uuid`, or `choose`, which opens keypaste's window to pick among several; it is answered with `written` (`saved`, `updated` or `none`) and the login's `uuid`. `get-totp` sends the picked login's `uuid` and the tab's `url`, and is answered with `totp` alone.
+`generate-password` sends the tab's `url` and the field's `passwordrules`, `minlength`, `maxlength` and `pattern`, each a string when the field has it, and is answered with `password` and `generated`, the generator history's id a draft names. `set-login` sends `answer`: `save`, `update` with the one matching login's `uuid`, or `choose`, which opens keypaste's window to pick among several; it is answered with `written` (`saved`, `updated` or `none`) and the login's `uuid`. `get-totp` sends the picked login's `uuid` and the tab's `url`, and is answered with `totp`, with `continueSite` and `continueSeconds` as `get-login`'s; with `continued` (feature `continued`), `"true"`, it asks for the current code of the tab's last fill, `uuid` naming that fill's login, with no list and no pick, and with `topUrl` (feature `frames`) it is sent from a frame of another origin, as `get-logins` is.
 
-`get-logins` is sent only when the person clicks keypaste's field icon, with the tab's address as the browser reports it. Its answer carries each matching login of every open vault with an empty `password`, the vault's name in `vault` while several vaults are open, the open vaults that are locked, the page's `site` and, for an `http` page, a single-label host or a form posting to another site, a `warning` the list shows before a pick. A list matching nothing is this answer with no entries, not error 15. Error 1 means no vault is unlocked.
+Every member below that the extension's first version, 1.0.0, did not send is optional, and each needs a feature keypaste offers. The answers to `associate` and `test-associate` carry them in `features`, those the vault's owner offers and the relay forwards:
+
+```json
+{
+    "features": [ "fill", "continued", "frames" ],
+    "hash": "<database hash>",
+    "id": "<pairing>",
+    "nonce": "<incremented nonce>",
+    "success": "true",
+    "version": "2.6.0"
+}
+```
+
+With no `features`, the extension does as 1.0.0 did: a pick fills both fields, every frame of another origin is refused, and no continued fill is asked for. The relay refuses with error 6 any member whose feature the owner did not offer, so an older keypaste never releases more than it was asked for.
+
+`get-logins` is sent only when the person clicks keypaste's field icon or presses the fill shortcut, with the tab's address as the browser reports it. Its answer carries each matching login of every open vault with an empty `password`, the vault's name in `vault` while several vaults are open, the open vaults that are locked, the page's `site` and, for an `http` page, a single-label host or a form posting to another site, a `warning` the list shows before a pick. A list matching nothing is this answer with no entries, not error 15. Error 1 means no vault is unlocked.
+
+A frame whose origin is not the tab's sends its own address in `url` and the tab's in `topUrl`, both as the browser reports them, and only when keypaste offers `frames` and the frame is https and not sandboxed. keypaste lists only the frame's own logins, never the tab's. An https frame of the tab's own site, the same registrable domain and scheme, is answered as that site's page; one of another site only when keypaste trusts it: one of its own short list of known sign-in frames, such as Apple's `idmsa.apple.com` on iCloud's pages, or one the person trusted for this pairing, top site and frame site when keypaste asked them, which Settings can remove. The request waits while keypaste asks. With `askTrust` `"false"`, which the fill shortcut sends for a frame it reached with no field focused, keypaste asks nobody and refuses a frame of another site it neither knows nor was told to trust. Error 6 is keypaste's refusal of the frame.
 
 Response message data (success, decrypted):
 ```json
@@ -546,24 +563,33 @@ Response message data (success, decrypted):
 ```
 
 ### get-login (keypaste)
-Asks for the one login the person picked, which keypaste fills at once; error 6 is a refusal by keypaste's rules, and error 15 a login that does not match the page.
+Asks for the one login the person picked, which keypaste fills at once, or the next part of the tab's last fill; error 6 is a refusal by keypaste's rules, a login that does not match the page or a fill keypaste does not continue among them, error 15 a request naming no login, and error 1 a locked keypaste.
+
+- `fill` (feature `fill`) names what the page shows, so only that is released: `username` on a page showing a username and no password, where no password leaves keypaste; `password` on a page showing a password and no username; `both`, as a request without `fill` asks. A one-time code is asked for with `get-totp`, never here.
+- `continued` (feature `continued`), `"true"`, asks for the next part of the tab's last fill with no list and no pick, `uuid` naming that fill's login. After each fill keypaste allows, for that pairing, one fill of each part not yet filled of the same login, its username, password or current one-time code (`get-totp`), within the seconds and on pages of the registrable domain the answer names, once; a new pick replaces it. A code fill leaves the rest the same way, so a code picked first lets the password follow. The extension keeps the continuation per tab and forgets it when the tab closes, leaves the site or keypaste locks; keypaste does not know tabs, and checks the pairing, the login, the registrable domain and scheme, the window and the parts left. The extension sends it only on a click on keypaste's field icon or the fill shortcut, never on a click in the field itself.
+- `topUrl` (feature `frames`), for a frame of another origin, as in `get-logins`.
 
 Unencrypted message:
 ```json
 {
     "action": "get-login",
-    "url": "<the tab's address>",
+    "url": "<the tab's address, or a frame's own>",
     "submitUrl": "<optional>",
     "uuid": "<the picked entry's uuid>",
+    "fill": "username",
+    "continued": "true",
+    "topUrl": "<the tab's address, for a frame of another origin>",
     "keys": [ { "id": "<pairing>", "key": "<identification public key>" } ]
 }
 ```
 
-Response message data (success, decrypted):
+Response message data (success, decrypted): `login` is empty unless the username was released, and `password` unless the password was. `continueSite` is the registrable domain on whose pages the next click in this tab may continue the fill, and `continueSeconds` for how long, 120; they are empty and 0 when nothing is left to continue.
 ```json
 {
     "count": 1,
-    "entries": [ { "login": "maya@acme.dev", "name": "GitHub", "password": "<password>", "uuid": "0123456789abcdef0123456789abcdef" } ],
+    "entries": [ { "login": "maya@acme.dev", "name": "GitHub", "password": "", "uuid": "0123456789abcdef0123456789abcdef" } ],
+    "continueSite": "github.com",
+    "continueSeconds": 120,
     "id": "<pairing>",
     "nonce": "<incremented nonce>",
     "success": "true",
