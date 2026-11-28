@@ -4,6 +4,33 @@ const contextMenuItems = [
     { title: tr('contextMenuFillUsernameAndPassword'), action: 'fill_username_password' }
 ];
 
+// Runs a keyboard shortcut the person pressed in the current tab; named so the real-browser test, which cannot press a browser's
+// own shortcut, runs it as the browser does.
+const runShortcut = async function(command) {
+    if (!contextMenuItems.some(e => e.action === command)) {
+        return;
+    }
+
+    const tab = await getCurrentTab();
+    if (!tab?.id) {
+        return;
+    }
+
+    // Every frame hears it, and only the one holding the focus acts, in its focused field or its first login field. With none
+    // acting, the top document and then each frame, as the browser numbers them, reach for their first login field until one does.
+    const frameIds = (await browser.webNavigation.getAllFrames({ tabId: tab.id }) ?? []).map(frame => frame.frameId).sort((a, b) => a - b);
+    const send = (frameId, reaching) => browser.tabs.sendMessage(tab.id, { action: command, reaching }, { frameId }).catch(() => false);
+    if ((await Promise.all(frameIds.map(frameId => send(frameId, false)))).some(Boolean)) {
+        return;
+    }
+
+    for (const frameId of frameIds) {
+        if (await send(frameId, true)) {
+            return;
+        }
+    }
+};
+
 const initListeners = async function() {
     // Clear credentials on reload so a new retrieval can be made
     browser.webNavigation.onCommitted.addListener(async (details) => {
@@ -12,15 +39,7 @@ const initListeners = async function() {
         }
     });
 
-    // Listen for keyboard shortcuts specified by user
-    browser.commands.onCommand.addListener(async (command) => {
-        if (contextMenuItems.some(e => e.action === command)) {
-            const tab = await getCurrentTab();
-            if (tab?.id) {
-                browser.tabs.sendMessage(tab.id, { action: command });
-            }
-        }
-    });
+    browser.commands.onCommand.addListener(runShortcut);
 
     browser.contextMenus.onClicked.addListener(async (item, tab) => {
         if (!tab?.id) {

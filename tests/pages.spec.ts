@@ -14,16 +14,19 @@ const stubExtension = async (page: Page, answers: Record<string, unknown>, tabAn
             return (messages[key]?.message ?? '').replace(/\$(\d)/g, (_m: string, n: string) => String(list[Number(n) - 1] ?? ''));
         };
         const sent: string[] = [];
+        const calls: unknown[] = [];
         Object.assign(globalThis, {
             sent,
+            calls,
             chrome: { runtime: { id: 'test' } },
             browser: {
                 runtime: {
                     id: 'test',
                     getURL: (path: string) => base + path,
                     getManifest: () => ({ version: '1.0.0' }),
-                    sendMessage: (m: { action: string }) => {
+                    sendMessage: (m: { action: string, args?: unknown }) => {
                         sent.push(m.action);
+                        calls.push({ action: m.action, args: m.args ?? null });
                         const answer = answers[m.action];
                         return answer === 'pending' ? new Promise(() => {}) : Promise.resolve(answer);
                     },
@@ -185,6 +188,104 @@ const openList = async (page: Page, answer: Record<string, unknown>, left = 40) 
     });
 };
 
+// A site's page holding body, and in a frame of the site frameBody when given, with the content scripts in each and the fields found.
+const shortcutPage = async (page: Page, answers: Record<string, unknown>, body: string, frameBody?: string) => {
+    const extension = 'https://extension.test/';
+    await page.route(`${extension}**`, route => route.fulfill({ path: `src/${new URL(route.request().url()).pathname.slice(1)}` }));
+    const field = 'display:block;width:240px;height:32px;margin:8px';
+    const html = (inner: string) => `<!doctype html><body style="margin:0">${inner.replace(/STYLE/g, field)}</body>`;
+    await page.route('https://site.test/', route => route.fulfill({ contentType: 'text/html',
+        body: html(body + (frameBody ? '<iframe id="frame" src="https://site.test/frame" style="width:320px;height:200px;border:0"></iframe>' : '')) }));
+    await page.route('https://site.test/frame', route => route.fulfill({ contentType: 'text/html', body: html(frameBody ?? '') }));
+    await stubExtension(page, { load_settings: {}, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+        is_connected: true, is_iframe_allowed: true, ...answers }, {}, extension);
+    await page.goto('https://site.test/');
+    for (const frame of page.frames()) {
+        for (const script of CONTENT_SCRIPTS) {
+            await frame.addScriptTag({ path: `src/${script}` });
+        }
+        await frame.evaluate(async () => {
+            await kpxc.updateDatabaseState();
+            kpxc.combinations = [];
+            await kpxc.initCredentialFields();
+        });
+    }
+    return page.frames();
+};
+
+test('The fill shortcut on a page continuing the tab\'s last fill fills the next part with no list, as the key icon does', async ({ page }) => {
+    const [ top ] = await shortcutPage(page, { continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Shop' } },
+        '<form><input id="password" type="password" style="STYLE"></form>');
+
+    const acted = await top.evaluate(() => kpxc.openFromShortcut());
+    const state = await top.evaluate(() => ({ value: (document.getElementById('password') as HTMLInputElement).value, focused: document.activeElement?.id, sent }));
+
+    expect(acted).toBe(true);
+    expect(state.value).toBe('s3cret');
+    expect(state.focused).toBe('password');
+    expect(state.sent).toContain('continue_login');
+    expect(state.sent).not.toContain('list_logins');
+});
+
+test('The fill shortcut with nothing left to continue opens the list in the page\'s first login field', async ({ page }) => {
+    const [ top ] = await shortcutPage(page, { continue_login: null, list_logins: { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [], entries: [] } },
+        '<form><input id="password" type="password" style="STYLE"></form>');
+
+    const acted = await top.evaluate(() => kpxc.openFromShortcut());
+
+    expect(acted).toBe(true);
+    expect(await top.evaluate(() => ({ focused: document.activeElement?.id, sent }))).toEqual(expect.objectContaining({ focused: 'password', sent: expect.arrayContaining([ 'continue_login', 'list_logins' ]) }));
+});
+
+test('On a page whose only login is in a frame, the shortcut reaches the frame asking no trust, and a frame keypaste refuses shows nothing', async ({ page }) => {
+    for (const [ answer, opens ] of [
+        [ { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [], entries: [] }, true ],
+        [ { state: 'frame-refused' }, false ],
+        [ { state: 'locked' }, false ],
+    ] as const) {
+        const [ top, frame ] = await shortcutPage(page, { continue_login: null, list_logins: answer }, '<p>Sign in below</p>',
+            '<form><input id="username" autocomplete="username" style="STYLE"><input id="password" type="password" style="STYLE"></form>');
+
+        expect(await top.evaluate(() => kpxc.openFromShortcut())).toBe(false);
+        expect(await top.evaluate(() => kpxc.openFromShortcut(true))).toBe(false);
+        expect(await frame.evaluate(() => kpxc.openFromShortcut(true))).toBe(opens);
+
+        const listed = await frame.evaluate(() => calls.filter(call => (call as { action: string }).action === 'list_logins').map(call => (call as { args: unknown[] }).args[1]));
+        expect(listed).toEqual([ { askTrust: false } ]);
+        expect(await frame.evaluate(() => document.activeElement?.id ?? '')).toBe(opens ? 'username' : '');
+    }
+});
+
+test('The fill shortcut goes to every frame, and with none acting reaches into the top document and then each frame until one does', async ({ page }) => {
+    const reached = async (answers: Record<string, boolean>) => {
+        await page.goto('about:blank');
+        await page.evaluate((answers) => {
+            const asked: string[] = [];
+            Object.assign(globalThis, { asked, browser: {
+                i18n: { getMessage: (key: string) => key },
+                runtime: { onMessage: { addListener: () => {} } },
+                tabs: {
+                    query: async () => [ { id: 7 } ],
+                    sendMessage: async (_id: number, m: { reaching: boolean }, { frameId }: { frameId: number }) => {
+                        asked.push(`${frameId}${m.reaching ? ' reaching' : ''}`);
+                        return answers[`${frameId}${m.reaching ? ' reaching' : ''}`] ?? false;
+                    },
+                },
+                webNavigation: { getAllFrames: async () => [ { frameId: 5 }, { frameId: 0 }, { frameId: 3 } ] },
+            } });
+        }, answers);
+        for (const script of [ 'common/global.js', 'background/init.js' ]) {
+            await page.addScriptTag({ path: `src/${script}` });
+        }
+        // runShortcut is the worker's script-level name, which a page's own script reaches as the worker's console does.
+        return page.evaluate('runShortcut("fill_username_password").then(() => asked)');
+    };
+
+    expect(await reached({ '3': true })).toEqual([ '0', '3', '5' ]);
+    expect(await reached({ '3 reaching': true })).toEqual([ '0', '3', '5', '0 reaching', '3 reaching' ]);
+    expect(await reached({})).toEqual([ '0', '3', '5', '0 reaching', '3 reaching', '5 reaching' ]);
+});
+
 test('Each state of the page\'s list says what is so and offers the way forward', async ({ page }) => {
     for (const [ state, text, button ] of [
         [ 'unpaired', 'loginListNotPaired', 'loginListPair' ],
@@ -194,6 +295,16 @@ test('Each state of the page\'s list says what is so and offers the way forward'
     ]) {
         const { rows } = await openList(page, { state });
         expect(rows).toEqual([ [ message(text) + message(button), message(button) ] ]);
+    }
+});
+
+test('A frame keypaste is never asked about, and one it refused, each say so with no way forward', async ({ page }) => {
+    for (const [ state, text ] of [
+        [ 'frame', 'credentialsBlockedInIframe' ],
+        [ 'frame-refused', 'loginListFrameRefused' ],
+    ]) {
+        const { rows } = await openList(page, { state });
+        expect(rows).toEqual([ [ message(text), null ] ]);
     }
 });
 
