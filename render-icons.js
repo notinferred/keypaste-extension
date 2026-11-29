@@ -14,6 +14,10 @@ const MARK_SIZES = [ 16, 32, 48, 96, 128 ];
 const STATE_SIZES = [ 16, 32 ];
 const SUPERSAMPLE = 16;
 const INK = '#111214';
+// The Web Store's 128 px icon is 96 px of artwork in 16 px of transparent padding; smaller sizes fill their canvas so
+// the k stays legible in the toolbar and on the extensions page.
+const STORE_SIZE = 128;
+const STORE_ARTWORK = 96 / 128;
 
 const BADGE = { cx: 49, cy: 49, r: 12, ring: 14.5 };
 
@@ -120,16 +124,18 @@ const inside = function(layer, x, y) {
 
 const rgb = (hex) => [ 1, 3, 5 ].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
-const render = function(art, size) {
+// share is the tile's width as a fraction of the canvas, centred.
+const render = function(art, size, share = 1) {
     const pixels = Buffer.alloc(size * size * 4);
-    const step = 64 / size / SUPERSAMPLE;
+    const step = 64 / size / SUPERSAMPLE / share;
+    const origin = 32 - 32 / share;
     for (let py = 0; py < size; py++) {
         for (let px = 0; px < size; px++) {
             const sum = [ 0, 0, 0, 0 ];
             for (let sy = 0; sy < SUPERSAMPLE; sy++) {
                 for (let sx = 0; sx < SUPERSAMPLE; sx++) {
-                    const x = (px * SUPERSAMPLE + sx + 0.5) * step;
-                    const y = (py * SUPERSAMPLE + sy + 0.5) * step;
+                    const x = origin + (px * SUPERSAMPLE + sx + 0.5) * step;
+                    const y = origin + (py * SUPERSAMPLE + sy + 0.5) * step;
                     if (!insideTile(x, y, art.radius)) {
                         continue;
                     }
@@ -231,7 +237,8 @@ const favicon = tile('keypaste-favicon.svg');
 write('keypaste.svg', svg(favicon, null, 'keypaste'));
 write('keypaste-large.svg', svg(appIcon, null, 'keypaste').replace('width="32" height="32"', 'width="128" height="128"'));
 for (const size of MARK_SIZES) {
-    write(`keypaste-${size}.png`, png(render(design(size <= 32 ? favicon : appIcon), size), size));
+    const share = size === STORE_SIZE ? STORE_ARTWORK : 1;
+    write(`keypaste-${size}.png`, png(render(design(size <= 32 ? favicon : appIcon), size, share), size));
 }
 for (const [ name, state ] of Object.entries(STATES)) {
     write(`keypaste-${name}.svg`, svg(favicon, state, `keypaste, ${name}`));
