@@ -3,7 +3,7 @@
 
 // scripts/verify-browser-fill.sh's browser half. tests/Keypaste.AppDriver holds a vault of logins and answers keypaste's
 // pairing prompt; each browser loads keypaste's extension, pairs, and visits pages a local HTTPS server serves under test names,
-// where a trusted click on the field's key icon opens keypaste's list of names and trusted keys pick one, as a person's do. Each
+// where a trusted click on the field's field icon opens keypaste's list of names and trusted keys pick one, as a person's do. Each
 // page's fields and the owner's log must show what keypaste's rules allow: the list written as one line and no password before
 // a pick, and a pick filled at once with no prompt and its fill recorded with the page's origin, on the item's site at the first
 // visit and again, on a subdomain, on an http page and on a form posting elsewhere; a lookalike and another tenant of a shared
@@ -217,7 +217,7 @@ const PAGE_STATE = `
         field: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
     };`;
 
-// Where the extension draws the key icon on a 40-pixel field: its right end, centred, as icon-handler.js places it.
+// Where the extension draws the field icon on a 40-pixel field: its right end, centred, as icon-handler.js places it.
 const iconPoint = (rect) => ({ x: rect.left + rect.width - 19, y: rect.top + rect.height / 2 });
 
 

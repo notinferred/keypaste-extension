@@ -8,14 +8,32 @@
     position: absolute;
 }
 
+/* Greyed rather than badged while keypaste is locked or out of reach; its tooltip says which. */
+.kpxc-username-icon.inactive {
+    filter: grayscale(1);
+    opacity: 0.5;
+}
+
 .kpxc-username-icon.chrome {
-    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/field-key.svg');
+    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste.svg');
+}
+
+.kpxc-username-icon.chrome.on-dark {
+    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
 }
 
 .kpxc-username-icon.moz {
-    background-image: url('moz-extension://__MSG_@@extension_id__/icons/field-key.svg');
+    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste.svg');
+}
+
+.kpxc-username-icon.moz.on-dark {
+    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
 }
 
 .kpxc-username-icon.safari {
-    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/field-key.svg');
+    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste.svg');
+}
+
+.kpxc-username-icon.safari.on-dark {
+    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
 }

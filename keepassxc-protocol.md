@@ -520,7 +520,7 @@ Response (error, decrypted):
 
 keypaste's relay answers `get-logins` with names only, and two actions of its own fill the one login the person picked and bring keypaste forward. The relay sends the vault's owner each as a typed request, never this JSON, and only under the pairing the last `test-associate` proved.
 
-`get-logins` is sent only when the person clicks keypaste's key icon, with the tab's address as the browser reports it. Its answer carries each matching login of every open vault with an empty `password`, the vault's name in `vault` while several vaults are open, the open vaults that are locked, the page's `site` and, for an `http` page, a single-label host or a form posting to another site, a `warning` the list shows before a pick. A list matching nothing is this answer with no entries, not error 15. Error 1 means no vault is unlocked.
+`get-logins` is sent only when the person clicks keypaste's field icon, with the tab's address as the browser reports it. Its answer carries each matching login of every open vault with an empty `password`, the vault's name in `vault` while several vaults are open, the open vaults that are locked, the page's `site` and, for an `http` page, a single-label host or a form posting to another site, a `warning` the list shows before a pick. A list matching nothing is this answer with no entries, not error 15. Error 1 means no vault is unlocked.
 
 Response message data (success, decrypted):
 ```json

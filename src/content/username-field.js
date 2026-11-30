@@ -33,7 +33,6 @@ class UsernameFieldIcon extends Icon {
         kpxcIcons.monitorIconPosition(this);
     }
 
-    // The key icon looks the same in every state; its name says whether keypaste is locked or out of reach.
     switchIcon(state) {
         if (!this.icon) {
             return;
@@ -42,6 +41,12 @@ class UsernameFieldIcon extends Icon {
         }
 
         this.icon.title = getIconText(state);
+        this.icon.classList.toggle('inactive', state !== DatabaseState.UNLOCKED);
+    }
+
+    removeIcon() {
+        this.backgroundWatch?.abort();
+        super.removeIcon();
     }
 }
 
@@ -102,9 +107,25 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
 
     kpxcIcons.setIconPosition(icon, field, this.rtl);
     this.icon = icon;
+    icon.classList.toggle('inactive', this.databaseState !== DatabaseState.UNLOCKED);
+    this.watchFieldBackground(field);
     this.createWrapper('css/username.css');
     if (kpxcFields.popoverSupported) {
         icon.showPopover();
+    }
+};
+
+// Draws the inverse mark on a dark field, deciding again when the field's own background may have changed.
+UsernameFieldIcon.prototype.watchFieldBackground = function(field) {
+    const match = () => this.icon.classList.toggle('on-dark', kpxcUI.isOnDarkBackground(field));
+    match();
+
+    this.backgroundWatch = new AbortController();
+    const observer = new MutationObserver(match);
+    observer.observe(field, { attributes: true, attributeFilter: [ 'class', 'style' ] });
+    this.backgroundWatch.signal.addEventListener('abort', () => observer.disconnect());
+    for (const event of [ 'focus', 'blur', 'transitionend' ]) {
+        field.addEventListener(event, match, { signal: this.backgroundWatch.signal });
     }
 };
 

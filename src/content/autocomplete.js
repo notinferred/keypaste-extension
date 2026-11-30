@@ -281,7 +281,7 @@ class Autocomplete {
 
     /**
      * Keys while the list is open, focus staying in the page's field: ArrowDown and ArrowUp choose a login, Enter fills the one
-     * chosen, Escape closes. Nothing opens the list but the key icon.
+     * chosen, Escape closes. Nothing opens the list but the field icon.
      */
     async keyDown(e) {
         if (!e.isTrusted || !this.isOpen()) {

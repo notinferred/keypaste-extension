@@ -78,7 +78,8 @@
         }
     },
     "web_accessible_resources": [
-        "icons/field-key.svg",
+        "icons/keypaste.svg",
+        "icons/keypaste-inverse.svg",
         "css/autocomplete.css",
         "css/colors.css",
         "css/notification.css",

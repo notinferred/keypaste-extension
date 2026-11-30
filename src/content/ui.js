@@ -96,6 +96,28 @@ kpxcUI.isRTL = function(field) {
         f => ({ 'ltr': false, 'rtl': true })[f.getLowerCaseAttribute('dir')]);
 };
 
+// Whether the first opaque background behind element, its own or an ancestor's, is dark; with none, whether the
+// person's system asks for a dark scheme.
+kpxcUI.isOnDarkBackground = function(element) {
+    for (let node = element; node; node = node.parentElement ?? node.getRootNode().host) {
+        const channels = /^rgba?\(([^)]+)\)$/.exec(getComputedStyle(node).backgroundColor)?.[1].split(/[\s,/]+/).map(Number);
+        if (channels?.length === 3 || channels?.[3] === 1) {
+            return relativeLuminance(channels) < 0.5;
+        }
+    }
+
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+};
+
+// The relative luminance of 0-255 sRGB channels, as WCAG defines it.
+const relativeLuminance = function([ red, green, blue ]) {
+    const linear = (channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+};
+
 // Lucide icons (ISC) the content scripts draw, as each SVG's child elements
 const LUCIDE_ICONS = {
     'circle-check': [ [ 'circle', { cx: 12, cy: 12, r: 10 } ], [ 'path', { d: 'm9 12 2 2 4-4' } ] ],

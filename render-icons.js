@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-// Draws src/icons/ from the brand's tiles in assets/brand/: the mark as SVG and PNG, and each toolbar state as the
-// favicon cut with a badge. Sizes up to 32 px use the favicon cut, as scripts/render-app-icon.py does. Needs only Node.
+// Draws src/icons/ from the brand's tiles in assets/brand/: the mark as SVG and PNG, its inverse for dark login fields,
+// and each toolbar state as the favicon cut with a badge. Sizes up to 32 px use the favicon cut, as scripts/render-app-icon.py does. Needs only Node.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,6 +20,8 @@ const STORE_SIZE = 128;
 const STORE_ARTWORK = 96 / 128;
 
 const BADGE = { cx: 49, cy: 49, r: 12, ring: 14.5 };
+// System blue as it is drawn on a light surface; the mark's own dot is its dark-surface value.
+const BLUE_ON_LIGHT = '#007AFF';
 
 const rect = (x1, y1, x2, y2) => [ [ x1, y1 ], [ x2, y1 ], [ x2, y2 ], [ x1, y2 ] ];
 
@@ -92,6 +94,12 @@ const design = function(base, state) {
         }
     }
     return { radius: base.radius, fill: base.fill, layers };
+};
+
+// The mark for a dark login field: the tile and the k. swap colours, and the dot takes system blue's light value.
+const inverse = function(base) {
+    const [ glyph, dot ] = base.paths;
+    return { ...base, fill: glyph.fill, paths: [ { ...glyph, fill: base.fill }, { ...dot, fill: BLUE_ON_LIGHT } ] };
 };
 
 const insideTile = function(x, y, r) {
@@ -235,6 +243,7 @@ const appIcon = tile('keypaste-app-icon.svg');
 const favicon = tile('keypaste-favicon.svg');
 
 write('keypaste.svg', svg(favicon, null, 'keypaste'));
+write('keypaste-inverse.svg', svg(inverse(favicon), null, 'keypaste'));
 write('keypaste-large.svg', svg(appIcon, null, 'keypaste').replace('width="32" height="32"', 'width="128" height="128"'));
 for (const size of MARK_SIZES) {
     const share = size === STORE_SIZE ? STORE_ARTWORK : 1;

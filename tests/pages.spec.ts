@@ -213,3 +213,62 @@ test('The page\'s list stays inside the viewport beside a field at its right edg
     expect(left).toBeGreaterThanOrEqual(8);
     expect(right).toBeLessThanOrEqual(480 - 8);
 });
+
+// The field icon drawn beside each input of a site's page in a state, as each input's id and its icon's classes.
+const fieldIcons = async (page: Page, body: string, state = 'UNLOCKED') => {
+    const extension = 'https://extension.test/';
+    await page.route(`${extension}**`, route => route.fulfill({ path: `src/${new URL(route.request().url()).pathname.slice(1)}` }));
+    await page.route('https://site.test/', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${body}</body>` }));
+    await stubExtension(page, { load_settings: {}, get_status: { keypasteAvailable: true } }, {}, extension);
+    await page.goto('https://site.test/');
+    for (const script of CONTENT_SCRIPTS) {
+        await page.addScriptTag({ path: `src/${script}` });
+    }
+    await page.evaluate((state) => {
+        for (const field of document.querySelectorAll('input')) {
+            kpxcUsernameIcons.newIcon(field, DatabaseState[state]);
+        }
+    }, state);
+    return readFieldIcons(page);
+};
+
+const readFieldIcons = (page: Page) => page.evaluate(() => Object.fromEntries(
+    kpxcUsernameIcons.icons.map(icon => [ icon.inputField.id, [ ...icon.icon.classList ].filter(c => [ 'on-dark', 'inactive' ].includes(c)) ])));
+
+const FIELD = 'style="width:200px;height:24px"';
+
+test('The field icon takes the inverse mark on a dark field, its own background or the first opaque one behind it', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const icons = await fieldIcons(page, `
+        <input id="white" ${FIELD.replace('"', '"background:#fff;')}>
+        <input id="dark" ${FIELD.replace('"', '"background:rgb(40, 40, 40);')}>
+        <div style="background:#1D1E22"><div style="background:rgba(255, 255, 255, 0.2)"><input id="on-dark" ${FIELD.replace('"', '"background:transparent;')}></div></div>
+        <div style="background:#F2F2F0"><input id="on-light" ${FIELD.replace('"', '"background:transparent;')}></div>`);
+    expect(icons).toEqual({ 'white': [], 'dark': [ 'on-dark' ], 'on-dark': [ 'on-dark' ], 'on-light': [] });
+});
+
+test('With no opaque background behind a field, the field icon follows the system\'s scheme', async ({ page }) => {
+    for (const [ colorScheme, classes ] of [ [ 'light', [] ], [ 'dark', [ 'on-dark' ] ] ] as const) {
+        await page.emulateMedia({ colorScheme });
+        const icons = await fieldIcons(page, `<input id="bare" ${FIELD.replace('"', '"background:transparent;')}>`);
+        expect(icons).toEqual({ bare: classes });
+    }
+});
+
+test('The field icon decides again when the field\'s own background changes', async ({ page }) => {
+    await fieldIcons(page, `<style>.night { background: #000 }</style><input id="field" ${FIELD.replace('"', '"background:#fff;')}>`);
+    await page.evaluate(() => document.getElementById('field').style.background = '#000');
+    expect(await readFieldIcons(page)).toEqual({ field: [ 'on-dark' ] });
+    await page.evaluate(() => document.getElementById('field').style.background = '');
+    expect(await readFieldIcons(page)).toEqual({ field: [] });
+    await page.evaluate(() => document.getElementById('field').classList.add('night'));
+    expect(await readFieldIcons(page)).toEqual({ field: [ 'on-dark' ] });
+});
+
+test('The field icon is greyed while keypaste is locked or out of reach', async ({ page }) => {
+    expect(await fieldIcons(page, `<input id="field" ${FIELD}>`, 'LOCKED')).toEqual({ field: [ 'inactive' ] });
+    for (const [ state, classes ] of [ [ 'UNLOCKED', [] ], [ 'DISCONNECTED', [ 'inactive' ] ], [ 'LOCKED', [ 'inactive' ] ] ] as const) {
+        await page.evaluate((state) => kpxcUsernameIcons.switchIcon(DatabaseState[state]), state);
+        expect(await readFieldIcons(page)).toEqual({ field: classes });
+    }
+});

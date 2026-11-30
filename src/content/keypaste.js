@@ -212,7 +212,7 @@ kpxc.initCredentialFields = async function() {
         return;
     }
 
-    // Only the key icon is drawn: the page's logins are asked for when the person clicks it, never as the page loads.
+    // Only the field icon is drawn: the page's logins are asked for when the person clicks it, never as the page loads.
     await kpxcIcons.initIcons(kpxc.combinations);
 };
 
@@ -305,7 +305,7 @@ kpxc.passwordFilledWithExceptions = async function(currentForm) {
     return await sendMessage('password_get_filled');
 };
 
-// Asks keypaste for the names of this page's logins, which a click on the key icon shows; the frame of another site gets none.
+// Asks keypaste for the names of this page's logins, which a click on the field icon shows; the frame of another site gets none.
 kpxc.listLogins = async function() {
     if (!await isIframeAllowed()) {
         return { state: 'frame', entries: [] };
@@ -428,7 +428,7 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
             }
             kpxcFill.fillFromPopup(req.uuid);
         } else if (req.action === 'fill_username_password') {
-            // The browser's own shortcut, which the page cannot press, opens the list as the key icon does.
+            // The browser's own shortcut, which the page cannot press, opens the list as the field icon does.
             await kpxc.reconnect();
             if (document.activeElement instanceof HTMLInputElement) {
                 await kpxcUserAutocomplete.open(document.activeElement);
