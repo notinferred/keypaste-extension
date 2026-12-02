@@ -189,13 +189,13 @@ const logins = (ports) => [
 
 const addLogins = function(items) {
     for (const item of items) {
-        const added = spawnSync(keypaste, [ 'add', item.title, '--username', item.username, '--url', item.url, '--notes', '', '--vault', vault ], {
+        const added = spawnSync(keypaste, [ 'set', item.title, '--username', item.username, '--url', item.url, '--password', '--vault', vault ], {
             env: { ...inherited, HOME: home, KEYPASTE_HOME: keypasteHome },
             input: `${master}\n${item.password}\n`,
             encoding: 'utf8',
         });
         if (added.status !== 0) {
-            throw new Error(`keypaste add ${item.title} exited ${added.status}: ${added.stderr}`);
+            throw new Error(`keypaste set ${item.title} exited ${added.status}: ${added.stderr}`);
         }
     }
 };
