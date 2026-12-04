@@ -62,19 +62,29 @@ kpxcForm.getFormSubmitButton = function(form) {
 
 // Words on a button outside a form that sends a sign-in, sign-up or password change a script handles.
 const SUBMIT_WORDS = /sign.?(in|up|on)|log.?in|regist|create|join|continue|next|submit|save|change|update|reset|confirm/i;
-// A form sent twice in this time, by its button and its submit event, is one submission.
+// A form sent twice in this time, by its button and Enter, is one submission.
 const SUBMISSION_REPEAT_MS = 1500;
 
 kpxcForm.lastSubmission = { scope: null, at: 0 };
+// The password fields whose value the person gave: typed, or a generated password they chose with Use.
+kpxcForm.chosenByPerson = new WeakSet();
 
-// Listens for a form being sent: its submit event, a person's click on its button, or Enter in its password field.
+/**
+ * Listens for the person sending a form: a trusted click on its submit control, or a trusted Enter in one of its fields. A
+ * submit event alone, which a page script can raise with dispatchEvent or requestSubmit, sends keypaste nothing.
+ */
 kpxcForm.watchSubmits = function() {
     if (kpxcForm.watching) {
         return;
     }
     kpxcForm.watching = true;
 
-    document.addEventListener('submit', e => kpxcForm.submitted(e.target), true);
+    document.addEventListener('input', e => {
+        const field = e.composedPath()[0];
+        if (e.isTrusted && field?.getLowerCaseAttribute?.('type') === 'password') {
+            kpxcForm.chosenByPerson.add(field);
+        }
+    }, true);
     document.addEventListener('click', e => {
         const button = e.isTrusted ? e.composedPath()[0]?.closest?.('button, input[type=submit], input[type=button], [role=button]') : null;
         if (!button) {
@@ -90,15 +100,16 @@ kpxcForm.watchSubmits = function() {
     }, true);
     document.addEventListener('keydown', e => {
         const field = e.composedPath()[0];
-        if (e.isTrusted && e.key === 'Enter' && field?.getLowerCaseAttribute?.('type') === 'password') {
+        if (e.isTrusted && e.key === 'Enter' && field instanceof HTMLInputElement) {
             kpxcForm.submitted(field.form ?? document);
         }
     }, true);
 };
 
 /**
- * Hands the background the login a form is sending, if it carries a password the person did not just fill from keypaste: a
- * sign-up's or a change's new password with its confirmation equal, or a sign-in's password with its username.
+ * Hands the background the login a form is sending, when its password is one the person gave: a sign-up's or a change's new
+ * password with its confirmation equal, or a sign-in's password with its username. A password the page or keypaste's fill put
+ * in the field sends nothing.
  */
 kpxcForm.submitted = function(scope) {
     if (!scope || (kpxcForm.lastSubmission.scope === scope && performance.now() - kpxcForm.lastSubmission.at < SUBMISSION_REPEAT_MS)) {
@@ -112,11 +123,7 @@ kpxcForm.submitted = function(scope) {
 
     const form = kpxcNewPassword.formOf(first);
     const field = form.kind === 'login' ? form.currentField : form.newField;
-    if (!field?.value || (form.confirmField && form.confirmField.value !== field.value)) {
-        return;
-    }
-
-    if (form.kind === 'login' && kpxcFill.isFilledByKeypaste(field)) {
+    if (!field?.value || !kpxcForm.chosenByPerson.has(field) || (form.confirmField && form.confirmField.value !== field.value)) {
         return;
     }
 

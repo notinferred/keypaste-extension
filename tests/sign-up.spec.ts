@@ -94,6 +94,44 @@ test('A sent sign-up hands the background its username, new password and kind, a
     expect(submitted).toMatchObject({ username: 'dana@example.com', password: 'typed-password-1', kind: 'new' });
 });
 
+test('A submit the page makes, by its own event, requestSubmit or a password it filled, asks keypaste nothing', async ({ page }) => {
+    await loadSite(page, SIGN_UP);
+    await page.evaluate(() => {
+        for (const [ id, value ] of [ [ 'email', 'dana@example.com' ], [ 'password', 'page-chosen-1' ], [ 'confirm', 'page-chosen-1' ] ]) {
+            document.getElementById(id).value = value;
+        }
+        const form = document.getElementById('signup');
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        form.requestSubmit();
+    });
+    await page.waitForTimeout(300);
+    expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
+
+    // A person's click on the button still sends nothing while the password is one the page put there.
+    await page.locator('#create').click();
+    expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
+
+    await page.evaluate(() => document.getElementById('signup').requestSubmit());
+    await page.locator('#password').fill('typed-password-1');
+    await page.locator('#confirm').fill('typed-password-1');
+    await page.evaluate(() => document.getElementById('signup').requestSubmit());
+    expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
+    await page.locator('#confirm').press('Enter');
+    expect((await sentWith(page, 'remember_submitted_login')).length).toBe(1);
+});
+
+test('Use checks the form again and fills nothing into fields that are no longer the new password and its confirmation', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { generate_password: GENERATED, keep_draft: { state: 'done', written: 'drafted' } });
+    await page.locator('#password').click();
+    await expect(page.locator('.kpxcAutocomplete-offer')).toBeVisible();
+    await page.evaluate(() => document.getElementById('confirm').setAttribute('type', 'text'));
+    await settle(page);
+    await page.getByText(message('generatorUse'), { exact: true }).click();
+    await page.waitForTimeout(300);
+    expect(await values(page)).toEqual([ '', '', '' ]);
+    expect(await sentWith(page, 'keep_draft')).toEqual([]);
+});
+
 test('A change-password form is sent as a change, and a sign-in keypaste filled is not offered again', async ({ page }) => {
     await loadSite(page, `
         <form id="change" onsubmit="event.preventDefault()"><input id="old" type="password" autocomplete="current-password" ${FIELD}>

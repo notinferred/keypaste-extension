@@ -395,6 +395,10 @@ function onDisconnected() {
 keepassClient.onNativeMessage = function(response) {
     // Handle database lock/unlock status
     if (response.action === kpActions.DATABASE_LOCKED || response.action === kpActions.DATABASE_UNLOCKED) {
+        // A login a form sent waits for its bar only while keypaste stays unlocked.
+        if (response.action === kpActions.DATABASE_LOCKED) {
+            page.submittedLogins.clear();
+        }
         keepass.updateDatabase();
         return;
     }

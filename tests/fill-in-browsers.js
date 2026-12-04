@@ -9,7 +9,8 @@
 // visit and again, on a subdomain, on an http page and on a form posting elsewhere; a lookalike and another tenant of a shared
 // host listing nothing; and a cross-origin frame refused by the extension itself. Then the extension's writes: a page script's
 // click or focus opening nothing and a person's click in the field opening the list; a new-password field's generated password
-// filled into the field and its confirmation with a draft kept, saved from keypaste's bar after the form is sent and undone; Never
+// filled into the field and its confirmation with a draft kept, saved from keypaste's bar after the form is sent and undone; a
+// typed password offered by the bar only after the person sends the form by Enter; Never
 // for this site stopping the bar and listed on the options page; a changed password updated in the one matching login and undone;
 // and a login's one-time code filled into a code field and into one box per digit, each recorded with the page's origin.
 //
@@ -153,6 +154,7 @@ const signUpForm = `<form method="post" action="/accounts">
 <button type="submit" style="margin:12px">Create account</button>
 </form><a id="end" href="#end">End</a>`;
 const changeForm = `<form method="post" action="/password">
+<input id="username" name="username" autocomplete="username" value="dana" style="${field}">
 <input id="current" name="current" type="password" autocomplete="current-password" style="${field}">
 <input id="password" name="password" type="password" autocomplete="new-password" style="${field}">
 <input id="confirm" name="confirm" type="password" autocomplete="new-password" style="${field}">
@@ -387,6 +389,10 @@ class ChromiumTab {
         await this.page.keyboard.press(key);
     }
 
+    async type(text) {
+        await this.page.keyboard.type(text);
+    }
+
     // What the page's own document has at a point: a shadow root the extension draws in shows as its host.
     at({ x, y }) {
         return this.page.evaluate(`document.elementFromPoint(${x}, ${y})?.tagName ?? ''`);
@@ -443,6 +449,10 @@ class FirefoxTab {
 
     async press(key) {
         await this.gecko.press(key);
+    }
+
+    async type(text) {
+        await this.gecko.type(text);
     }
 
     at({ x, y }) {
@@ -621,6 +631,11 @@ const writeActs = async function(app, tab, ports, items, name) {
         await tab.press('Enter');
     };
     // The bar asks keypaste for the site's login names before it offers anything, which the owner records as a list.
+    // Only a password the person typed is offered for saving, so these are typed as keys into each field.
+    const typeInto = async (id, text) => {
+        await tab.run(`document.getElementById('${id}').focus(); return true;`);
+        await tab.type(text);
+    };
     const barShown = (since, host) => until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(host))),
         `${name} to show keypaste's bar on ${host}`);
     const prompts = app.watch(PROMPT);
@@ -672,8 +687,9 @@ const writeActs = async function(app, tab, ports, items, name) {
     await tab.goto(at(NAMES.signup, '/signup'));
     await iconsDrawn(2);
     sent = auditText().length;
-    await tab.run(`for (const [ id, value ] of [ [ 'username', 'sam@${NAMES.signup}' ], [ 'password', 'typed-Pa55word-1' ], [ 'confirm', 'typed-Pa55word-1' ] ]) {
-        document.getElementById(id).value = value; } document.getElementById('confirm').focus(); return true;`);
+    await tab.run(`document.getElementById('username').value = 'sam@${NAMES.signup}'; return true;`);
+    await typeInto('password', 'typed-Pa55word-1');
+    await typeInto('confirm', 'typed-Pa55word-1');
     await tab.press('Enter');
     await barShown(sent, NAMES.signup);
     await pressBarButton(2);
@@ -684,8 +700,9 @@ const writeActs = async function(app, tab, ports, items, name) {
     await iconsDrawn(2);
     since = auditText().length;
     const shown = await ours();
-    await tab.run(`for (const [ id, value ] of [ [ 'username', 'kim@${NAMES.signup}' ], [ 'password', 'typed-Pa55word-2' ], [ 'confirm', 'typed-Pa55word-2' ] ]) {
-        document.getElementById(id).value = value; } document.getElementById('confirm').focus(); return true;`);
+    await tab.run(`document.getElementById('username').value = 'kim@${NAMES.signup}'; return true;`);
+    await typeInto('password', 'typed-Pa55word-2');
+    await typeInto('confirm', 'typed-Pa55word-2');
     await tab.press('Enter');
     await pause(QUIET_MS);
     if (await ours() > shown || lines(since).some((line) => line.includes(origin(NAMES.signup)))) {
@@ -696,8 +713,9 @@ const writeActs = async function(app, tab, ports, items, name) {
     await tab.goto(at(NAMES.mail, '/change'));
     await iconsDrawn(2);
     since = auditText().length;
-    await tab.run(`for (const [ id, value ] of [ [ 'current', ${JSON.stringify(mail.password)} ], [ 'password', 'changed-Pa55word-3' ], [ 'confirm', 'changed-Pa55word-3' ] ]) {
-        document.getElementById(id).value = value; } document.getElementById('confirm').focus(); return true;`);
+    await tab.run(`document.getElementById('current').value = ${JSON.stringify(mail.password)}; return true;`);
+    await typeInto('password', 'changed-Pa55word-3');
+    await typeInto('confirm', 'changed-Pa55word-3');
     await tab.press('Enter');
     await barShown(since, NAMES.mail);
     await pressBarButton(0);

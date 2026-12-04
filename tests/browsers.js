@@ -303,6 +303,14 @@ class Gecko {
         await this.session('DELETE', '/actions');
     }
 
+    // Types text as a person's keys do, into the focused field.
+    async type(text) {
+        await this.session('POST', '/actions', {
+            actions: [ { type: 'key', id: 'keyboard', actions: [ ...text ].flatMap((value) => [ { type: 'keyDown', value }, { type: 'keyUp', value } ]) } ],
+        });
+        await this.session('DELETE', '/actions');
+    }
+
     async stop() {
         if (this.id) {
             await this.session('DELETE', '').catch((error) => console.error(`closing Firefox: ${error.message}`));

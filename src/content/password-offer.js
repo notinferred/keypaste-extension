@@ -113,8 +113,15 @@ class PasswordOffer extends Autocomplete {
         const username = kpxcNewPassword.usernameFor(newField)?.value ?? '';
         this.closeList();
 
+        // The page may have changed its form since the offer opened: fill only fields that are still the new password and its confirmation.
+        const now = kpxcNewPassword.formOf(newField);
+        if (!newField.isConnected || !kpxcNewPassword.isNewPasswordField(newField) || now.newField !== newField || now.confirmField !== confirmField) {
+            return;
+        }
+
         for (const field of [ newField, confirmField ].filter(Boolean)) {
             await kpxcFill.setValueWithChange(field, password);
+            kpxcForm.chosenByPerson.add(field);
         }
 
         const kept = await sendMessage('keep_draft', [ username, generated ]);

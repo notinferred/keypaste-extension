@@ -213,7 +213,18 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
         return null;
     }
 
+    // The bar shows only while the tab is still on the origin the form was sent from.
+    if (originOf(tab.url) !== originOf(submitted.url)) {
+        page.submittedLogins.delete(tab.id);
+        return null;
+    }
+
     submitted.offered = true;
+    if (!page.mayLookUp(tab.id, submitted.url)) {
+        page.submittedLogins.delete(tab.id);
+        return null;
+    }
+
     const answer = await keepass.listLogins(tab, [ submitted.url, submitted.submitUrl ]);
     // keypaste lists a draft login with the site's others, and Save, not Update, makes it the login.
     const draft = page.drafts.get(tab.id);
@@ -230,10 +241,41 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
     return {
         id: submitted.id,
         site: answer.site || new URL(submitted.url).hostname,
-        username: submitted.username,
+        username: offer.username ?? submitted.username,
         offer: offer.offer,
         count: offer.count,
     };
+};
+
+// How many times a minute the bar may ask keypaste for one tab's site's login names, so a page cannot flood the lookups.
+const LOOKUPS_PER_MINUTE = 3;
+page.lookups = new Map();
+
+page.mayLookUp = function(tabId, url) {
+    const key = `${tabId} ${originOf(url)}`;
+    const recent = (page.lookups.get(key) ?? []).filter(at => Date.now() - at < 60 * 1000);
+    if (recent.length >= LOOKUPS_PER_MINUTE) {
+        page.lookups.set(key, recent);
+        return false;
+    }
+
+    page.lookups.set(key, [ ...recent, Date.now() ]);
+    return true;
+};
+
+// Drops what the extension holds for a tab: its submitted login, its draft and its last write.
+page.forgetTab = function(tabId) {
+    page.submittedLogins.delete(tabId);
+    page.drafts.delete(tabId);
+    page.lastWrites.delete(tabId);
+};
+
+// Drops a tab's submitted login once the tab's page is on another origin.
+page.forgetOnOtherOrigin = function(tabId, url) {
+    const submitted = page.submittedLogins.get(tabId);
+    if (submitted && originOf(url) !== originOf(submitted.url)) {
+        page.submittedLogins.delete(tabId);
+    }
 };
 
 // Which bar a submitted login gets from the names of the site's logins; a sign-in typed for a login keypaste may have is left alone.
@@ -246,17 +288,20 @@ const saveOfferFor = function(submitted, answer) {
     }
 
     const entries = answer.entries ?? [];
-    const sameUsername = entries.some(entry => entry.login === submitted.username);
+    const sameUsername = (entry) => Boolean(submitted.username) && entry.login.toLowerCase() === submitted.username.toLowerCase();
     if (submitted.kind === 'login') {
-        return entries.length === 0 || (submitted.username && !sameUsername) ? { offer: 'save', count: 0 } : null;
+        return entries.length === 0 || (submitted.username && !entries.some(sameUsername)) ? { offer: 'save', count: 0 } : null;
     }
 
-    if (entries.length === 0 || (submitted.kind === 'new' && !sameUsername)) {
+    if (entries.length === 0 || (submitted.kind === 'new' && !entries.some(sameUsername))) {
         return { offer: 'save', count: 0 };
     }
 
-    // keypaste updates by the bar's word only when one login matches the page at all; otherwise its window asks which.
-    return entries.length === 1 ? { offer: 'update', uuid: entries[0].uuid, count: 1 } : { offer: 'choose', count: entries.length };
+    // keypaste updates by the bar's word only when one login matches the page at all, and the bar offers it only for that
+    // login's username, named as keypaste holds it; otherwise keypaste's window asks which.
+    return entries.length === 1 && sameUsername(entries[0])
+        ? { offer: 'update', uuid: entries[0].uuid, username: entries[0].login, count: 1 }
+        : { offer: 'choose', count: entries.length };
 };
 
 /**
@@ -320,16 +365,28 @@ page.fillTotp = async function(tab, args = [], sender) {
 // The sites where the person chose Never for this site, each with when, kept in the extension and listed on its options page.
 page.getNeverSites = async function() {
     const { neverSave = [] } = await browser.storage.local.get({ neverSave: [] });
-    return neverSave;
+    // Entries kept before the list held registrable domains name a full host, which this moves to its domain.
+    const sites = [];
+    for (const entry of neverSave) {
+        const site = registrableDomain(entry.site);
+        if (!sites.some(kept => kept.site === site)) {
+            sites.push({ ...entry, site: site });
+        }
+    }
+
+    if (sites.some((entry, i) => entry.site !== neverSave[i]?.site) || sites.length !== neverSave.length) {
+        await browser.storage.local.set({ neverSave: sites });
+    }
+    return sites;
 };
 
 page.isNeverSite = async function(url) {
-    const site = hostOf(url);
+    const site = registrableDomain(hostOf(url));
     return (await page.getNeverSites()).some(entry => entry.site === site);
 };
 
 page.addNeverSite = async function(url) {
-    const site = hostOf(url);
+    const site = registrableDomain(hostOf(url));
     const neverSave = (await page.getNeverSites()).filter(entry => entry.site !== site);
     neverSave.push({ site: site, added: Date.now() });
     await browser.storage.local.set({ neverSave: neverSave });
@@ -339,6 +396,32 @@ page.removeNeverSite = async function(tab, args = []) {
     const [ site ] = args;
     await browser.storage.local.set({ neverSave: (await page.getNeverSites()).filter(entry => entry.site !== site) });
     return true;
+};
+
+// Suffixes under which each name is a site of its own: country codes' second levels such as co.uk, and shared hosts.
+const SECOND_LEVELS = new Set([ 'ac', 'co', 'com', 'edu', 'gov', 'net', 'org', 'ne', 'or', 'go', 'gob', 'mil' ]);
+const SHARED_HOSTS = [ 'github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'blogspot.com',
+    'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'web.app', 'firebaseapp.com', 's3.amazonaws.com' ];
+
+/**
+ * A host's registrable domain, such as example.com for login.example.com, shop.co.uk for www.shop.co.uk and alice.github.io
+ * for itself. The extension bundles no public suffix list, so this knows two-letter country codes' common second levels and
+ * the shared hosts above; an address or a single-label host stays as it is.
+ */
+const registrableDomain = function(host = '') {
+    const name = host.toLowerCase().replace(/\.$/, '');
+    if (!name.includes('.') || /^[\d.]+$/.test(name) || name.includes(':')) {
+        return name;
+    }
+
+    const labels = name.split('.');
+    const shared = SHARED_HOSTS.find(suffix => name.endsWith(`.${suffix}`));
+    if (shared) {
+        return labels.slice(-(shared.split('.').length + 1)).join('.');
+    }
+
+    const countrySecondLevel = labels.length >= 3 && labels.at(-1).length === 2 && SECOND_LEVELS.has(labels.at(-2));
+    return labels.slice(countrySecondLevel ? -3 : -2).join('.');
 };
 
 const hostOf = function(url) {
