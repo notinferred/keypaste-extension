@@ -6,8 +6,11 @@
  */
 const kpxcIcons = {};
 kpxcIcons.icons = [];
+// What a field's key icon, and a trusted click in the field, offers: the page's logins, a generated password or a one-time code.
 kpxcIcons.iconTypes = {
-    DEFAULT: 0 // Username icon
+    DEFAULT: 0,
+    NEW_PASSWORD: 1,
+    ONE_TIME_CODE: 2
 };
 
 // Adds an icon to input field
@@ -16,18 +19,64 @@ kpxcIcons.addIcon = async function(field, iconType) {
         return;
     }
 
-    let iconSet = false;
-    if (iconType === kpxcIcons.iconTypes.DEFAULT && kpxcUsernameIcons.isValid(field)) {
-        kpxcUsernameIcons.newIcon(field, kpxc.databaseState);
-        iconSet = true;
-    }
-
-    if (iconSet) {
+    if (kpxcUsernameIcons.isValid(field, iconType)) {
+        kpxcUsernameIcons.newIcon(field, kpxc.databaseState, iconType);
         kpxcIcons.icons.push({
             field: field,
             iconType: iconType
         });
     }
+};
+
+// Draws the key icon on the page's new-password fields and one-time code fields, before any login icon can take them.
+kpxcIcons.addPurposeIcons = function(root = document) {
+    if (!kpxc.settings.showLoginFormIcon || !root?.querySelectorAll) {
+        return;
+    }
+
+    for (const field of root.querySelectorAll('input[type=password]')) {
+        if (!kpxcIcons.hasIcon(field) && kpxcNewPassword.isNewPasswordField(field)) {
+            kpxcIcons.addIcon(field, kpxcIcons.iconTypes.NEW_PASSWORD);
+        }
+    }
+
+    for (const group of kpxcCodeFields.find(root)) {
+        const anchor = group.at(-1);
+        if (!group.some(field => kpxcIcons.hasIcon(field))) {
+            kpxcIcons.addIcon(anchor, kpxcIcons.iconTypes.ONE_TIME_CODE);
+        }
+    }
+};
+
+// What a field offers when its icon, or a trusted click in it, asks; undefined for a field keypaste drew no icon in.
+kpxcIcons.iconTypeOf = function(field) {
+    const icon = kpxcIcons.icons.find(i => i.field === field);
+    if (icon) {
+        return icon.iconType;
+    }
+
+    // A split code's boxes all open the code's list, though only its last box carries the icon.
+    const group = kpxcCodeFields.groupOf(field);
+    return group.length > 1 && kpxcIcons.icons.some(i => i.field === group.at(-1)) ? kpxcIcons.iconTypes.ONE_TIME_CODE : undefined;
+};
+
+// Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes.
+kpxcIcons.activate = async function(field) {
+    const iconType = kpxcIcons.iconTypeOf(field);
+    await kpxc.reconnect();
+
+    if (iconType === kpxcIcons.iconTypes.NEW_PASSWORD) {
+        await kpxcPasswordOffer.open(field);
+    } else if (iconType === kpxcIcons.iconTypes.ONE_TIME_CODE) {
+        await kpxcCodeAutocomplete.open(field);
+    } else {
+        await kpxcUserAutocomplete.open(field);
+    }
+};
+
+// Whether keypaste's list or offer is already open beside a field.
+kpxcIcons.isOpenFor = function(field) {
+    return [ kpxcUserAutocomplete, kpxcPasswordOffer, kpxcCodeAutocomplete ].some(menu => menu.isOpen() && menu.input === field);
 };
 
 // Adds all icons from a form struct
@@ -47,7 +96,7 @@ kpxcIcons.addIconsFromForm = async function(form) {
             }
             const usernameFieldVisible = c.username && kpxcFields.isVisible(c.username);
             
-            if (c.username && !c.username.readOnly && usernameFieldVisible) {
+            if (c.username && !c.username.readOnly && usernameFieldVisible && !kpxcCodeFields.isCodeField(c.username)) {
                 kpxcIcons.addIcon(c.username, kpxcIcons.iconTypes.DEFAULT);
             } else if (c.password && (!c.username || (c.username && (c.username.readOnly || !usernameFieldVisible)))) {
                 // Single password field, or username field is hidden (e.g. two-step login)
@@ -73,7 +122,7 @@ kpxcIcons.deleteAllHiddenIcons = function() {
 kpxcIcons.deleteIcons = function(iconList) {
     const deletedIcons = [];
     for (const icon of iconList) {
-        if (icon.inputField && (!kpxcFields.isVisible(icon.inputField) || icon.inputField?.disabled)) {
+        if (icon.inputField && (!icon.inputField.isConnected || !kpxcFields.isVisible(icon.inputField) || icon.inputField?.disabled)) {
             const index = iconList.indexOf(icon);
             icon.removeIcon();
             iconList.splice(index, 1);
@@ -98,9 +147,7 @@ kpxcIcons.deleteIcons = function(iconList) {
 
 // Initializes all icons needed to be shown
 kpxcIcons.initIcons = async function(combinations = []) {
-    if (combinations.length === 0) {
-        return;
-    }
+    kpxcIcons.addPurposeIcons();
 
     for (const c of combinations) {
         await kpxcIcons.addIconsFromForm(c);
@@ -147,6 +194,11 @@ kpxcIcons.setIconPosition = function(icon, field, rtl = false) {
     const scrollTop = kpxcUI.getScrollTop() / zoom;
     const scrollLeft = kpxcUI.getScrollLeft() / zoom;
     icon.style.top = Pixels(top + scrollTop + offset + 1);
+    if (icon.getAttribute('beside')) {
+        icon.style.left = rtl ? Pixels(left + scrollLeft - size - 4) : Pixels(left + scrollLeft + field.offsetWidth + 4);
+        return;
+    }
+
     icon.style.left = rtl
         ? Pixels(left + scrollLeft + offset)
         : Pixels(left + scrollLeft + field.offsetWidth - size - offset);

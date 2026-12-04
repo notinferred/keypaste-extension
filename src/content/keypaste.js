@@ -208,6 +208,7 @@ kpxc.initCredentialFields = async function() {
 
     // Combinations are already saved when identifying fields
     if (kpxc.combinations.length === 0) {
+        kpxcIcons.addPurposeIcons();
         sendMessage('show_default_browseraction');
         return;
     }
@@ -401,6 +402,11 @@ const initContentScript = async function() {
         }
 
         kpxcIcons.switchIcons();
+        kpxcForm.watchSubmits();
+        if (window.self === window.top) {
+            // A form that led to this page may have left a login for keypaste's bar to offer.
+            await kpxcSaveBar.offerSubmitted();
+        }
     } catch (err) {
         logError('initContentScript error: ' + err);
     }
@@ -429,14 +435,17 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
             kpxcFill.fillFromPopup(req.uuid);
         } else if (req.action === 'fill_username_password') {
             // The browser's own shortcut, which the page cannot press, opens the list as the field icon does.
-            await kpxc.reconnect();
             if (document.activeElement instanceof HTMLInputElement) {
-                await kpxcUserAutocomplete.open(document.activeElement);
+                await kpxcIcons.activate(document.activeElement);
             }
         } else if (req.action === 'frame_message') {
             if (req.args?.[0] === 'notification_from_frame' && window.self === window.top) {
                 // Handle notification from iframe in top window
                 kpxcUI.createNotification(req?.args[1], req?.args[2]);
+            }
+        } else if (req.action === 'show_save_offer') {
+            if (window.self === window.top) {
+                await kpxcSaveBar.offerSubmitted();
             }
         } else if (req.action === 'redetect_fields') {
             const response = await sendMessage('load_settings');

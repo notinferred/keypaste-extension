@@ -518,7 +518,13 @@ Response (error, decrypted):
 
 ### keypaste's changes
 
-keypaste's relay answers `get-logins` with names only, and two actions of its own fill the one login the person picked and bring keypaste forward. The relay sends the vault's owner each as a typed request, never this JSON, and only under the pairing the last `test-associate` proved.
+keypaste's relay answers `get-logins` with names only, and actions of its own fill the one login the person picked, bring keypaste forward, and keep or remove a draft login and undo a save. The relay sends the vault's owner each as a typed request, never this JSON, and only under the pairing the last `test-associate` proved.
+
+`get-databasehash`'s error 1 carries `keypaste`: `locked` when keypaste runs with every vault locked, `not-running` when no keypaste answers, which the popup tells apart.
+
+A request the person started that writes or releases (`generate-password`, `set-login`, `get-totp`, `keep-draft`, `discard-draft` and `undo-login`) carries `triggerUnlock` in the outer message and the pairing's `id` and identification `key` in the message. With every vault locked, keypaste holds that one request while the person unlocks in keypaste's own window, then checks the pairing and finishes it, so its answer can take up to two minutes; the extension sends no other request meanwhile and its popup says "Unlocking in keypaste…".
+
+`generate-password` sends the tab's `url` and the field's `passwordrules`, `minlength`, `maxlength` and `pattern`, each a string when the field has it, and is answered with `password` and `generated`, the generator history's id a draft names. `set-login` sends `answer`: `save`, `update` with the one matching login's `uuid`, or `choose`, which opens keypaste's window to pick among several; it is answered with `written` (`saved`, `updated` or `none`) and the login's `uuid`. `get-totp` sends the picked login's `uuid` and the tab's `url`, and is answered with `totp` alone.
 
 `get-logins` is sent only when the person clicks keypaste's field icon, with the tab's address as the browser reports it. Its answer carries each matching login of every open vault with an empty `password`, the vault's name in `vault` while several vaults are open, the open vaults that are locked, the page's `site` and, for an `http` page, a single-label host or a form posting to another site, a `warning` the list shows before a pick. A list matching nothing is this answer with no entries, not error 15. Error 1 means no vault is unlocked.
 
@@ -574,5 +580,20 @@ Unencrypted message:
     "action": "open-keypaste",
     "what": "unlock",
     "vault": "Acme"
+}
+```
+
+### keep-draft, discard-draft and undo-login (keypaste)
+`keep-draft` has keypaste keep a draft login for the tab's site with the password `generate-password` answered, named by its `generated` id, and the form's `login`, once the person filled it. `discard-draft` removes the site's draft, which the person cancelled. `undo-login` takes back the save or update `uuid` names. Each carries the tab's `url` and is answered as `set-login` is, with `written` (`drafted`, `discarded`, `undone` or `none`).
+
+Unencrypted message:
+```json
+{
+    "action": "keep-draft",
+    "url": "<the tab's address>",
+    "login": "maya@acme.dev",
+    "generated": "<generator history id>",
+    "id": "<pairing>",
+    "key": "<identification public key>"
 }
 ```

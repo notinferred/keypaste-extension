@@ -1,0 +1,109 @@
+.kpxc-bar {
+    align-items: center;
+    background: var(--kp-card);
+    border: 1px solid var(--kp-line);
+    border-radius: 10px;
+    box-shadow: var(--kp-shadow-popover);
+    box-sizing: border-box;
+    color: var(--kp-text);
+    display: none;
+    font: 400 13px/1.4 var(--kp-sans);
+    font-style: normal;
+    gap: 12px;
+    inset: 12px auto auto 50%;
+    letter-spacing: normal;
+    max-width: calc(100vw - 24px);
+    opacity: 1;
+    padding: 10px 12px;
+    position: fixed !important;
+    text-align: start;
+    text-transform: none;
+    transform: translateX(-50%);
+    width: 640px;
+    word-spacing: normal;
+    z-index: 2147483646;
+}
+
+.kpxc-bar--visible {
+    display: flex;
+}
+
+.kpxc-bar__mark {
+    border-radius: 5px;
+    flex: none;
+    height: 24px;
+    width: 24px;
+}
+
+.kpxc-bar__words {
+    flex: 1;
+    min-width: 0;
+}
+
+.kpxc-bar__text {
+    align-items: center;
+    display: flex;
+    font-weight: 600;
+    gap: 6px;
+}
+
+.kpxc-bar__text span,
+.kpxc-bar__detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.kpxc-bar__detail {
+    color: var(--kp-text-muted);
+    font-size: 12px;
+}
+
+.kpxc-icon {
+    color: var(--kp-text-muted);
+    fill: none;
+    flex: none;
+    height: 14px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.5;
+    width: 14px;
+}
+
+.kpxc-bar__actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+}
+
+.kpxc-bar__button {
+    background-color: var(--kp-card);
+    border: 0;
+    border-radius: 7px;
+    box-shadow: inset 0 0 0 1px var(--kp-line);
+    color: var(--kp-text);
+    font: 500 13px/1 var(--kp-sans);
+    height: 28px;
+    padding: 0 12px;
+    white-space: nowrap;
+}
+
+.kpxc-bar__button:hover {
+    background-color: var(--kp-hover);
+}
+
+.kpxc-bar__button--primary {
+    background-color: var(--kp-accent);
+    box-shadow: none;
+    color: var(--kp-on-accent);
+}
+
+.kpxc-bar__button--primary:hover {
+    background-color: var(--kp-accent-hover);
+}
+
+.kpxc-bar__button:focus-visible {
+    box-shadow: 0 0 0 2px var(--kp-card), 0 0 0 4px var(--kp-ring);
+    outline: none;
+}

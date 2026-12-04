@@ -3,7 +3,7 @@
 const REDETECT_RESULT_MS = 4000;
 
 const VIEWS = [ '#initial-state', '#not-configured', '#need-reconfigure', '#checking-keypaste', '#configured-and-associated',
-    '#keypaste-unreachable', '#error-encountered', '#database-not-opened' ];
+    '#keypaste-unreachable', '#keypaste-not-running', '#unlocking', '#error-encountered', '#database-not-opened' ];
 
 // Shows one view and names its state in the header, with the pairing's name after it while paired.
 function showView(view, state, detail = '') {
@@ -21,8 +21,15 @@ function statusResponse(r, pairingFailed = false) {
     $('#iframe-detected').hidden = !r.iframeDetected;
     $('#error-problem').title = r.error ?? '';
 
-    if (!r.keypasteAvailable || r.error === tr('errorMessageTimeout')) {
+    if (r.unlockWaiting) {
+        showView('#unlocking', tr('stateUnlocking'));
+    } else if (!r.keypasteAvailable || r.error === tr('errorMessageTimeout')) {
         showView('#keypaste-unreachable', tr('errorNotConnected'));
+    } else if (r.keypasteRunning === false) {
+        showView('#keypaste-not-running', tr('stateNotRunning'));
+    } else if (r.databaseClosed && r.paired === false) {
+        // Pairing a locked keypaste is still one step: Pair this browser… asks keypaste to unlock first.
+        showView('#not-configured', tr('stateNotPaired'));
     } else if (r.databaseClosed) {
         showView('#database-not-opened', tr('stateLocked'));
     } else if (!r.configured) {
@@ -55,14 +62,44 @@ const redetectFields = async function() {
 };
 
 // Shows the code keypaste shows too while it asks the person, then what pairing came to.
+// Whether Pair this browser… is waiting on keypaste, which may first ask the person to unlock.
+let pairing = false;
+
 const connect = async function() {
     const { code } = await browser.runtime.sendMessage({ action: 'begin_pairing' });
     $('#pairing-code').textContent = code;
     showView('#checking-keypaste', tr('statePairing'));
 
-    const result = await browser.runtime.sendMessage({ action: 'associate' });
+    pairing = true;
+    const result = await browser.runtime.sendMessage({ action: 'associate' }).finally(() => (pairing = false));
     statusResponse(await browser.runtime.sendMessage({ action: 'get_status' }), result === AssociatedAction.NOT_ASSOCIATED);
 };
+
+// While a request waits on an unlock, the status comes from the background alone, since keypaste answers nothing else until then.
+const refreshStatus = async function() {
+    const known = await browser.runtime.sendMessage({ action: 'get_status', args: [ true ] }).catch(() => undefined);
+    if (known?.unlockWaiting) {
+        statusResponse(known);
+        return;
+    }
+
+    statusResponse(await browser.runtime.sendMessage({ action: 'get_status' }).catch((err) => {
+        logError('Could not get status: ' + err);
+    }) ?? { keypasteAvailable: false });
+};
+
+// The background says when a request starts or stops waiting on an unlock, so the popup updates itself.
+browser.runtime.onMessage.addListener((message) => {
+    if (message?.action !== 'unlock_wait_changed') {
+        return;
+    }
+
+    if (pairing && !message.waiting) {
+        showView('#checking-keypaste', tr('statePairing'));
+    } else {
+        refreshStatus();
+    }
+});
 
 (async () => {
     showView('#initial-state', tr('popupTitle'));
@@ -94,9 +131,5 @@ const connect = async function() {
         }));
     });
 
-    statusResponse(await browser.runtime.sendMessage({
-        action: 'get_status'
-    }).catch((err) => {
-        logError('Could not get status: ' + err);
-    }));
+    await refreshStatus();
 })();

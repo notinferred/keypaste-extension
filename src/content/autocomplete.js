@@ -44,6 +44,8 @@ class Autocomplete {
         this.shadowRoot = undefined;
         this.container = undefined;
         this.shownAt = 0;
+        // The fields this list answers keys in, each listened to once.
+        this.keyedInputs = new WeakSet();
     }
 
     clear() {
@@ -102,13 +104,13 @@ class Autocomplete {
     }
 
     async showList(inputField) {
-        this.closeList();
+        fieldMenus().forEach(menu => menu.closeList());
         this.ensureContainer();
         this.input = inputField;
 
-        if (!this.input.dataset.kpxcListKeys) {
+        if (!this.keyedInputs.has(this.input)) {
             this.input.addEventListener('keydown', e => this.keyDown(e));
-            this.input.dataset.kpxcListKeys = 'true';
+            this.keyedInputs.add(this.input);
         }
 
         this.draw();
@@ -344,14 +346,40 @@ const handleOutsideClick = function(e, autocompleteMenu) {
     }
 };
 
+// keypaste's list of logins, its generated password offer and its list of codes, one open at a time.
+const fieldMenus = () => [ kpxcUserAutocomplete, kpxcPasswordOffer, kpxcCodeAutocomplete ];
+
 // Detect click outside autocomplete
 document.addEventListener('click', function(e) {
     if (!e.isTrusted) {
         return;
     }
 
-    handleOutsideClick(e, kpxcUserAutocomplete);
+    for (const menu of fieldMenus()) {
+        handleOutsideClick(e, menu);
+    }
 });
 
-window.addEventListener('resize', () => kpxcUserAutocomplete.updatePosition());
-window.addEventListener('scroll', () => kpxcUserAutocomplete.updatePosition(), true);
+/**
+ * A person's click in a field keypaste drew its key icon in opens what the icon offers, as the icon does: only a trusted pointer
+ * click on the field where it is the topmost thing, never focus, autofocus or a page script's event.
+ */
+document.addEventListener('click', function(e) {
+    if (!e.isTrusted || !(e instanceof MouseEvent) || e.detail === 0) {
+        return;
+    }
+
+    const field = e.composedPath()[0];
+    if (!(field instanceof HTMLInputElement) || kpxcIcons.iconTypeOf(field) === undefined || kpxcIcons.isOpenFor(field)) {
+        return;
+    }
+
+    if (field.getRootNode().elementFromPoint?.(e.clientX, e.clientY) !== field || !kpxcFields.isVisible(field)) {
+        return;
+    }
+
+    kpxcIcons.activate(field);
+}, true);
+
+window.addEventListener('resize', () => fieldMenus().forEach(menu => menu.updatePosition()));
+window.addEventListener('scroll', () => fieldMenus().forEach(menu => menu.updatePosition()), true);

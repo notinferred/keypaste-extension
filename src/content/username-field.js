@@ -4,17 +4,17 @@ const kpxcUsernameIcons = {};
 kpxcUsernameIcons.icons = [];
 kpxcUsernameIcons.detectedFields = [];
 
-kpxcUsernameIcons.newIcon = function(field, databaseState = DatabaseState.DISCONNECTED) {
-    kpxcUsernameIcons.icons.push(new UsernameFieldIcon(field, databaseState));
+kpxcUsernameIcons.newIcon = function(field, databaseState = DatabaseState.DISCONNECTED, iconType = kpxcIcons.iconTypes.DEFAULT) {
+    kpxcUsernameIcons.icons.push(new UsernameFieldIcon(field, databaseState, iconType));
 };
 
 kpxcUsernameIcons.switchIcon = function(state) {
     kpxcUsernameIcons.icons.forEach(u => u.switchIcon(state));
 };
 
-kpxcUsernameIcons.isValid = function(field) {
+kpxcUsernameIcons.isValid = function(field, iconType = kpxcIcons.iconTypes.DEFAULT) {
     if (!field
-        || field.offsetWidth < MIN_INPUT_FIELD_OFFSET_WIDTH
+        || (field.offsetWidth < MIN_INPUT_FIELD_OFFSET_WIDTH && !isBesideField(field, iconType))
         || field.readOnly
         || kpxcIcons.hasIcon(field)
         || !kpxcFields.isVisible(field)) {
@@ -26,8 +26,10 @@ kpxcUsernameIcons.isValid = function(field) {
 
 
 class UsernameFieldIcon extends Icon {
-    constructor(field, databaseState = DatabaseState.DISCONNECTED) {
+    constructor(field, databaseState = DatabaseState.DISCONNECTED, iconType = kpxcIcons.iconTypes.DEFAULT) {
         super(field, databaseState);
+        this.iconType = iconType;
+        this.beside = isBesideField(field, iconType);
 
         this.initField(field);
         kpxcIcons.monitorIconPosition(this);
@@ -40,7 +42,7 @@ class UsernameFieldIcon extends Icon {
             this.observer.disconnect();
         }
 
-        this.icon.title = getIconText(state);
+        this.icon.title = getIconText(state, this.iconType);
         this.icon.classList.toggle('inactive', state !== DatabaseState.UNLOCKED);
     }
 
@@ -64,16 +66,17 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
     const size = this.calculateIconSize(field);
 
     // Don't create the icon if the input field is too small
-    if (field.offsetWidth < (size * 1.5) || field.offsetHeight < size) {
+    if (!this.beside && (field.offsetWidth < (size * 1.5) || field.offsetHeight < size)) {
         this.observer.unobserve(field);
         return;
     }
 
     const icon = kpxcUI.createElement('div', 'kpxc kpxc-username-icon ' + browserClassName(),
         {
-            'title': getIconText(this.databaseState),
+            'title': getIconText(this.databaseState, this.iconType),
             'size': size,
-            'popover': 'manual'
+            'popover': 'manual',
+            ...(this.beside ? { 'beside': 'true' } : {})
         });
 
     if (kpxcFields.popoverSupported) {
@@ -136,8 +139,12 @@ const iconClicked = async function(field, icon) {
     }
 
     // The person's click is the only thing that asks keypaste for this page's logins; the list says if keypaste is locked.
-    await kpxc.reconnect();
-    await kpxcUserAutocomplete.open(field);
+    await kpxcIcons.activate(field);
+};
+
+// A code split into one box per digit has its icon beside its last box, which is too small to hold it.
+const isBesideField = function(field, iconType) {
+    return iconType === kpxcIcons.iconTypes.ONE_TIME_CODE && kpxcCodeFields.groupOf(field).length > 1;
 };
 
 // Which of username.css's rules names the icon's address in this browser.
@@ -145,12 +152,12 @@ const browserClassName = function() {
     return isFirefox() ? 'moz' : isSafari() ? 'safari' : 'chrome';
 };
 
-const getIconText = function(state) {
-    if (state === DatabaseState.LOCKED) {
-        return tr('usernameLockedFieldText');
-    } else if (state === DatabaseState.DISCONNECTED) {
-        return tr('usernameDisconnectedFieldText');
-    }
+const ICON_TEXTS = {
+    [DatabaseState.UNLOCKED]: [ 'usernameFieldText', 'newPasswordFieldText', 'codeFieldText' ],
+    [DatabaseState.LOCKED]: [ 'usernameLockedFieldText', 'newPasswordLockedFieldText', 'codeLockedFieldText' ],
+    [DatabaseState.DISCONNECTED]: [ 'usernameDisconnectedFieldText', 'newPasswordDisconnectedFieldText', 'codeDisconnectedFieldText' ],
+};
 
-    return tr('usernameFieldText');
+const getIconText = function(state, iconType = 0) {
+    return tr((ICON_TEXTS[state] ?? ICON_TEXTS[DatabaseState.UNLOCKED])[iconType] ?? 'usernameFieldText');
 };

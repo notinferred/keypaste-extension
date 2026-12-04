@@ -7,7 +7,11 @@
 // page's fields and the owner's log must show what keypaste's rules allow: the list written as one line and no password before
 // a pick, and a pick filled at once with no prompt and its fill recorded with the page's origin, on the item's site at the first
 // visit and again, on a subdomain, on an http page and on a form posting elsewhere; a lookalike and another tenant of a shared
-// host listing nothing; and a cross-origin frame refused by the extension itself.
+// host listing nothing; and a cross-origin frame refused by the extension itself. Then the extension's writes: a page script's
+// click or focus opening nothing and a person's click in the field opening the list; a new-password field's generated password
+// filled into the field and its confirmation with a draft kept, saved from keypaste's bar after the form is sent and undone; Never
+// for this site stopping the bar and listed on the options page; a changed password updated in the one matching login and undone;
+// and a login's one-time code filled into a code field and into one box per digit, each recorded with the page's origin.
 //
 // Usage: fill-in-browsers.js <settings.json>, written by verify-browser-fill.sh:
 //   { root, driver, keypaste, vault, real, geckodriver, cert, key, chromiumBuild, edgeBuild, firefoxBuild, chromeId, edgeId,
@@ -132,6 +136,8 @@ const NAMES = {
     alice: 'alice.github.io',
     bob: 'bob.github.io',
     router: 'router.test',
+    signup: 'signup.test',
+    codes: 'codes.test',
 };
 
 const field = 'display:block;box-sizing:border-box;width:320px;height:40px;margin:12px;font-size:16px';
@@ -140,6 +146,26 @@ const form = (action) => `<form method="post" action="${action}">
 <input id="password" name="password" type="password" autocomplete="current-password" style="${field}">
 <button type="submit" style="margin:12px">Sign in</button>
 </form>`;
+const signUpForm = `<form method="post" action="/accounts">
+<input id="username" name="email" type="email" autocomplete="email" style="${field}">
+<input id="password" name="password" type="password" autocomplete="new-password" minlength="12" style="${field}">
+<input id="confirm" name="confirm" type="password" autocomplete="new-password" style="${field}">
+<button type="submit" style="margin:12px">Create account</button>
+</form><a id="end" href="#end">End</a>`;
+const changeForm = `<form method="post" action="/password">
+<input id="current" name="current" type="password" autocomplete="current-password" style="${field}">
+<input id="password" name="password" type="password" autocomplete="new-password" style="${field}">
+<input id="confirm" name="confirm" type="password" autocomplete="new-password" style="${field}">
+<button type="submit" style="margin:12px">Change password</button>
+</form><a id="end" href="#end">End</a>`;
+const codeForm = `<form method="post" action="/verify">
+<input id="username" name="username" autocomplete="username" style="${field}">
+<label style="display:block;margin:12px">Verification code <input id="code" name="code" inputmode="numeric" style="${field}"></label>
+<button type="submit" style="margin:12px">Verify</button>
+</form>`;
+const boxesForm = `<form method="post" action="/verify"><div style="margin:12px">${Array.from({ length: 6 }, (_, i) =>
+    `<input id="box${i}" name="box${i}" maxlength="1" inputmode="numeric" style="width:36px;height:44px;margin:0 4px;font-size:20px">`).join('')}</div>
+<button type="submit" style="margin:12px">Verify</button></form>`;
 const pageOf = (title, body) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body style="margin:0">${body}</body></html>`;
 
 // The forms the pages posted, which a fill never does.
@@ -153,6 +179,14 @@ const serve = function(port, httpsPort) {
             body = pageOf('Sign in', form('/session'));
         } else if (url.pathname === '/cross') {
             body = pageOf('Sign in', form(`https://${NAMES.other}:${httpsPort}/session`));
+        } else if (url.pathname === '/signup') {
+            body = pageOf('Sign up', signUpForm);
+        } else if (url.pathname === '/change') {
+            body = pageOf('Change password', changeForm);
+        } else if (url.pathname === '/code') {
+            body = pageOf('Verify', codeForm);
+        } else if (url.pathname === '/boxes') {
+            body = pageOf('Verify', boxesForm);
         } else if (url.pathname === '/framed') {
             body = pageOf('Framed', `<iframe id="frame" src="https://${NAMES.frame}:${httpsPort}/login?next=/frame" style="width:400px;height:240px;border:0"></iframe>`);
         } else {
@@ -186,6 +220,21 @@ const logins = (ports) => [
     { title: 'Pages', username: 'alice', password: `pages-alice-${crypto.randomUUID()}`, url: `https://${NAMES.alice}:${ports.httpsPort}` },
     { title: 'Router', username: 'admin', password: `router-admin-${crypto.randomUUID()}`, url: `http://${NAMES.router}:${ports.httpPort}` },
 ];
+
+// A login with a one-time code, which keypaste set cannot write, is imported from a LastPass export as a person's would be.
+const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
+const addCodeLogin = function(ports) {
+    const exported = path.join(root, 'codes.csv');
+    fs.writeFileSync(exported, `url,username,password,totp,extra,name,grouping,fav\nhttps://${NAMES.codes}:${ports.httpsPort},dana,codes-dana-${crypto.randomUUID()},${TOTP_SECRET},,Codes,,0\n`);
+    const imported = spawnSync(keypaste, [ 'import', exported, '--vault', vault ], {
+        env: { ...inherited, HOME: home, KEYPASTE_HOME: keypasteHome },
+        input: `${master}\n`,
+        encoding: 'utf8',
+    });
+    if (imported.status !== 0) {
+        throw new Error(`keypaste import exited ${imported.status}: ${imported.stderr}`);
+    }
+};
 
 const addLogins = function(items) {
     for (const item of items) {
@@ -305,8 +354,9 @@ const launchChromiumFamily = async function(browser, log, spki) {
 
 // A page of a Chromium-family browser, through Playwright.
 class ChromiumTab {
-    constructor(page) {
+    constructor(page, extensionId) {
         this.page = page;
+        this.extensionId = extensionId;
     }
 
     async goto(url) {
@@ -342,12 +392,22 @@ class ChromiumTab {
         return this.page.evaluate(`document.elementFromPoint(${x}, ${y})?.tagName ?? ''`);
     }
 
+    // Runs a function body in the page, as the page's own script.
+    run(body) {
+        return this.page.evaluate(`(() => {${body}})()`);
+    }
+
+    async openOptions() {
+        await this.page.goto(`chrome-extension://${this.extensionId}/options/options.html`);
+    }
+
 }
 
 // A page of Firefox, through geckodriver.
 class FirefoxTab {
-    constructor(gecko) {
+    constructor(gecko, uuid) {
         this.gecko = gecko;
+        this.uuid = uuid;
     }
 
     async goto(url) {
@@ -387,6 +447,14 @@ class FirefoxTab {
 
     at({ x, y }) {
         return this.gecko.evaluate(`return document.elementFromPoint(${x}, ${y})?.tagName ?? '';`);
+    }
+
+    run(body) {
+        return this.gecko.evaluate(body);
+    }
+
+    async openOptions() {
+        await this.gecko.openExtensionPage(`moz-extension://${this.uuid}/options/options.html`);
     }
 
 }
@@ -527,6 +595,142 @@ const fillActs = async function(app, tab, ports, items, name) {
     }
 };
 
+// The extension's writes, each recorded in the owner's log with the page's origin as the person's answer.
+const writeActs = async function(app, tab, ports, items, name) {
+    const [ shopDana, , mail ] = items;
+    const at = (host, pagePath) => `https://${host}:${ports.httpsPort}${pagePath}`;
+    const origin = (host) => `https://${host}:${ports.httpsPort}`;
+    const rectOf = (id) => tab.run(`const r = document.getElementById('${id}')?.getBoundingClientRect();
+        return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;`);
+    const valueOf = (id) => tab.run(`return document.getElementById('${id}')?.value ?? null;`);
+    // A point in a field away from keypaste's key icon at its right end.
+    const inField = (rect) => ({ x: rect.left + Math.min(40, rect.width / 2), y: rect.top + rect.height / 2 });
+    const ours = () => tab.run(`return [ ...document.body.children ].filter((e) => e.tagName === 'DIV').length;`);
+    const iconsDrawn = (count) => until(async () => (await tab.run(`return [ ...document.body.children ]
+        .filter((e) => e.tagName === 'DIV' && e.style.cssText === 'all: unset;').length;`)) >= count || undefined, `${name} to draw keypaste's icons`);
+    const lines = (since) => auditText().slice(since).split('\n');
+    const recorded = (since, act, host) => until(() => lines(since).find((line) => line.includes(`"field":"${act}"`)
+        && line.includes('"decision":"granted"') && line.includes(origin(host))), `${name}'s ${act} on ${host} to be recorded`);
+    // keypaste's bar takes the keyboard: Tab from the page's last link reaches its buttons in order, and Enter presses one.
+    const pressBarButton = async (index) => {
+        await pause(800);
+        await tab.run(`document.getElementById('end').focus(); return true;`);
+        for (let i = 0; i <= index; i++) {
+            await tab.press('Tab');
+        }
+        await tab.press('Enter');
+    };
+    // The bar asks keypaste for the site's login names before it offers anything, which the owner records as a list.
+    const barShown = (since, host) => until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(host))),
+        `${name} to show keypaste's bar on ${host}`);
+    const prompts = app.watch(PROMPT);
+
+    // A page script's click, focus or synthetic click in a login field opens nothing; a person's click in it opens the list.
+    await tab.goto(at(NAMES.shop, '/login'));
+    await iconsDrawn(1);
+    let since = auditText().length;
+    const before = await ours();
+    await tab.run(`const field = document.getElementById('username'); field.focus(); field.click();
+        field.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); return true;`);
+    await pause(QUIET_MS);
+    if (await ours() > before || lines(since).some((line) => line.includes('"field":"list"'))) {
+        throw new Error(`${name}: a page script's click or focus opened keypaste's list`);
+    }
+    await tab.clickAt(inField(await rectOf('username')));
+    await until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(NAMES.shop))), `${name}'s click in the field to list ${shopDana.title}`);
+    await tab.press('Escape');
+
+    // A person's click in a new-password field offers a password keypaste generates; Enter uses it in the field and its
+    // confirmation, keypaste keeps a draft, and after the form is sent the bar's Save makes it the login, which Undo takes back.
+    await tab.goto(at(NAMES.signup, '/signup'));
+    await iconsDrawn(2);
+    since = auditText().length;
+    await tab.run(`document.getElementById('username').value = 'dana@${NAMES.signup}'; return true;`);
+    await tab.clickAt(inField(await rectOf('password')));
+    await recorded(since, 'generate', NAMES.signup);
+    await pause(800);
+    await tab.press('Enter');
+    const generated = await until(async () => {
+        const [ password, confirm ] = [ await valueOf('password'), await valueOf('confirm') ];
+        return password && password === confirm && password.length >= 12 ? password : undefined;
+    }, `${name} to fill the generated password into both fields`);
+    await recorded(since, 'draft', NAMES.signup);
+    if (auditText().includes(generated)) {
+        throw new Error(`${name}: the owner's log holds the generated password`);
+    }
+    // Enter in the confirmation sends the form, as a person's does.
+    let sent = auditText().length;
+    await tab.run(`document.getElementById('confirm').focus(); return true;`);
+    await tab.press('Enter');
+    await barShown(sent, NAMES.signup);
+    await pressBarButton(0);
+    await recorded(since, 'save', NAMES.signup);
+    await pressBarButton(0);
+    await recorded(since, 'undo', NAMES.signup);
+
+    // Never for this site stops the bar there and is listed on the options page.
+    await tab.goto(at(NAMES.signup, '/signup'));
+    await iconsDrawn(2);
+    sent = auditText().length;
+    await tab.run(`for (const [ id, value ] of [ [ 'username', 'sam@${NAMES.signup}' ], [ 'password', 'typed-Pa55word-1' ], [ 'confirm', 'typed-Pa55word-1' ] ]) {
+        document.getElementById(id).value = value; } document.getElementById('confirm').focus(); return true;`);
+    await tab.press('Enter');
+    await barShown(sent, NAMES.signup);
+    await pressBarButton(2);
+    await tab.openOptions();
+    await until(async () => (await tab.run(`return document.getElementById('never-sites')?.textContent ?? '';`)).includes(NAMES.signup) || undefined,
+        `${name}'s options page to list ${NAMES.signup}`);
+    await tab.goto(at(NAMES.signup, '/signup'));
+    await iconsDrawn(2);
+    since = auditText().length;
+    const shown = await ours();
+    await tab.run(`for (const [ id, value ] of [ [ 'username', 'kim@${NAMES.signup}' ], [ 'password', 'typed-Pa55word-2' ], [ 'confirm', 'typed-Pa55word-2' ] ]) {
+        document.getElementById(id).value = value; } document.getElementById('confirm').focus(); return true;`);
+    await tab.press('Enter');
+    await pause(QUIET_MS);
+    if (await ours() > shown || lines(since).some((line) => line.includes(origin(NAMES.signup)))) {
+        throw new Error(`${name}: keypaste's bar came back on ${NAMES.signup} after Never for this site`);
+    }
+
+    // A changed password on a site with one login is offered as Update, which keeps the old one in history; Undo puts it back.
+    await tab.goto(at(NAMES.mail, '/change'));
+    await iconsDrawn(2);
+    since = auditText().length;
+    await tab.run(`for (const [ id, value ] of [ [ 'current', ${JSON.stringify(mail.password)} ], [ 'password', 'changed-Pa55word-3' ], [ 'confirm', 'changed-Pa55word-3' ] ]) {
+        document.getElementById(id).value = value; } document.getElementById('confirm').focus(); return true;`);
+    await tab.press('Enter');
+    await barShown(since, NAMES.mail);
+    await pressBarButton(0);
+    await recorded(since, 'update', NAMES.mail);
+    await pressBarButton(0);
+    await recorded(since, 'undo', NAMES.mail);
+
+    // A code field, found by its label, offers the page's login, and a pick fills only its current code; one box per digit
+    // fills each box; the username field beside it stays empty.
+    for (const [ pagePath, read ] of [
+        [ '/code', `return document.getElementById('code').value;` ],
+        [ '/boxes', `return [ ...document.querySelectorAll('input') ].map((box) => box.value).join('');` ],
+    ]) {
+        await tab.goto(at(NAMES.codes, pagePath));
+        await iconsDrawn(1);
+        since = auditText().length;
+        await tab.clickAt(inField(await rectOf(pagePath === '/code' ? 'code' : 'box0')));
+        await until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(NAMES.codes))), `${name} to list the code's login on ${pagePath}`);
+        await pause(800);
+        await tab.press('Enter');
+        await until(async () => /^\d{6}$/.test(await tab.run(read)) || undefined, `${name} to fill a one-time code on ${pagePath}`);
+        await recorded(since, 'code', NAMES.codes);
+        if (pagePath === '/code' && await valueOf('username')) {
+            throw new Error(`${name}: a code fill filled the username field`);
+        }
+    }
+
+    prompts.stop();
+    if (prompts.lines.length > 0) {
+        throw new Error(`${name}: the extension's writes brought a prompt: ${prompts.lines[0]}`);
+    }
+};
+
 const requireAudit = function(items, ports) {
     const log = auditText();
     for (const item of items) {
@@ -568,7 +772,9 @@ const runChromiumFamily = async function(app, browser, ports, items, spki) {
         // Connect is pressed at once, while the extension's worker may still be starting, as a person might.
         await pair(app, browser.identity, () => page.locator('#connect-button').click());
         await page.locator('#paired').waitFor({ state: 'visible' });
-        await fillActs(app, new ChromiumTab(page), ports, items, browser.name);
+        const tab = new ChromiumTab(page, browser.id);
+        await fillActs(app, tab, ports, items, browser.name);
+        await writeActs(app, tab, ports, items, browser.name);
     } catch (error) {
         const shown = page ? await new ChromiumTab(page).state().then((state) => `${page.url()} ${JSON.stringify(state)}`, (reason) => `(${reason.message})`) : '(no page)';
         const status = page?.url().startsWith('chrome-extension://')
@@ -624,7 +830,9 @@ const runFirefox = async function(app, browser, ports, items) {
             15000);
         await pair(app, browser.identity, press);
         await gecko.waitDisplayed('#paired');
-        await fillActs(app, new FirefoxTab(gecko), ports, items, browser.name);
+        const tab = new FirefoxTab(gecko, uuid);
+        await fillActs(app, tab, ports, items, browser.name);
+        await writeActs(app, tab, ports, items, browser.name);
     } catch (error) {
         const shown = gecko?.id
             ? await new FirefoxTab(gecko).state().then(JSON.stringify, (reason) => `(${reason.message})`)
@@ -661,6 +869,7 @@ const requireNoHostLeft = async function(name) {
     const ports = await startServers();
     const items = logins(ports);
     addLogins(items);
+    addCodeLogin(ports);
     fs.mkdirSync(keypasteHome, { recursive: true });
 
     const app = new HeldApp(driver, vault, ownerEnvironment);

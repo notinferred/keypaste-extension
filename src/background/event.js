@@ -36,7 +36,10 @@ kpxcEvent.showStatus = async function(tab, configured, internalPoll, forceShowDe
         error: errorMessage,
         iframeDetected: iframeDetected,
         identifier: keyId,
-        keypasteAvailable: keepass.isKeypasteAvailable
+        keypasteAvailable: keepass.isKeypasteAvailable,
+        keypasteRunning: keepass.isKeypasteRunning,
+        paired: Object.keys(keepass.keyRing ?? {}).length > 0,
+        unlockWaiting: keepass.unlockWaits > 0
     };
 };
 
@@ -44,7 +47,8 @@ kpxcEvent.onGetStatus = async function(tab, args = []) {
     // When internalPoll is true the event is triggered from content script in intervals -> don't poll keypaste
     try {
         const [ internalPoll = false, triggerUnlock = false, forceShowDefault ] = args;
-        if (!internalPoll) {
+        // keypaste answers one request at a time, so a check sent while a request waits on an unlock would wait behind it.
+        if (!internalPoll && keepass.unlockWaits === 0) {
             const response = await keepass.testAssociation(tab, [ true, triggerUnlock ]);
             if (!response) {
                 return kpxcEvent.showStatus(tab, false);
@@ -158,6 +162,16 @@ kpxcEvent.messageHandlers = {
     'is_iframe_allowed': page.isIframeAllowed,
     'list_logins': page.listLogins,
     'fill_login': page.fillLogin,
+    'fill_totp': page.fillTotp,
+    'generate_password': page.generatePassword,
+    'keep_draft': page.keepDraft,
+    'discard_draft': page.discardDraft,
+    'remember_submitted_login': page.rememberSubmittedLogin,
+    'take_save_offer': page.takeSaveOffer,
+    'answer_save_offer': page.answerSaveOffer,
+    'undo_login': page.undoLogin,
+    'get_never_sites': page.getNeverSites,
+    'remove_never_site': page.removeNeverSite,
     'load_settings': page.getSettings,
     'open_keypaste': page.openKeypaste,
     'open_options': () => browser.runtime.openOptionsPage(),

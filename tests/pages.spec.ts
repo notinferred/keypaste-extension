@@ -1,46 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
-import fs from 'node:fs';
 import { tileHue, tileLetter } from '../src/common/global.js';
-
-const messages = JSON.parse(fs.readFileSync('src/_locales/en/messages.json', 'utf8'));
-const message = (key: string) => messages[key].message;
-
-// The extension's pages over a browser.* that answers each runtime message from answers, sends tabs' messages to tabAnswers.
-const stubExtension = async (page: Page, answers: Record<string, unknown>, tabAnswers: Record<string, unknown> = {}, base = pathToFileURL('src/').toString()) => {
-    await page.addInitScript(({ messages, answers, tabAnswers, base }) => {
-        const getMessage = (key: string, subs?: unknown) => {
-            const list = subs === undefined ? [] : Array.isArray(subs) ? subs : [ subs ];
-            return (messages[key]?.message ?? '').replace(/\$(\d)/g, (_m: string, n: string) => String(list[Number(n) - 1] ?? ''));
-        };
-        const sent: string[] = [];
-        Object.assign(globalThis, {
-            sent,
-            chrome: { runtime: { id: 'test' } },
-            browser: {
-                runtime: {
-                    id: 'test',
-                    getURL: (path: string) => base + path,
-                    getManifest: () => ({ version: '1.0.0' }),
-                    sendMessage: (m: { action: string }) => {
-                        sent.push(m.action);
-                        const answer = answers[m.action];
-                        return answer === 'pending' ? new Promise(() => {}) : Promise.resolve(answer);
-                    },
-                    openOptionsPage: () => Promise.resolve(),
-                    onMessage: { addListener: () => {} },
-                },
-                i18n: { getMessage, getUILanguage: () => 'en' },
-                tabs: {
-                    query: () => Promise.resolve([ { id: 1, url: 'https://github.com/login' } ]),
-                    sendMessage: (_id: number, m: { action: string }) => Promise.resolve(tabAnswers[m.action]),
-                },
-                webNavigation: { getAllFrames: () => Promise.resolve([ { frameId: 0 }, { frameId: 3 } ]) },
-                storage: { local: { get: () => Promise.resolve({}), set: () => Promise.resolve() } },
-            },
-        });
-    }, { messages, answers, tabAnswers, base });
-};
+import { CONTENT_SCRIPTS, message, stubExtension } from './extension-stub';
 
 const STATUS = (status = {}) => ({
     keypasteAvailable: true, configured: true, associated: true, databaseClosed: false, encryptionKeyUnrecognized: false,
@@ -110,10 +71,50 @@ test('While keypaste asks, the popup shows the code and that it is waiting', asy
     await expect(page.locator('#checking-keypaste')).toContainText(message('pairingWaiting'));
 });
 
+test('The popup tells locked, not running and not paired apart', async ({ page }) => {
+    for (const [ status, view, heading ] of [
+        [ STATUS({ databaseClosed: true }), '#database-not-opened', 'stateLocked' ],
+        [ STATUS({ databaseClosed: true, keypasteRunning: false }), '#keypaste-not-running', 'stateNotRunning' ],
+        [ STATUS({ databaseClosed: true, configured: false, associated: false, paired: false }), '#not-configured', 'stateNotPaired' ],
+        [ STATUS({ configured: false, associated: false, paired: false }), '#not-configured', 'stateNotPaired' ],
+    ] as const) {
+        await openPopup(page, { get_status: status });
+        await expect(page.locator('h1')).toHaveText(message(heading));
+        await expect(page.locator(view)).toBeVisible();
+        await expect(page.locator('main section:visible')).toHaveCount(1);
+    }
+    await expect(page.locator('#keypaste-not-running')).toBeHidden();
+});
+
+test('While a request waits on an unlock the popup says Unlocking in keypaste and asks keypaste nothing, then updates itself', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS({ unlockWaiting: true }) });
+    await expect(page.locator('#unlocking')).toContainText(message('unlockingInKeypaste'));
+    expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'get_status').map(m => m.args ?? []))).toEqual([ [ true ] ]);
+
+    await page.evaluate(() => {
+        window.answers.get_status = { ...window.answers.get_status, unlockWaiting: false };
+        window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting: false }));
+    });
+    await expect(page.locator('h1')).toHaveText(`${message('statePaired')} · Chrome on MacBook Pro`);
+});
+
+test('Pairing a locked keypaste is one step: the popup shows Unlocking in keypaste, then the code while keypaste asks', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS({ databaseClosed: true, configured: false, associated: false, paired: false }), begin_pairing: { code: '482 913' }, associate: 'pending' });
+    await page.locator('#connect-button').click();
+    await page.evaluate(() => {
+        window.answers.get_status = { ...window.answers.get_status, unlockWaiting: true };
+        window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting: true }));
+    });
+    await expect(page.locator('#unlocking')).toBeVisible();
+    await page.evaluate(() => window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting: false })));
+    await expect(page.locator('#pairing-code')).toHaveText('482 913');
+    await expect(page.locator('h1')).toHaveText(message('statePairing'));
+});
+
 test('Find login fields again says how many fields every frame found', async ({ page }) => {
     await openPopup(page, { get_status: STATUS() }, { redetect_fields: 1 });
     await page.locator('#redetect-fields-button').click();
-    await expect(page.locator('#redetect-result')).toHaveText(message('popupRedetectFound').replace('$1', '2'));
+    await expect(page.locator('#redetect-result')).toHaveText(message('popupRedetectFound', [ 2 ]));
 });
 
 test('The options page shows the pairing as rows and offers pairing only while unpaired', async ({ page }) => {
@@ -127,16 +128,22 @@ test('The options page shows the pairing as rows and offers pairing only while u
     await expect(page.locator('#version')).toHaveText('1.0.0');
 });
 
+test('The options page lists the sites set to Never for this site, and Remove takes one off', async ({ page }) => {
+    await stubExtension(page, { get_pairing: null, get_never_sites: [ { site: 'app.example.com', added: Date.parse('2026-11-02T10:14:00') } ], remove_never_site: true });
+    await page.goto(pathToFileURL('src/options/options.html').toString());
+    await expect(page.locator('#never-sites')).toContainText('app.example.com');
+    await page.evaluate(() => (window.answers.get_never_sites = []));
+    await page.getByRole('button', { name: `${message('optionsNeverRemove')} app.example.com` }).click();
+    expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'remove_never_site').map(m => m.args))).toEqual([ [ 'app.example.com' ] ]);
+    await expect(page.locator('#never-sites')).toContainText(message('optionsNeverNone'));
+});
+
 test('The options page offers pairing while unpaired', async ({ page }) => {
     await stubExtension(page, { get_pairing: null });
     await page.goto(pathToFileURL('src/options/options.html').toString());
     await expect(page.locator('#not-paired')).toBeVisible();
     await expect(page.locator('#connect-button')).toBeVisible();
 });
-
-const CONTENT_SCRIPTS = [ 'common/browser-polyfill.min.js', 'common/global.js', 'common/sites.js', 'content/ui.js', 'content/autocomplete.js',
-    'content/credential-autocomplete.js', 'content/fields.js', 'content/fill.js', 'content/form.js', 'content/icon.js',
-    'content/icon-handler.js', 'content/keypaste.js', 'content/observer-helper.js', 'content/username-field.js' ];
 
 // The page's list for an answer on a site's page, opened beside a field placed at left, its rows read through a shadow root left open.
 const openList = async (page: Page, answer: Record<string, unknown>, left = 40) => {

@@ -296,7 +296,7 @@ class Gecko {
 
     // A trusted key press, sent to whatever has focus, as a person's keyboard makes one.
     async press(key) {
-        const value = { Enter: '\uE007', ArrowDown: '\uE015' }[key];
+        const value = { Enter: '\uE007', ArrowDown: '\uE015', Tab: '\uE004', Escape: '\uE00C' }[key];
         await this.session('POST', '/actions', {
             actions: [ { type: 'key', id: 'keyboard', actions: [ { type: 'keyDown', value }, { type: 'keyUp', value } ] } ],
         });

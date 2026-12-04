@@ -120,3 +120,47 @@ class CredentialAutocomplete extends Autocomplete {
 }
 
 const kpxcUserAutocomplete = new CredentialAutocomplete();
+
+/**
+ * The list a one-time code field opens: the page's logins by name, the one last filled here first, and a pick fills that login's
+ * current code, and nothing else of it, into the code field it was opened in.
+ */
+class CodeAutocomplete extends CredentialAutocomplete {
+    async open(field) {
+        this.codeFields = kpxcCodeFields.groupOf(field);
+        if (this.codeFields.length === 0) {
+            return;
+        }
+
+        const combination = { form: kpxc.getForm(field), username: field, password: null };
+        kpxc.submitUrl = kpxc.getFormActionUrl(combination);
+        this.answer = await kpxc.listLogins();
+        const filled = await sendMessage('page_get_login_id');
+        this.elements = [ ...(this.answer.entries ?? []) ].sort((a, b) => (b.uuid === filled) - (a.uuid === filled));
+        await this.showList(field);
+    }
+
+    rows() {
+        const rows = super.rows().filter(row => row.act !== 'new-login');
+        if (this.answer.state === 'unlocked' && this.elements.length > 0) {
+            rows.splice(rows.findIndex(row => row.kind === 'login'), 0, { kind: 'note', text: tr('codeListNote') });
+        }
+        return rows;
+    }
+
+    async pick(uuid) {
+        const fields = this.codeFields;
+        this.closeList();
+
+        const answer = await sendMessage('fill_totp', [ uuid, kpxc.submitUrl ]);
+        if (answer?.state !== 'done' || !await kpxcCodeFields.fill(fields, answer.totp)) {
+            kpxcUI.createNotification('warning', tr(answer?.state === 'locked' ? 'loginListKeypasteLocked' : 'codeNotFilled'));
+            return;
+        }
+
+        await sendMessage('page_set_login_id', uuid);
+        fields.at(-1)?.focus();
+    }
+}
+
+const kpxcCodeAutocomplete = new CodeAutocomplete();

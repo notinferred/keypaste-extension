@@ -28,7 +28,7 @@ kpxcFields.getAllCombinations = async function(inputs) {
 
             combinations.push(kpxcFields.getExistingCombination(combination));
             usernameField = null;
-        } else if (input.getLowerCaseAttribute('autocomplete') === 'one-time-code') {
+        } else if (kpxcCodeFields.isCodeField(input)) {
             // A one-time code is never a username
             continue;
         } else {

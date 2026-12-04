@@ -8,6 +8,10 @@ keepass.isConnected = false;
 keepass.isDatabaseClosed = true;
 keepass.isEncryptionKeyUnrecognized = false;
 keepass.isKeypasteAvailable = false;
+// Whether the app answers the relay: false when the relay says keypaste isn't running, which the popup tells apart from locked.
+keepass.isKeypasteRunning = true;
+// How many requests are waiting while the person unlocks keypaste for them, which the popup shows as Unlocking in keypaste….
+keepass.unlockWaits = 0;
 keepass.keyPair = { publicKey: null, secretKey: null };
 keepass.previousDatabaseHash = '';
 keepass.serverPublicKey = '';
@@ -21,6 +25,12 @@ const kpActions = {
     GET_DATABASE_HASH: 'get-databasehash',
     CHANGE_PUBLIC_KEYS: 'change-public-keys',
     LOCK_DATABASE: 'lock-database',
+    GENERATE_PASSWORD: 'generate-password',
+    SET_LOGIN: 'set-login',
+    GET_TOTP: 'get-totp',
+    KEEP_DRAFT: 'keep-draft',
+    DISCARD_DRAFT: 'discard-draft',
+    UNDO_LOGIN: 'undo-login',
     DATABASE_LOCKED: 'database-locked',
     DATABASE_UNLOCKED: 'database-unlocked'
 };
@@ -100,6 +110,124 @@ keepass.getLogin = async function(tab, args = []) {
     }
 };
 
+/**
+ * Sends a request the person started that may unlock keypaste: it names the pairing, so a locked keypaste can hold it while the
+ * person unlocks in keypaste's own window and then finish it, which can take up to two minutes. The popup says so meanwhile.
+ */
+keepass.askUnlocking = async function(kpAction, tab, messageData) {
+    if (!keepass.isConnected || !keepass.serverPublicKey) {
+        await keepass.reconnect(tab);
+    }
+
+    const pairing = keepass.keyRing[keepass.databaseHash] ?? Object.values(keepass.keyRing)[0];
+    if (!pairing) {
+        return { message: undefined, errorCode: String(kpErrors.ASSOCIATION_FAILED) };
+    }
+
+    const waitsOnUnlock = keepass.isDatabaseClosed;
+    if (waitsOnUnlock) {
+        keepass.setUnlockWaits(keepass.unlockWaits + 1);
+    }
+
+    try {
+        return await keepass.ask(kpAction, tab, { ...messageData, action: kpAction, id: pairing.id, key: pairing.key }, true);
+    } finally {
+        if (waitsOnUnlock) {
+            keepass.setUnlockWaits(keepass.unlockWaits - 1);
+            await keepass.testAssociation(tab, [ true ]);
+            keepass.updatePopup();
+            keepass.updateDatabaseHashToContent();
+        }
+    }
+};
+
+// Tells the popup, if it is open, that a request started or stopped waiting on an unlock.
+keepass.setUnlockWaits = function(count) {
+    keepass.unlockWaits = Math.max(0, count);
+    browser.runtime.sendMessage({ action: 'unlock_wait_changed', waiting: keepass.unlockWaits > 0 }).catch(() => {});
+};
+
+// What a refused request came to: keypaste locked, the pairing unknown, or a refusal.
+const refusalOf = function(errorCode) {
+    if (errorCode === String(kpErrors.DATABASE_NOT_OPENED)) {
+        return 'locked';
+    }
+
+    return errorCode === String(kpErrors.ASSOCIATION_FAILED) ? 'unpaired' : 'refused';
+};
+
+// A new password for a page's field, made by keypaste to the field's own rules: passwordrules, minlength, maxlength and pattern.
+keepass.generatePassword = async function(tab, args = []) {
+    try {
+        const [ url, rules = {} ] = args;
+        const messageData = { url: url };
+        for (const name of [ 'passwordrules', 'minlength', 'maxlength', 'pattern' ]) {
+            if (rules[name]) {
+                messageData[name] = String(rules[name]);
+            }
+        }
+
+        const { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, messageData);
+        if (!message?.password) {
+            return { state: refusalOf(errorCode) };
+        }
+
+        return { state: 'done', password: message.password, generated: message.generated ?? '' };
+    } catch (err) {
+        logError(`generatePassword failed: ${err}`);
+        return { state: 'refused' };
+    }
+};
+
+/**
+ * Writes a login as the person answered: set-login with save, update or choose, or keep-draft, discard-draft and undo-login.
+ * Answered with what keypaste wrote (saved, updated, drafted, discarded, undone or none) and the login's uuid.
+ */
+keepass.writeLogin = async function(tab, args = []) {
+    try {
+        const [ kpAction, url, submitUrl, fields = {} ] = args;
+        if (![ kpActions.SET_LOGIN, kpActions.KEEP_DRAFT, kpActions.DISCARD_DRAFT, kpActions.UNDO_LOGIN ].includes(kpAction)) {
+            return { state: 'refused' };
+        }
+
+        const messageData = { url: url, ...fields };
+        if (submitUrl) {
+            messageData.submitUrl = submitUrl;
+        }
+
+        const { message, errorCode } = await keepass.askUnlocking(kpAction, tab, messageData);
+        if (!message) {
+            return { state: refusalOf(errorCode) };
+        }
+
+        return { state: 'done', written: message.written ?? '', uuid: message.uuid ?? '' };
+    } catch (err) {
+        logError(`writeLogin failed: ${err}`);
+        return { state: 'refused' };
+    }
+};
+
+// The current one-time code of the login the person picked, which keypaste fills at once; nothing else of the login comes with it.
+keepass.getTotp = async function(tab, args = []) {
+    try {
+        const [ url, submitUrl, uuid ] = args;
+        const messageData = { url: url, uuid: uuid };
+        if (submitUrl) {
+            messageData.submitUrl = submitUrl;
+        }
+
+        const { message, errorCode } = await keepass.askUnlocking(kpActions.GET_TOTP, tab, messageData);
+        if (!message?.totp) {
+            return { state: refusalOf(errorCode) };
+        }
+
+        return { state: 'done', totp: message.totp };
+    } catch (err) {
+        logError(`getTotp failed: ${err}`);
+        return { state: 'refused' };
+    }
+};
+
 // Brings keypaste forward for what the person pressed in the list: open, unlock with the locked vault's name, or new-login with the site's vault and the page it is for.
 keepass.openKeypaste = async function(tab, args = []) {
     const [ what, vault = '' ] = args;
@@ -134,6 +262,10 @@ keepass.associate = async function(tab) {
         }
 
         await keepass.getDatabaseHash(tab);
+        if (keepass.isDatabaseClosed && keepass.isKeypasteAvailable && keepass.isKeypasteRunning) {
+            await keepass.waitForUnlock(tab);
+        }
+
         if (keepass.isDatabaseClosed || !keepass.isKeypasteAvailable) {
             return AssociatedAction.NOT_ASSOCIATED;
         }
@@ -170,6 +302,25 @@ keepass.associate = async function(tab) {
     }
 
     return AssociatedAction.NOT_ASSOCIATED;
+};
+
+// How long pairing waits for the person to unlock keypaste, which keypaste's own unlock window asks.
+const PAIRING_UNLOCK_WAIT_MS = 2 * 60 * 1000;
+const PAIRING_UNLOCK_POLL_MS = 1500;
+
+// Brings keypaste's unlock forward and waits until a vault is open or the wait ends, so pairing a locked keypaste is one step.
+keepass.waitForUnlock = async function(tab) {
+    keepass.setUnlockWaits(keepass.unlockWaits + 1);
+    try {
+        await keepass.getDatabaseHash(tab, [ false, true ]);
+        const deadline = Date.now() + PAIRING_UNLOCK_WAIT_MS;
+        while (keepass.isDatabaseClosed && keepass.isConnected && keepass.isKeypasteRunning && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, PAIRING_UNLOCK_POLL_MS));
+            await keepass.getDatabaseHash(tab);
+        }
+    } finally {
+        keepass.setUnlockWaits(keepass.unlockWaits - 1);
+    }
 };
 
 keepass.testAssociation = async function(tab, args = []) {
@@ -288,6 +439,7 @@ keepass.getDatabaseHash = async function(tab, args = []) {
 
                 keepass.isDatabaseClosed = false;
                 keepass.isKeypasteAvailable = true;
+                keepass.isKeypasteRunning = true;
 
                 // Update the databaseHash from legacy hash
                 if (parsed.oldHash) {
@@ -312,6 +464,8 @@ keepass.getDatabaseHash = async function(tab, args = []) {
             keepass.isConnected = false;
             keepass.handleError(tab, kpErrors.TIMEOUT_OR_NOT_CONNECTED);
         } else {
+            // The relay answers a locked keypaste and one that isn't running alike, but names which in its keypaste member.
+            keepass.isKeypasteRunning = response.keypaste !== 'not-running';
             keepass.handleError(tab, response.errorCode, response.error);
         }
         return keepass.databaseHash;

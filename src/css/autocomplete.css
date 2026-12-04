@@ -210,3 +210,17 @@
     white-space: nowrap;
     width: 1px;
 }
+
+.kpxcAutocomplete-offer {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px 8px;
+}
+
+.kpxcAutocomplete-offer__value {
+    font: 500 15px/1.4 var(--kp-mono);
+    letter-spacing: 0.08em;
+    overflow: hidden;
+    white-space: nowrap;
+}

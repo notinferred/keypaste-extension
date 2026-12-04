@@ -90,6 +90,14 @@ kpxcFill.performAutoSubmit = async function(combination, skipAutoSubmit) {
     }
 };
 
+// The fields keypaste filled whose value the person has not typed in since.
+kpxcFill.filledFields = new WeakSet();
+kpxcFill.watchedFields = new WeakSet();
+
+kpxcFill.isFilledByKeypaste = function(field) {
+    return kpxcFill.filledFields.has(field);
+};
+
 // Sets a new value to input field and triggers necessary events
 kpxcFill.setValueWithChange = async function(field, value) {
     if (!field || field?.readOnly) {
@@ -131,6 +139,12 @@ kpxcFill.setValueWithChange = async function(field, value) {
     // Some pages will not accept the value change without dispatching events directly to the document
     dispatchLegacyEvent(field, 'input');
     dispatchLegacyEvent(field, 'change');
+
+    kpxcFill.filledFields.add(field);
+    if (!kpxcFill.watchedFields.has(field)) {
+        field.addEventListener('input', e => e.isTrusted && kpxcFill.filledFields.delete(field));
+        kpxcFill.watchedFields.add(field);
+    }
 };
 
 

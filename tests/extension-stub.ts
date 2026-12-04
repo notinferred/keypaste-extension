@@ -1,0 +1,104 @@
+import { Page } from '@playwright/test';
+import { pathToFileURL } from 'node:url';
+import fs from 'node:fs';
+
+const messages = JSON.parse(fs.readFileSync('src/_locales/en/messages.json', 'utf8'));
+export const message = (key: string, subs: unknown[] = []) =>
+    messages[key].message.replace(/\$(\d)/g, (_m: string, n: string) => String(subs[Number(n) - 1] ?? ''));
+
+// The content scripts in the order the Chromium manifest loads them.
+export const CONTENT_SCRIPTS: string[] = JSON.parse(fs.readFileSync('dist/manifest_chromium.json', 'utf8')).content_scripts[0].js;
+
+/**
+ * The extension's pages over a browser.* that answers each runtime message from answers, which window.answers holds so a test
+ * can change them, sends tabs' messages to tabAnswers, records each message sent in window.sent (actions) and window.sentMessages,
+ * and keeps runtime.onMessage's listeners in window.runtimeListeners.
+ */
+export const stubExtension = async (page: Page, answers: Record<string, unknown>, tabAnswers: Record<string, unknown> = {}, base = pathToFileURL('src/').toString()) => {
+    await page.addInitScript(({ messages, answers, tabAnswers, base }) => {
+        const getMessage = (key: string, subs?: unknown) => {
+            const list = subs === undefined ? [] : Array.isArray(subs) ? subs : [ subs ];
+            return (messages[key]?.message ?? '').replace(/\$(\d)/g, (_m: string, n: string) => String(list[Number(n) - 1] ?? ''));
+        };
+        const sent: string[] = [];
+        const sentMessages: { action: string, args?: unknown[] }[] = [];
+        const runtimeListeners: ((message: unknown) => unknown)[] = [];
+        const stored: Record<string, unknown> = {};
+        Object.assign(globalThis, {
+            sent,
+            sentMessages,
+            runtimeListeners,
+            answers,
+            chrome: { runtime: { id: 'test' } },
+            browser: {
+                runtime: {
+                    id: 'test',
+                    getURL: (path: string) => base + path,
+                    getManifest: () => ({ version: '1.0.0' }),
+                    sendMessage: (m: { action: string, args?: unknown[] }) => {
+                        sent.push(m.action);
+                        sentMessages.push(JSON.parse(JSON.stringify(m)));
+                        const answer = (globalThis as unknown as { answers: Record<string, unknown> }).answers[m.action];
+                        return answer === 'pending' ? new Promise(() => {}) : Promise.resolve(answer);
+                    },
+                    openOptionsPage: () => Promise.resolve(),
+                    onMessage: { addListener: (listener: (message: unknown) => unknown) => runtimeListeners.push(listener) },
+                },
+                i18n: { getMessage, getUILanguage: () => 'en' },
+                tabs: {
+                    query: () => Promise.resolve([ { id: 1, url: 'https://github.com/login' } ]),
+                    sendMessage: (_id: number, m: { action: string }) => Promise.resolve(tabAnswers[m.action]),
+                },
+                webNavigation: { getAllFrames: () => Promise.resolve([ { frameId: 0 }, { frameId: 3 } ]) },
+                storage: {
+                    local: {
+                        get: (defaults: Record<string, unknown> = {}) => Promise.resolve({ ...defaults, ...stored }),
+                        set: (items: Record<string, unknown>) => Promise.resolve(Object.assign(stored, items)),
+                    },
+                },
+            },
+        });
+    }, { messages, answers, tabAnswers, base });
+};
+
+// The settings background/page.js fixes, as far as the content scripts read them.
+const SETTINGS = { showLoginFormIcon: true, showNotifications: true, useObserver: false, autoSubmit: false };
+
+/**
+ * A site's page with the content scripts running as the browser runs them, over answers; the extension's shadow roots are left
+ * open so a test can read and click them, and a click there still reaches the page's hit test as the root's host.
+ */
+export const loadSite = async (page: Page, body: string, answers: Record<string, unknown> = {}) => {
+    const extension = 'https://extension.test/';
+    await page.route(`${extension}**`, route => route.fulfill({ path: `src/${new URL(route.request().url()).pathname.slice(1)}` }));
+    await page.route('https://site.test/**', route => route.fulfill({ contentType: 'text/html',
+        body: `<!doctype html><html><head><title>Site</title></head><body style="margin:0;padding:24px">${body}</body></html>` }));
+    await stubExtension(page, { load_settings: SETTINGS, get_status: { keypasteAvailable: true }, is_connected: true, is_iframe_allowed: true,
+        password_get_filled: false, ...answers }, {}, extension);
+    await page.addInitScript(() => {
+        const attach = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function(init: ShadowRootInit) {
+            return attach.call(this, { ...init, mode: 'open' });
+        };
+    });
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.goto('https://site.test/');
+    // keypaste.js starts the content script as it loads, so it comes last, once everything it calls is there.
+    for (const script of [ ...CONTENT_SCRIPTS.filter(script => script !== 'content/keypaste.js'), 'content/keypaste.js' ]) {
+        await page.addScriptTag({ path: `src/${script}` });
+    }
+    await page.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+};
+
+// The messages the extension's scripts sent with an action, as their arguments.
+export const sentWith = (page: Page, action: string) =>
+    page.evaluate((action) => window.sentMessages.filter(m => m.action === action).map(m => m.args ?? []), action);
+
+// A pick or an answer counts only once keypaste's list or bar has been on screen half a second.
+export const settle = (page: Page) => page.waitForTimeout(600);
+
+declare global {
+    interface Window {
+        [name: string]: any;
+    }
+}

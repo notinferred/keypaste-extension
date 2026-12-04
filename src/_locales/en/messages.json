@@ -3,6 +3,93 @@
         "message": "Logins from keypaste",
         "description": "Accessible name of the autocomplete menu."
     },
+    "barCancelDraft": {
+        "message": "Cancel"
+    },
+    "barChoose": {
+        "message": "Choose in keypaste…"
+    },
+    "barChooseDetail": {
+        "message": "$1 saved logins match. You choose in keypaste."
+    },
+    "barChooseDetailLocked": {
+        "message": "You choose in keypaste."
+    },
+    "barChooseTitle": {
+        "message": "Update which login on $1?"
+    },
+    "barChoosing": {
+        "message": "Choose in keypaste's window"
+    },
+    "barDraftDetail": {
+        "message": "Save it once you sign up, or cancel the draft."
+    },
+    "barDraftKept": {
+        "message": "Password filled. keypaste keeps it as a draft login."
+    },
+    "barDraftNotKept": {
+        "message": "Password filled, but keypaste kept no draft of it"
+    },
+    "barDraftRemoved": {
+        "message": "Draft removed"
+    },
+    "barNever": {
+        "message": "Never for this site"
+    },
+    "barNotNow": {
+        "message": "Not now"
+    },
+    "barNotSaved": {
+        "message": "keypaste didn't save the login"
+    },
+    "barNotUndone": {
+        "message": "keypaste didn't undo it"
+    },
+    "barSave": {
+        "message": "Save"
+    },
+    "barSaved": {
+        "message": "Saved in keypaste"
+    },
+    "barSaveTitle": {
+        "message": "Save login for $1?"
+    },
+    "barSaving": {
+        "message": "Saving in keypaste…"
+    },
+    "barUndo": {
+        "message": "Undo"
+    },
+    "barUndone": {
+        "message": "Undone"
+    },
+    "barUpdate": {
+        "message": "Update"
+    },
+    "barUpdated": {
+        "message": "Updated in keypaste"
+    },
+    "barUpdateDetail": {
+        "message": "The old one stays in the item's history."
+    },
+    "barUpdateTitle": {
+        "message": "Update the password for $1 on $2?"
+    },
+    "codeDisconnectedFieldText": {
+        "message": "Fill a one-time code from keypaste. Can't reach keypaste."
+    },
+    "codeFieldText": {
+        "message": "Fill a one-time code from keypaste"
+    },
+    "codeListNote": {
+        "message": "Fills the picked login's current one-time code"
+    },
+    "codeLockedFieldText": {
+        "message": "Fill a one-time code from keypaste. keypaste is locked."
+    },
+    "codeNotFilled": {
+        "message": "No code filled. keypaste gave none for this field."
+    },
     "contextMenuFillUsernameAndPassword": {
         "message": "Fill username and password",
         "description": "Context menu item for filling both username and password."
@@ -92,6 +179,36 @@
         "message": "Fill your logins from keypaste",
         "description": "Name of the extension."
     },
+    "generatorAnother": {
+        "message": "Another one"
+    },
+    "generatorAsking": {
+        "message": "Asking keypaste for a password…"
+    },
+    "generatorFillsBoth": {
+        "message": "fills the password and its confirmation"
+    },
+    "generatorFillsOne": {
+        "message": "fills this field"
+    },
+    "generatorLength": {
+        "message": "$1 characters"
+    },
+    "generatorMasked": {
+        "message": "Generated password, hidden"
+    },
+    "generatorNotNow": {
+        "message": "Not now"
+    },
+    "generatorOfferTitle": {
+        "message": "Use a strong password"
+    },
+    "generatorRefused": {
+        "message": "keypaste didn't make a password"
+    },
+    "generatorUse": {
+        "message": "Use"
+    },
     "lockDatabase": {
         "message": "Lock vault",
         "description": "Lock database button title text."
@@ -136,6 +253,15 @@
         "message": "$1 is locked",
         "description": "The page's list: a vault open in keypaste and locked, whose logins are not listed."
     },
+    "newPasswordDisconnectedFieldText": {
+        "message": "Make a password with keypaste. Can't reach keypaste."
+    },
+    "newPasswordFieldText": {
+        "message": "Make a password with keypaste"
+    },
+    "newPasswordLockedFieldText": {
+        "message": "Make a password with keypaste. keypaste is locked."
+    },
     "notificationDismiss": {
         "message": "Dismiss",
         "description": "Button that closes a notification on the page."
@@ -157,6 +283,18 @@
     },
     "optionsName": {
         "message": "Name"
+    },
+    "optionsNeverAdded": {
+        "message": "Added $1"
+    },
+    "optionsNeverHeading": {
+        "message": "Never save on these sites"
+    },
+    "optionsNeverNone": {
+        "message": "None. Never for this site in keypaste's bar adds a site here."
+    },
+    "optionsNeverRemove": {
+        "message": "Remove"
     },
     "optionsPairedAt": {
         "message": "Paired"
@@ -216,6 +354,9 @@
     "popupNeedReconfigure": {
         "message": "keypaste no longer knows this browser."
     },
+    "popupNotRunning": {
+        "message": "keypaste isn't running. Open keypaste, then try again."
+    },
     "popupReconnectButton": {
         "message": "Pair again…",
         "description": "Popup Reconnect button text."
@@ -245,6 +386,9 @@
         "message": "keypaste",
         "description": "Popup window title."
     },
+    "popupUnlockingDetail": {
+        "message": "Finish in keypaste's window. This updates by itself."
+    },
     "redetectButtonTitle": {
         "message": "Looks for login fields on this page again.",
         "description": "Redetect login fields button title text."
@@ -263,11 +407,20 @@
     "stateNotPaired": {
         "message": "Not paired"
     },
+    "stateNotRunning": {
+        "message": "Not running"
+    },
     "statePaired": {
         "message": "Paired"
     },
     "statePairing": {
         "message": "Pairing"
+    },
+    "stateUnlocking": {
+        "message": "Unlocking"
+    },
+    "unlockingInKeypaste": {
+        "message": "Unlocking in keypaste…"
     },
     "usernameDisconnectedFieldText": {
         "message": "Fill from keypaste. Can't reach keypaste."
