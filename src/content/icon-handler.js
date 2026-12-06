@@ -253,6 +253,16 @@ kpxcIcons.updateFromIntersectionObserver = function(iconClass, entries) {
     }
 };
 
+// Shows a field's icon and places it again when the field is visible, whatever an earlier visibility reading said.
+kpxcIcons.showIfVisible = function(iconClass) {
+    if (!iconClass.icon || !iconClass.inputField?.isConnected || !kpxcFields.isVisible(iconClass.inputField)) {
+        return;
+    }
+
+    iconClass.icon.style.display = 'block';
+    kpxcIcons.setIconPosition(iconClass.icon, iconClass.inputField, iconClass.rtl);
+};
+
 kpxcIcons.updateIconPosition = function(iconClass) {
     if (iconClass.inputField && iconClass.icon) {
         kpxcIcons.setIconPosition(iconClass.icon, iconClass.inputField, iconClass.rtl);

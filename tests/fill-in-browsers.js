@@ -586,6 +586,27 @@ class FirefoxTab {
         await this.gecko.type(text);
     }
 
+    // For a failure's message: every element under a point, each body div's box and display, and the frame as a PNG.
+    async describe({ x, y }) {
+        const frame = await this.gecko.element('#frame');
+        const box = await this.gecko.session('GET', `/element/${frame}/rect`);
+        const png = await this.gecko.session('GET', `/element/${frame}/screenshot`).catch((error) => `(no picture: ${error.message})`);
+        await this.gecko.session('POST', '/frame', { id: { [ELEMENT]: frame } });
+        try {
+            const inside = await this.gecko.evaluate(`return {
+                under: document.elementsFromPoint(${x - box.x}, ${y - box.y}).map((e) => e.tagName + (e.id ? '#' + e.id : '')),
+                divs: [ ...document.body.children ].filter((e) => e.tagName === 'DIV').map((e) => {
+                    const r = e.getBoundingClientRect();
+                    return { rect: [ r.left, r.top, r.width, r.height ], display: getComputedStyle(e).display, popover: e.matches(':popover-open') };
+                }),
+                visibility: document.visibilityState,
+            };`);
+            return { ...inside, frame: box, png };
+        } finally {
+            await this.gecko.session('POST', '/frame/parent', {});
+        }
+    }
+
     async at({ x, y }, framed = false) {
         if (!framed) {
             return this.gecko.evaluate(`return document.elementFromPoint(${x}, ${y})?.tagName ?? '';`);
@@ -627,8 +648,11 @@ const fillActs = async function(app, tab, ports, items, name) {
             const state = await tab.state(framed);
             seen = { state, at: state.field ? await tab.at(iconPoint(state.field), framed) : '' };
             return state.field && state.icons > 0 && seen.at.startsWith('DIV') ? state : undefined;
-        }, `${name} to draw and place keypaste's icon`).catch((error) => {
-            throw new Error(`${error.message}; the ${framed ? 'frame' : 'page'} last showed ${JSON.stringify(seen?.state)} with ${seen?.at || 'nothing'} at the icon's point`);
+        }, `${name} to draw and place keypaste's icon`).catch(async (error) => {
+            const described = framed && seen?.state?.field && tab.describe
+                ? `; under the point and in the frame: ${JSON.stringify(await tab.describe(iconPoint(seen.state.field)).catch((reason) => reason.message))}`
+                : '';
+            throw new Error(`${error.message}; the ${framed ? 'frame' : 'page'} last showed ${JSON.stringify(seen?.state)} with ${seen?.at || 'nothing'} at the icon's point${described}`);
         });
     };
 
