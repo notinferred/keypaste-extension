@@ -619,8 +619,8 @@ const writeActs = async function(app, tab, ports, items, name) {
     const iconsDrawn = (count) => until(async () => (await tab.run(`return [ ...document.body.children ]
         .filter((e) => e.tagName === 'DIV' && e.style.cssText === 'all: unset;').length;`)) >= count || undefined, `${name} to draw keypaste's icons`);
     const lines = (since) => auditText().slice(since).split('\n');
-    const recorded = (since, act, host) => until(() => lines(since).find((line) => line.includes(`"field":"${act}"`)
-        && line.includes('"decision":"granted"') && line.includes(origin(host))), `${name}'s ${act} on ${host} to be recorded`);
+    const recorded = (since, act, host, ms) => until(() => lines(since).find((line) => line.includes(`"field":"${act}"`)
+        && line.includes('"decision":"granted"') && line.includes(origin(host))), `${name}'s ${act} on ${host} to be recorded`, ms);
     // keypaste's bar takes the keyboard: Tab from the page's last link reaches its buttons in order, and Enter presses one.
     const pressBarButton = async (index) => {
         await pause(800);
@@ -629,6 +629,16 @@ const writeActs = async function(app, tab, ports, items, name) {
             await tab.press('Tab');
         }
         await tab.press('Enter');
+    };
+    // A write's line comes before keypaste saves the vault and answers, and the bar's next button counts only once it has been on
+    // screen a moment, so no wait on the line tells when that button is ready: a press the bar ignored is pressed again, once.
+    const answerBar = async (index, since, act, host) => {
+        await pressBarButton(index);
+        await recorded(since, act, host, QUIET_MS).catch(async () => {
+            console.log(`${name}: the bar's ${act} on ${host} went unrecorded; pressing again`);
+            await pressBarButton(index);
+            await recorded(since, act, host);
+        });
     };
     // The bar asks keypaste for the site's login names before it offers anything, which the owner records as a list.
     // Only a password the person typed is offered for saving, so these are typed as keys into each field.
@@ -678,10 +688,8 @@ const writeActs = async function(app, tab, ports, items, name) {
     await tab.run(`document.getElementById('confirm').focus(); return true;`);
     await tab.press('Enter');
     await barShown(sent, NAMES.signup);
-    await pressBarButton(0);
-    await recorded(since, 'save', NAMES.signup);
-    await pressBarButton(0);
-    await recorded(since, 'undo', NAMES.signup);
+    await answerBar(0, since, 'save', NAMES.signup);
+    await answerBar(0, since, 'undo', NAMES.signup);
 
     // Never for this site stops the bar there and is listed on the options page.
     await tab.goto(at(NAMES.signup, '/signup'));
@@ -718,10 +726,8 @@ const writeActs = async function(app, tab, ports, items, name) {
     await typeInto('confirm', 'changed-Pa55word-3');
     await tab.press('Enter');
     await barShown(since, NAMES.mail);
-    await pressBarButton(0);
-    await recorded(since, 'update', NAMES.mail);
-    await pressBarButton(0);
-    await recorded(since, 'undo', NAMES.mail);
+    await answerBar(0, since, 'update', NAMES.mail);
+    await answerBar(0, since, 'undo', NAMES.mail);
 
     // A code field, found by its label, offers the page's login, and a pick fills only its current code; one box per digit
     // fills each box; the username field beside it stays empty.
