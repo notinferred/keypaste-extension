@@ -196,3 +196,31 @@ test('A click that lands on something the page put over the field opens nothing'
     await page.mouse.click(box!.x + 60, box!.y + box!.height / 2);
     await expect.poll(() => listOpened(page)).toBe(1);
 });
+
+// keypaste#54: Firefox can read a frame's field as off screen on a reload and then never read it again, which left its icon hidden.
+test('An icon an early reading hid comes back, placed on its field, when the field gets the focus or the pointer', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { list_logins: LOGINS });
+    const iconState = () => page.evaluate(() => {
+        const { icon, inputField } = kpxcUsernameIcons.icons[0];
+        const field = inputField.getBoundingClientRect();
+        const box = icon.getBoundingClientRect();
+        return { shown: icon.style.display !== 'none', onField: box.left >= field.left && box.right <= field.right && box.top >= field.top && box.bottom <= field.bottom };
+    });
+    const offScreen = () => page.evaluate(() => {
+        const iconClass = kpxcUsernameIcons.icons[0];
+        const rect = iconClass.inputField.getBoundingClientRect();
+        kpxcIcons.updateFromIntersectionObserver(iconClass, [ { intersectionRatio: 0, isIntersecting: false, boundingClientRect: rect, target: iconClass.inputField } ]);
+    });
+    await expect.poll(iconState).toEqual({ shown: true, onField: true });
+
+    await offScreen();
+    expect((await iconState()).shown).toBe(false);
+    await page.locator('#username').focus();
+    expect(await iconState()).toEqual({ shown: true, onField: true });
+
+    await page.locator('#password').focus();
+    await offScreen();
+    expect((await iconState()).shown).toBe(false);
+    await page.locator('#username').hover({ position: { x: 20, y: 10 } });
+    expect(await iconState()).toEqual({ shown: true, onField: true });
+});

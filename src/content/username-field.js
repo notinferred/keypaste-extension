@@ -48,6 +48,7 @@ class UsernameFieldIcon extends Icon {
 
     removeIcon() {
         this.backgroundWatch?.abort();
+        this.fieldWatch?.abort();
         super.removeIcon();
     }
 }
@@ -60,6 +61,28 @@ UsernameFieldIcon.prototype.initField = function(field) {
 
     this.createIcon(field);
     this.inputField = field;
+    this.watchField(field);
+};
+
+/**
+ * Shows and places the icon again whenever its field gets the focus or the pointer, and once layout has settled after the page
+ * loads: a visibility reading taken before then, as Firefox can give for a frame of another site on a reload, may have hidden it,
+ * and no later reading need come unless the page scrolls or resizes (keypaste-extension's real-browser test, keypaste#54).
+ */
+UsernameFieldIcon.prototype.watchField = function(field) {
+    this.fieldWatch = new AbortController();
+    const recheck = () => kpxcIcons.showIfVisible(this);
+    for (const event of [ 'focus', 'pointerenter' ]) {
+        field.addEventListener(event, recheck, { signal: this.fieldWatch.signal });
+    }
+
+    // Two frames after load, the first layout and paint that follow it have happened.
+    const afterLayout = () => requestAnimationFrame(() => requestAnimationFrame(recheck));
+    if (document.readyState === 'complete') {
+        afterLayout();
+    } else {
+        window.addEventListener('load', afterLayout, { once: true, signal: this.fieldWatch.signal });
+    }
 };
 
 UsernameFieldIcon.prototype.createIcon = function(field) {
