@@ -198,6 +198,7 @@ test('A click that lands on something the page put over the field opens nothing'
 });
 
 // keypaste#54: Firefox can read a frame's field as off screen on a reload and then never read it again, which left its icon hidden.
+// keypaste#70: the real observer and the after-layout check ran late on a slow runner and showed the icon before the check.
 test('An icon an early reading hid comes back, placed on its field, when the field gets the focus or the pointer', async ({ page }) => {
     await loadSite(page, SIGN_IN, { list_logins: LOGINS });
     const iconState = () => page.evaluate(() => {
@@ -213,6 +214,12 @@ test('An icon an early reading hid comes back, placed on its field, when the fie
     });
     await expect.poll(iconState).toEqual({ shown: true, onField: true });
 
+    // The test reads visibility in the observer's place: the real observer stops, and two animation frames pass so the check
+    // scheduled for after layout has run, so neither shows the icon again between the reading below and the focus.
+    await page.evaluate(async () => {
+        kpxcUsernameIcons.icons[0].observer.disconnect();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
     await offScreen();
     expect((await iconState()).shown).toBe(false);
     await page.locator('#username').focus();
