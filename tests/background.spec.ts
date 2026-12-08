@@ -306,3 +306,138 @@ test('With a keypaste that offers no continued fill, nothing is continued and th
     expect(result.asked).toEqual([ 'action id keys url uuid' ]);
     expect(result.continued).toBeNull();
 });
+
+// S-0007g: keypaste's Settings shows the extension's version, and while keypaste says it is behind the extension asks its store.
+const checkWith = (page: Page, answer: Record<string, unknown>, updateCheck?: string) => page.evaluate(async ({ answer, updateCheck }) => {
+    const sent = [];
+    const checks = [];
+    let reloads = 0;
+    Object.assign(browser.runtime, {
+        getManifest: () => ({ version: '1.0.3' }),
+        reload: () => { reloads++; },
+        requestUpdateCheck: updateCheck === undefined ? undefined : async () => (checks.push(updateCheck), { status: updateCheck }),
+    });
+    keepass.getDatabaseHash = async () => 'hash';
+    keepass.databaseHash = 'hash';
+    keepass.isDatabaseClosed = false;
+    keepass.isKeypasteAvailable = true;
+    keepass.serverPublicKey = 'server-key';
+    keepass.getCryptoKey = () => [ 'Chrome on MacBook Pro', 'identification-key' ];
+    keepassClient.sendMessage = async (action, tab, data) => {
+        sent.push(data);
+        keepass.associated = { value: true, hash: 'hash' };
+        return { success: 'true', id: 'Chrome on MacBook Pro', hash: 'hash', features: [], ...answer };
+    };
+    const associated = await keepass.testAssociation(null, [ true ]);
+    // Lets the update check's answer settle without a timer, which a test's installed clock holds.
+    for (let turn = 0; turn < 10; turn++) {
+        await null;
+    }
+    return { associated, sent, checks, reloads };
+}, { answer, updateCheck });
+
+test('A pairing check names the extension\'s version, and asks the browser for an update only when keypaste says it is behind', async ({ page }) => {
+    const plain = await checkWith(page, {}, 'no_update');
+    const behind = await checkWith(page, { checkUpdate: 'true' }, 'no_update');
+
+    expect(plain.associated).toBe(true);
+    expect(plain.sent).toEqual([ { action: 'test-associate', id: 'Chrome on MacBook Pro', key: 'identification-key', version: '1.0.3' } ]);
+    expect(plain.checks).toEqual([]);
+    expect(behind.checks).toEqual([ 'no_update' ]);
+    expect(behind.reloads).toBe(0);
+});
+
+test('While keypaste keeps saying it is behind, the extension asks the browser at most once an hour', async ({ page }) => {
+    await page.clock.install();
+    const first = await checkWith(page, { checkUpdate: 'true' }, 'throttled');
+    const soon = await checkWith(page, { checkUpdate: 'true' }, 'throttled');
+    await page.clock.runFor(60 * 60 * 1000);
+    const later = await checkWith(page, { checkUpdate: 'true' }, 'throttled');
+
+    expect([ first.checks, soon.checks, later.checks ]).toEqual([ [ 'throttled' ], [], [ 'throttled' ] ]);
+});
+
+test('An update the browser found applies at once when nothing waits, and waits for a login waiting for its bar', async ({ page }) => {
+    const idle = await checkWith(page, { checkUpdate: 'true' }, 'update_available');
+    expect(idle.reloads).toBe(1);
+
+    await page.clock.install();
+    const status = await page.evaluate(async () => {
+        Object.assign(window, { reloads: 0 });
+        browser.runtime.reload = () => { window.reloads++; };
+        browser.runtime.requestUpdateCheck = async () => ({ status: 'update_available' });
+        page.submittedLogins.set(7, { at: Date.now() });
+        return keepass.checkForUpdate();
+    });
+    expect(status).toBe('update_available');
+    expect(await page.evaluate(() => [ window.reloads, keepass.reloadPending ])).toEqual([ 0, true ]);
+
+    await page.clock.runFor(60 * 1000);
+    expect(await page.evaluate(() => window.reloads)).toBe(0);
+
+    await page.evaluate(() => page.submittedLogins.clear());
+    await page.clock.runFor(60 * 1000);
+    expect(await page.evaluate(() => [ window.reloads, keepass.reloadPending ])).toEqual([ 1, false ]);
+});
+
+test('Where the browser has no update check, as Firefox, asking does nothing and says so', async ({ page }) => {
+    const firefox = await checkWith(page, { checkUpdate: 'true' });
+    const status = await page.evaluate(() => keepass.checkForUpdate());
+
+    expect(firefox.associated).toBe(true);
+    expect(firefox.reloads).toBe(0);
+    expect(status).toBe('unsupported');
+});
+
+// A restart applies the update but loses what the background holds, so it waits for each of these, looking again each minute.
+const reloadWaitsWhile = async (page: Page, hold: string, release: string, minutes = 1) => {
+    await page.clock.install();
+    await page.evaluate(async (hold) => {
+        Object.assign(window, { reloads: 0 });
+        browser.runtime.reload = () => { window.reloads++; };
+        browser.runtime.requestUpdateCheck = async () => ({ status: 'update_available' });
+        new Function(hold)();
+        await keepass.checkForUpdate();
+    }, hold);
+    const held = await page.evaluate(() => window.reloads);
+    await page.evaluate((release) => new Function(release)(), release);
+    await page.clock.runFor(minutes * 60 * 1000);
+    return [ held, await page.evaluate(() => window.reloads) ];
+};
+
+test('An update waits while a request waits on keypaste, such as a pick waiting on the person\'s answer', async ({ page }) => {
+    expect(await reloadWaitsWhile(page, 'messageBuffer.buffer.push({ request: { action: "get-login" } });', 'messageBuffer.buffer.length = 0;')).toEqual([ 0, 1 ]);
+});
+
+test('An update waits while Undo is open, and goes once the 30 seconds pass', async ({ page }) => {
+    expect(await reloadWaitsWhile(page, 'page.lastWrites.set(7, { url: "https://app.example.com/", uuid: "uuid-1", at: Date.now() });', '')).toEqual([ 0, 1 ]);
+});
+
+test('An update waits while keypaste keeps a draft or a fill may continue', async ({ page }) => {
+    expect(await reloadWaitsWhile(page, 'page.drafts.set(7, { origin: "https://app.example.com", uuid: "uuid-1" });', 'page.drafts.clear();')).toEqual([ 0, 1 ]);
+    expect(await page.evaluate(() => {
+        page.continuations.set(8, { uuid: 'uuid-1', site: 'example.com', until: Date.now() + 120000, filled: [ 'username' ] });
+        return keepass.isIdle();
+    })).toBe(false);
+});
+
+test('The hour between update checks holds across a restart of the background, through session storage', async ({ page }) => {
+    await page.clock.install();
+    const result = await page.evaluate(async () => {
+        const session = {};
+        browser.storage.session = {
+            get: (defaults = {}) => Promise.resolve({ ...defaults, ...session }),
+            set: (items) => Promise.resolve(Object.assign(session, items)),
+        };
+        const checks = [];
+        browser.runtime.requestUpdateCheck = async () => (checks.push(Date.now()), { status: 'no_update' });
+        await keepass.checkForUpdate();
+        // A restarted service worker starts with nothing in memory.
+        keepass.lastUpdateCheck = -Infinity;
+        return { dueAfterRestart: await keepass.updateCheckDue(), checks: checks.length };
+    });
+    expect(result).toEqual({ dueAfterRestart: false, checks: 1 });
+
+    await page.clock.runFor(60 * 60 * 1000);
+    expect(await page.evaluate(() => keepass.updateCheckDue())).toBe(true);
+});
