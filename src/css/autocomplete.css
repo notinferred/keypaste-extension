@@ -30,6 +30,15 @@
     display: block;
 }
 
+.kpxcAutocomplete-heading {
+    align-items: center;
+    color: var(--kp-text);
+    display: flex;
+    font-weight: 600;
+    gap: 6px;
+    padding: 6px 8px 2px;
+}
+
 .kpxcAutocomplete-site__name {
     align-items: center;
     color: var(--kp-text-muted);
@@ -39,6 +48,7 @@
     padding: 4px 8px 6px;
 }
 
+.kpxcAutocomplete-heading .kpxc-icon,
 .kpxcAutocomplete-site__name .kpxc-icon,
 .kpxcAutocomplete-warning .kpxc-icon,
 .kpxcAutocomplete-action .kpxc-icon {

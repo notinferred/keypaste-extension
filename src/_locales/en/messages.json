@@ -81,9 +81,6 @@
     "codeFieldText": {
         "message": "Fill a one-time code from keypaste"
     },
-    "codeListNote": {
-        "message": "Fills the picked login's current one-time code"
-    },
     "codeLockedFieldText": {
         "message": "Fill a one-time code from keypaste. keypaste is locked."
     },
@@ -179,6 +176,26 @@
         "message": "Fill your logins from keypaste",
         "description": "Name of the extension."
     },
+    "fillListCode": {
+        "message": "Fill one-time code",
+        "description": "The code list's header: a pick fills the login's current one-time code alone."
+    },
+    "fillListLogin": {
+        "message": "Fill login",
+        "description": "The page's list header: a pick fills the login's username and password, or the part the page shows."
+    },
+    "fillListPassword": {
+        "message": "Fill password",
+        "description": "The page's list header on a page that shows only a password field: a pick fills the password alone."
+    },
+    "fillRowCode": {
+        "message": "One-time code",
+        "description": "A login row's second line in the code list: what a pick fills, never the value."
+    },
+    "fillRowPassword": {
+        "message": "Password",
+        "description": "A login row's second line in the password list: what a pick fills, never the value."
+    },
     "generatorAnother": {
         "message": "Another one"
     },
@@ -258,13 +275,13 @@
         "description": "The page's list: a vault open in keypaste and locked, whose logins are not listed."
     },
     "newPasswordDisconnectedFieldText": {
-        "message": "Make a password with keypaste. Can't reach keypaste."
+        "message": "Generate a password with keypaste. Can't reach keypaste."
     },
     "newPasswordFieldText": {
-        "message": "Make a password with keypaste"
+        "message": "Generate a password with keypaste"
     },
     "newPasswordLockedFieldText": {
-        "message": "Make a password with keypaste. keypaste is locked."
+        "message": "Generate a password with keypaste. keypaste is locked."
     },
     "notificationDismiss": {
         "message": "Dismiss",
@@ -427,14 +444,14 @@
         "message": "Unlocking in keypaste…"
     },
     "usernameDisconnectedFieldText": {
-        "message": "Fill from keypaste. Can't reach keypaste."
+        "message": "Fill a login from keypaste. Can't reach keypaste."
     },
     "usernameFieldText": {
-        "message": "Fill from keypaste",
+        "message": "Fill a login from keypaste",
         "description": "Username field icon hover text."
     },
     "usernameLockedFieldText": {
-        "message": "Fill from keypaste. keypaste is locked.",
+        "message": "Fill a login from keypaste. keypaste is locked.",
         "description": "Username field icon hover text when database is locked."
     }
 }

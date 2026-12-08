@@ -14,12 +14,29 @@
     opacity: 0.5;
 }
 
+/* Each kind of field shows what its icon offers: the mark for a login, a timer for a one-time code, a wand for a new password. */
 .kpxc-username-icon.chrome {
     background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste.svg');
 }
 
 .kpxc-username-icon.chrome.on-dark {
     background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
+}
+
+.kpxc-username-icon.chrome.code {
+    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-code.svg');
+}
+
+.kpxc-username-icon.chrome.code.on-dark {
+    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-code-inverse.svg');
+}
+
+.kpxc-username-icon.chrome.generate {
+    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-generate.svg');
+}
+
+.kpxc-username-icon.chrome.generate.on-dark {
+    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-generate-inverse.svg');
 }
 
 .kpxc-username-icon.moz {
@@ -30,10 +47,42 @@
     background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
 }
 
+.kpxc-username-icon.moz.code {
+    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-code.svg');
+}
+
+.kpxc-username-icon.moz.code.on-dark {
+    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-code-inverse.svg');
+}
+
+.kpxc-username-icon.moz.generate {
+    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-generate.svg');
+}
+
+.kpxc-username-icon.moz.generate.on-dark {
+    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-generate-inverse.svg');
+}
+
 .kpxc-username-icon.safari {
     background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste.svg');
 }
 
 .kpxc-username-icon.safari.on-dark {
     background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
+}
+
+.kpxc-username-icon.safari.code {
+    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-code.svg');
+}
+
+.kpxc-username-icon.safari.code.on-dark {
+    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-code-inverse.svg');
+}
+
+.kpxc-username-icon.safari.generate {
+    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-generate.svg');
+}
+
+.kpxc-username-icon.safari.generate.on-dark {
+    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-generate-inverse.svg');
 }

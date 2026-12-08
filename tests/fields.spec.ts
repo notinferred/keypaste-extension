@@ -50,7 +50,7 @@ test('A click in a code field lists the page\'s logins, and a pick fills only th
     await loadSite(page, `<form onsubmit="event.preventDefault()"><label>Authentication code <input id="code" ${FIELD}></label></form>`,
         { list_logins: LOGINS, fill_totp: { state: 'done', totp: '482913' } });
     await page.locator('#code').click();
-    await expect(page.locator('.kpxcAutocomplete-container')).toContainText(message('codeListNote'));
+    await expect(page.locator('.kpxcAutocomplete-heading')).toHaveText(message('fillListCode'));
     await settle(page);
     await page.keyboard.press('Enter');
     await expect(page.locator('#code')).toHaveValue('482913');
@@ -230,4 +230,66 @@ test('An icon an early reading hid comes back, placed on its field, when the fie
     expect((await iconState()).shown).toBe(false);
     await page.locator('#username').hover({ position: { x: 20, y: 10 } });
     expect(await iconState()).toEqual({ shown: true, onField: true });
+});
+
+// The founder (2026-12-08): "right now when filling a password or totp there is no visual indicators or difference on what im filling".
+test('Each kind of field carries its own mark, named by what it offers: a login, a one-time code or a generated password', async ({ page }) => {
+    await loadSite(page, `${SIGN_IN}
+        <label>Authentication code <input id="code" ${FIELD}></label>
+        <form onsubmit="event.preventDefault()"><input id="new" type="password" autocomplete="new-password" ${FIELD}></form>`);
+    const icons = () => page.evaluate(() => Object.fromEntries(kpxcUsernameIcons.icons.map(({ inputField, icon }) => [ inputField.id,
+        [ [ ...icon.classList ].find(c => [ 'code', 'generate' ].includes(c)) ?? 'login', icon.getAttribute('role'), icon.getAttribute('aria-label') ] ])));
+    expect(await icons()).toEqual({
+        username: [ 'login', 'button', message('usernameFieldText') ],
+        code: [ 'code', 'button', message('codeFieldText') ],
+        new: [ 'generate', 'button', message('newPasswordFieldText') ],
+    });
+
+    await page.evaluate(() => kpxcUsernameIcons.switchIcon(DatabaseState.LOCKED));
+    expect(await icons()).toEqual({
+        username: [ 'login', 'button', message('usernameLockedFieldText') ],
+        code: [ 'code', 'button', message('codeLockedFieldText') ],
+        new: [ 'generate', 'button', message('newPasswordLockedFieldText') ],
+    });
+});
+
+// The list's header and each login's second line, as drawn, and whether the list holds the login's username anywhere.
+const listWords = (page: Page) => page.evaluate(() => {
+    const root = [ ...document.body.children ].map(host => host.shadowRoot).find(r => r?.querySelector('.kpxcAutocomplete-container--visible'));
+    return {
+        heading: root.querySelector('.kpxcAutocomplete-heading').textContent,
+        rows: [ ...root.querySelectorAll('.kpxcAutocomplete-item') ].map(row => [ row.querySelector('.kpxcAutocomplete-item__value').textContent, row.getAttribute('aria-label') ]),
+        username: root.querySelector('.kpxcAutocomplete-container').textContent.includes('dana'),
+    };
+});
+
+test('The login list says Fill login and names each login by its username', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { list_logins: LOGINS });
+    await page.locator('#username').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await listWords(page)).toEqual({ heading: message('fillListLogin'), rows: [ [ 'dana', 'Site, dana' ] ], username: true });
+});
+
+test('On a page that shows only a password, the list says Fill password and each login\'s line says Password, never a value', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form>`, {
+        list_logins: LOGINS,
+        fill_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
+    });
+    await page.locator('#password').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    const password = message('fillRowPassword');
+    expect(await listWords(page)).toEqual({ heading: message('fillListPassword'), rows: [ [ password, `Site, ${password}` ] ], username: false });
+
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+    expect((await sentWith(page, 'fill_login'))[0][2]).toBe('password');
+});
+
+test('A code field\'s list says Fill one-time code and each login\'s line says One-time code, never a value', async ({ page }) => {
+    await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, { list_logins: LOGINS });
+    await page.locator('#code').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    const code = message('fillRowCode');
+    expect(await listWords(page)).toEqual({ heading: message('fillListCode'), rows: [ [ code, `Site, ${code}` ] ], username: false });
 });

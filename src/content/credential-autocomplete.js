@@ -17,6 +17,19 @@ class CredentialAutocomplete extends Autocomplete {
     constructor() {
         super();
         this.answer = { state: 'unlocked', entries: [], lockedVaults: [], site: '', warning: '' };
+        this.part = FillPart.BOTH;
+    }
+
+    // What a pick does, from the field the list opened in: the list's header says it and each login's second line names what goes in.
+    heading() {
+        return this.part === FillPart.PASSWORD
+            ? { icon: 'key-round', text: tr('fillListPassword') }
+            : { icon: 'key-round', text: tr('fillListLogin') };
+    }
+
+    // Names what a pick fills of a login, never a value: its username, or the word Password where the page shows only a password.
+    fills(entry) {
+        return this.part === FillPart.PASSWORD ? tr('fillRowPassword') : entry.login || tr('credentialsNoUsername');
     }
 
     // Asks keypaste for the field's logins by name and shows the list beside it, whatever the answer, so its state is always said.
@@ -25,6 +38,7 @@ class CredentialAutocomplete extends Autocomplete {
     async open(field, { reaching = false } = {}) {
         const combination = await kpxcFields.getCombination(field);
         kpxc.submitUrl = kpxc.getFormActionUrl(combination);
+        this.part = kpxcFill.partFor(combination);
         const answer = await kpxc.listLogins({ askTrust: !reaching });
         if (reaching && answer.state !== 'unlocked') {
             return false;
@@ -39,7 +53,7 @@ class CredentialAutocomplete extends Autocomplete {
 
     rows() {
         const answer = this.answer;
-        const rows = [];
+        const rows = [ { kind: 'heading', ...this.heading() } ];
 
         if (answer.site) {
             rows.push({ kind: 'site', text: answer.site });
@@ -60,7 +74,7 @@ class CredentialAutocomplete extends Autocomplete {
         }
 
         for (const entry of this.elements) {
-            rows.push({ kind: 'login', uuid: entry.uuid, title: entry.name, username: entry.login, vault: entry.vault });
+            rows.push({ kind: 'login', uuid: entry.uuid, title: entry.name, fills: this.fills(entry), vault: entry.vault });
         }
 
         for (const vault of answer.lockedVaults ?? []) {
@@ -135,6 +149,14 @@ const kpxcUserAutocomplete = new CredentialAutocomplete();
  * current code, and nothing else of it, into the code field it was opened in.
  */
 class CodeAutocomplete extends CredentialAutocomplete {
+    heading() {
+        return { icon: 'timer', text: tr('fillListCode') };
+    }
+
+    fills() {
+        return tr('fillRowCode');
+    }
+
     async open(field) {
         this.codeFields = kpxcCodeFields.groupOf(field);
         if (this.codeFields.length === 0) {
@@ -150,11 +172,7 @@ class CodeAutocomplete extends CredentialAutocomplete {
     }
 
     rows() {
-        const rows = super.rows().filter(row => row.act !== 'new-login');
-        if (this.answer.state === 'unlocked' && this.elements.length > 0) {
-            rows.splice(rows.findIndex(row => row.kind === 'login'), 0, { kind: 'note', text: tr('codeListNote') });
-        }
-        return rows;
+        return super.rows().filter(row => row.act !== 'new-login');
     }
 
     async pick(uuid) {
