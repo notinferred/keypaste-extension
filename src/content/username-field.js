@@ -42,7 +42,9 @@ class UsernameFieldIcon extends Icon {
             this.observer.disconnect();
         }
 
-        this.icon.title = getIconText(state, this.iconType);
+        const text = getIconText(state, this.iconType);
+        this.icon.title = text;
+        this.icon.setAttribute('aria-label', text);
         this.icon.classList.toggle('inactive', state !== DatabaseState.UNLOCKED);
     }
 
@@ -94,9 +96,12 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
         return;
     }
 
-    const icon = kpxcUI.createElement('div', 'kpxc kpxc-username-icon ' + browserClassName(),
+    const text = getIconText(this.databaseState, this.iconType);
+    const icon = kpxcUI.createElement('div', `kpxc kpxc-username-icon ${browserClassName()} ${ICON_KINDS[this.iconType] ?? ''}`.trim(),
         {
-            'title': getIconText(this.databaseState, this.iconType),
+            'title': text,
+            'role': 'button',
+            'aria-label': text,
             'size': size,
             'popover': 'manual',
             ...(this.beside ? { 'beside': 'true' } : {})
@@ -174,6 +179,9 @@ const isBesideField = function(field, iconType) {
 const browserClassName = function() {
     return isFirefox() ? 'moz' : isSafari() ? 'safari' : 'chrome';
 };
+
+// Which of username.css's rules draws what the icon offers, by icon type: the mark for logins, a timer for a code, a wand for a new password.
+const ICON_KINDS = [ '', 'generate', 'code' ];
 
 const ICON_TEXTS = {
     [DatabaseState.UNLOCKED]: [ 'usernameFieldText', 'newPasswordFieldText', 'codeFieldText' ],

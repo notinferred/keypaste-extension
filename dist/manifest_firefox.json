@@ -84,6 +84,10 @@
     "web_accessible_resources": [
         "icons/keypaste.svg",
         "icons/keypaste-inverse.svg",
+        "icons/keypaste-code.svg",
+        "icons/keypaste-code-inverse.svg",
+        "icons/keypaste-generate.svg",
+        "icons/keypaste-generate-inverse.svg",
         "css/autocomplete.css",
         "css/bar.css",
         "css/colors.css",

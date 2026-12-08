@@ -86,7 +86,8 @@ class Autocomplete {
 
     async itemEnter(item) {}
 
-    // The rows to draw, each { kind, ... }: the site and a warning head the list, logins, notes and states fill it, actions end it.
+    // The rows to draw, each { kind, ... }: what a pick does, the site and a warning head the list, logins, notes and states fill it,
+    // actions end it.
     rows() {
         return [];
     }
@@ -160,7 +161,7 @@ class Autocomplete {
 
         this.index = -1;
         for (const row of this.rows()) {
-            const place = row.kind === 'site' || row.kind === 'warning' ? this.header : row.kind === 'action' ? this.footer : this.list;
+            const place = [ 'heading', 'site', 'warning' ].includes(row.kind) ? this.header : row.kind === 'action' ? this.footer : this.list;
             place.append(this.drawRow(row));
         }
 
@@ -171,6 +172,12 @@ class Autocomplete {
     }
 
     drawRow(row) {
+        if (row.kind === 'heading') {
+            const heading = kpxcUI.createElement('div', 'kpxcAutocomplete-heading', { role: 'heading', 'aria-level': '2' }, row.text);
+            heading.prepend(kpxcUI.createIcon(row.icon));
+            return heading;
+        }
+
         if (row.kind === 'site') {
             const site = kpxcUI.createElement('div', 'kpxcAutocomplete-site__name', {}, row.text);
             site.prepend(kpxcUI.createIcon('globe'));
@@ -210,11 +217,10 @@ class Autocomplete {
     }
 
     drawLogin(row) {
-        const username = row.username || tr('credentialsNoUsername');
         const item = kpxcUI.createElement('div', 'kpxcAutocomplete-item', {
             role: 'option',
             'aria-selected': 'false',
-            'aria-label': [ row.title, username, row.vault ].filter(Boolean).join(', '),
+            'aria-label': [ row.title, row.fills, row.vault ].filter(Boolean).join(', '),
         });
         item.dataset.uuid = row.uuid;
 
@@ -224,7 +230,7 @@ class Autocomplete {
         const title = row.title.length < MAX_AUTOCOMPLETE_NAME_LEN ? row.title : row.title.substr(0, MAX_AUTOCOMPLETE_NAME_LEN) + '…';
         names.append(
             kpxcUI.createElement('div', 'kpxcAutocomplete-item__label', {}, title),
-            kpxcUI.createElement('div', 'kpxcAutocomplete-item__value', {}, username));
+            kpxcUI.createElement('div', 'kpxcAutocomplete-item__value', {}, row.fills));
         item.append(monogram, names);
 
         if (row.vault) {
