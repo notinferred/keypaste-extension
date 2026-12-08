@@ -407,14 +407,19 @@ keepass.testAssociation = async function(tab, args = []) {
             return false;
         }
 
+        // The version lets keypaste say when this extension is older than it expects; a keypaste before it ignores it.
         const messageData = {
             action: kpAction,
             id: dbid,
-            key: dbkey
+            key: dbkey,
+            version: browser.runtime.getManifest().version
         };
 
         const response = await keepassClient.sendMessage(kpAction, tab, messageData, nonce, enableTimeout);
         keepass.features = featuresOf(response);
+        if (response?.checkUpdate === 'true' && await keepass.updateCheckDue()) {
+            keepass.checkForUpdate();
+        }
         if (!response) {
             const hash = response.hash || 0;
             keepass.deleteKey(hash);
@@ -736,6 +741,76 @@ keepass.reconnect = async function(tab = null, connectionTimeout = 1500) {
     await keepass.isConfigured();
     keepass.updateDatabaseHashToContent();
     return true;
+};
+
+//--------------------------------------------------------------------------
+// Updates
+//--------------------------------------------------------------------------
+
+// How often an update waiting for the extension to be idle looks again.
+const UPDATE_IDLE_RETRY_MS = 60 * 1000;
+// Each check keypaste's answer asks for while the extension is behind is at most hourly, as the browser throttles more often ones.
+const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+keepass.reloadPending = false;
+// Kept in session storage where the browser has it, so a restarted service worker does not ask again within the hour.
+keepass.lastUpdateCheck = -Infinity;
+
+keepass.updateCheckDue = async function() {
+    const stored = await browser.storage.session?.get({ lastUpdateCheck: -Infinity }).catch(() => undefined);
+    const last = Math.max(keepass.lastUpdateCheck, stored?.lastUpdateCheck ?? -Infinity);
+    return Date.now() - last >= UPDATE_CHECK_INTERVAL_MS;
+};
+
+keepass.rememberUpdateCheck = async function() {
+    keepass.lastUpdateCheck = Date.now();
+    await browser.storage.session?.set({ lastUpdateCheck: keepass.lastUpdateCheck }).catch(() => {});
+};
+
+// Asks the browser to check its store for a newer version now, as keypaste says this extension is older than it expects; Firefox
+// has no such call, and Chrome and Edge may answer throttled. What it found is returned, and an update found applies once idle.
+keepass.checkForUpdate = async function() {
+    if (typeof browser.runtime.requestUpdateCheck !== 'function') {
+        return 'unsupported';
+    }
+
+    await keepass.rememberUpdateCheck();
+
+    try {
+        const result = await browser.runtime.requestUpdateCheck();
+        // Chrome resolves to { status, version }; the polyfill's callback form resolves to [ status, details ].
+        const status = Array.isArray(result) ? result[0] : (typeof result === 'string' ? result : result?.status);
+        if (status === 'update_available') {
+            keepass.reloadWhenIdle();
+        }
+        return status ?? 'unknown';
+    } catch (err) {
+        logError(`Update check failed: ${err}`);
+        return 'failed';
+    }
+};
+
+// Restarting applies an update but loses what the background holds in memory, so it waits until no request waits on keypaste,
+// whether on an unlock or the person's answer, and the page state holds nothing still in use.
+keepass.isIdle = function() {
+    return keepass.unlockWaits === 0
+        && !keepassClient.isWaiting()
+        && (typeof page === 'undefined' || page.holdsNothing());
+};
+
+keepass.reloadWhenIdle = function() {
+    if (keepass.isIdle()) {
+        keepass.reloadPending = false;
+        browser.runtime.reload();
+        return;
+    }
+
+    if (!keepass.reloadPending) {
+        keepass.reloadPending = true;
+        setTimeout(() => {
+            keepass.reloadPending = false;
+            keepass.reloadWhenIdle();
+        }, UPDATE_IDLE_RETRY_MS);
+    }
 };
 
 //--------------------------------------------------------------------------

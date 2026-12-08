@@ -223,6 +223,15 @@ page.lastWrites = new Map();
 // The draft login keypaste keeps for each tab's site since a generated password was filled there, which Save makes the login.
 page.drafts = new Map();
 
+// Whether the background holds nothing a restart would lose: a login waiting for its bar, an Undo still open, a draft keypaste
+// keeps, or a fill the next click may continue, each only while it still counts.
+page.holdsNothing = function(now = Date.now()) {
+    return ![ ...page.submittedLogins.values() ].some(submitted => submitted.at + SUBMITTED_LOGIN_MS > now)
+        && ![ ...page.lastWrites.values() ].some(write => write.at + UNDO_MS > now)
+        && page.drafts.size === 0
+        && ![ ...page.continuations.values() ].some(continuation => continuation.until > now);
+};
+
 // A new password the person asked for in a page's new-password field, made to the field's rules.
 page.generatePassword = async function(tab, args = [], sender) {
     const url = pageUrlOf(tab, sender);

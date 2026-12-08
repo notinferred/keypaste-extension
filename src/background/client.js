@@ -166,6 +166,11 @@ keepassClient.sendNativeMessage = async function(request, enableTimeout = false,
     return response;
 };
 
+// Whether any request sent to keypaste still waits for its answer.
+keepassClient.isWaiting = function() {
+    return messageBuffer.buffer.length > 0;
+};
+
 keepassClient.handleNativeMessage = async function(response) {
     // Parse through the message buffer to find the corresponding Promise.
     await navigator.locks.request('messageBuffer', async (lock) => {

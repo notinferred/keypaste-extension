@@ -91,6 +91,9 @@ const initialized = (async () => {
 })();
 
 // Registered at once, since the browser delivers the message that starts this worker only to listeners added in its first turn.
+// With no listener, Chrome applies a downloaded update only once the worker stops, which the open native port can put off for days.
+browser.runtime.onUpdateAvailable?.addListener(() => keepass.reloadWhenIdle());
+
 browser.runtime.onMessage.addListener(async (request, sender) => {
     await initialized;
     return kpxcEvent.onMessage(request, sender);
