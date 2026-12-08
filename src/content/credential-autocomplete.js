@@ -9,6 +9,9 @@ const STATE_ROWS = {
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
 
+// What a pick fills followed by whose login it is, so logins of one title stay apart; a login with no username shows the kind alone.
+const withUsername = (kind, entry) => (entry.login ? `${kind} · ${entry.login}` : kind);
+
 /**
  * The list a click on keypaste's field icon opens: the site, the names of its logins in every open vault and the vaults that are
  * locked, then New login and Open keypaste. It holds no password; a pick asks keypaste for that one login and fills it.
@@ -27,9 +30,9 @@ class CredentialAutocomplete extends Autocomplete {
             : { icon: 'key-round', text: tr('fillListLogin') };
     }
 
-    // Names what a pick fills of a login, never a value: its username, or the word Password where the page shows only a password.
+    // Names what a pick fills of a login, never a value: its username, or where the page shows only a password, Password and whose.
     fills(entry) {
-        return this.part === FillPart.PASSWORD ? tr('fillRowPassword') : entry.login || tr('credentialsNoUsername');
+        return this.part === FillPart.PASSWORD ? withUsername(tr('fillRowPassword'), entry) : entry.login || tr('credentialsNoUsername');
     }
 
     // Asks keypaste for the field's logins by name and shows the list beside it, whatever the answer, so its state is always said.
@@ -153,8 +156,8 @@ class CodeAutocomplete extends CredentialAutocomplete {
         return { icon: 'timer', text: tr('fillListCode') };
     }
 
-    fills() {
-        return tr('fillRowCode');
+    fills(entry) {
+        return withUsername(tr('fillRowCode'), entry);
     }
 
     async open(field) {

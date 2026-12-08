@@ -253,32 +253,35 @@ test('Each kind of field carries its own mark, named by what it offers: a login,
     });
 });
 
-// The list's header and each login's second line, as drawn, and whether the list holds the login's username anywhere.
+// The list's header and each login's second line and accessible label, as drawn.
 const listWords = (page: Page) => page.evaluate(() => {
     const root = [ ...document.body.children ].map(host => host.shadowRoot).find(r => r?.querySelector('.kpxcAutocomplete-container--visible'));
     return {
         heading: root.querySelector('.kpxcAutocomplete-heading').textContent,
         rows: [ ...root.querySelectorAll('.kpxcAutocomplete-item') ].map(row => [ row.querySelector('.kpxcAutocomplete-item__value').textContent, row.getAttribute('aria-label') ]),
-        username: root.querySelector('.kpxcAutocomplete-container').textContent.includes('dana'),
     };
 });
+
+// The founder (2026-12-08): a password or code row reads "Password · <username>", and the kind alone for a login with no username.
+const TWO_LOGINS = { ...LOGINS, entries: [ ...LOGINS.entries, { name: 'Site', login: '', uuid: 'f123456789abcdef0123456789abcdef', vault: '' } ] };
 
 test('The login list says Fill login and names each login by its username', async ({ page }) => {
     await loadSite(page, SIGN_IN, { list_logins: LOGINS });
     await page.locator('#username').click();
     await expect.poll(() => listOpened(page)).toBe(1);
-    expect(await listWords(page)).toEqual({ heading: message('fillListLogin'), rows: [ [ 'dana', 'Site, dana' ] ], username: true });
+    expect(await listWords(page)).toEqual({ heading: message('fillListLogin'), rows: [ [ 'dana', 'Site, dana' ] ] });
 });
 
-test('On a page that shows only a password, the list says Fill password and each login\'s line says Password, never a value', async ({ page }) => {
+test('On a page that shows only a password, the list says Fill password and each login\'s line says Password and whose, never a value', async ({ page }) => {
     await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form>`, {
-        list_logins: LOGINS,
+        list_logins: TWO_LOGINS,
         fill_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
     });
     await page.locator('#password').click();
     await expect.poll(() => listOpened(page)).toBe(1);
     const password = message('fillRowPassword');
-    expect(await listWords(page)).toEqual({ heading: message('fillListPassword'), rows: [ [ password, `Site, ${password}` ] ], username: false });
+    expect(await listWords(page)).toEqual({ heading: message('fillListPassword'),
+        rows: [ [ `${password} · dana`, `Site, ${password} · dana` ], [ password, `Site, ${password}` ] ] });
 
     await settle(page);
     await page.keyboard.press('Enter');
@@ -286,10 +289,16 @@ test('On a page that shows only a password, the list says Fill password and each
     expect((await sentWith(page, 'fill_login'))[0][2]).toBe('password');
 });
 
-test('A code field\'s list says Fill one-time code and each login\'s line says One-time code, never a value', async ({ page }) => {
-    await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, { list_logins: LOGINS });
+test('A code field\'s list says Fill one-time code and each login\'s line says One-time code and whose, never a value', async ({ page }) => {
+    await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, { list_logins: TWO_LOGINS, fill_totp: { state: 'done', totp: '482913' } });
     await page.locator('#code').click();
     await expect.poll(() => listOpened(page)).toBe(1);
     const code = message('fillRowCode');
-    expect(await listWords(page)).toEqual({ heading: message('fillListCode'), rows: [ [ code, `Site, ${code}` ] ], username: false });
+    expect(await listWords(page)).toEqual({ heading: message('fillListCode'),
+        rows: [ [ `${code} · dana`, `Site, ${code} · dana` ], [ code, `Site, ${code}` ] ] });
+
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#code')).toHaveValue('482913');
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
 });

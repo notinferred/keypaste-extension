@@ -190,11 +190,11 @@
     },
     "fillRowCode": {
         "message": "One-time code",
-        "description": "A login row's second line in the code list: what a pick fills, never the value."
+        "description": "A login row's second line in the code list, before the username: what a pick fills, never the value."
     },
     "fillRowPassword": {
         "message": "Password",
-        "description": "A login row's second line in the password list: what a pick fills, never the value."
+        "description": "A login row's second line in the password list, before the username: what a pick fills, never the value."
     },
     "generatorAnother": {
         "message": "Another one"
