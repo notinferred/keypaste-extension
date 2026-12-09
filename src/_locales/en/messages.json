@@ -408,7 +408,7 @@
         "description": "Popup window title."
     },
     "popupUnlockingDetail": {
-        "message": "Finish in keypaste's window. This updates by itself."
+        "message": "Unlock in keypaste's window. This updates by itself."
     },
     "redetectButtonTitle": {
         "message": "Looks for login fields on this page again.",
@@ -438,10 +438,10 @@
         "message": "Pairing"
     },
     "stateUnlocking": {
-        "message": "Unlocking"
+        "message": "Waiting"
     },
     "unlockingInKeypaste": {
-        "message": "Unlocking in keypaste…"
+        "message": "Waiting for keypaste…"
     },
     "usernameDisconnectedFieldText": {
         "message": "Fill a login from keypaste. Can't reach keypaste."

@@ -72,7 +72,7 @@ test('Not now closes the offer, fills nothing and keeps no draft', async ({ page
     expect(await sentWith(page, 'keep_draft')).toEqual([]);
 });
 
-test('While keypaste is locked the offer says it is unlocking in keypaste until the password comes', async ({ page }) => {
+test('While keypaste is locked the offer says it is waiting for keypaste until the password comes', async ({ page }) => {
     await loadSite(page, SIGN_UP, { generate_password: 'pending' });
     await page.evaluate(() => (kpxc.databaseState = DatabaseState.LOCKED));
     await page.locator('#password').click();
