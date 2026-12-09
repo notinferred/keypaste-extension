@@ -12,7 +12,7 @@ keepass.isEncryptionKeyUnrecognized = false;
 keepass.isKeypasteAvailable = false;
 // Whether the app answers the relay: false when the relay says keypaste isn't running, which the popup tells apart from locked.
 keepass.isKeypasteRunning = true;
-// How many requests are waiting while the person unlocks keypaste for them, which the popup shows as Unlocking in keypaste….
+// How many requests are waiting while the person unlocks keypaste for them, which the popup shows as Waiting for keypaste….
 keepass.unlockWaits = 0;
 keepass.keyPair = { publicKey: null, secretKey: null };
 keepass.previousDatabaseHash = '';

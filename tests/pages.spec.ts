@@ -86,7 +86,7 @@ test('The popup tells locked, not running and not paired apart', async ({ page }
     await expect(page.locator('#keypaste-not-running')).toBeHidden();
 });
 
-test('While a request waits on an unlock the popup says Unlocking in keypaste and asks keypaste nothing, then updates itself', async ({ page }) => {
+test('While a request waits on an unlock the popup says Waiting for keypaste and asks keypaste nothing, then updates itself', async ({ page }) => {
     await openPopup(page, { get_status: STATUS({ unlockWaiting: true }) });
     await expect(page.locator('#unlocking')).toContainText(message('unlockingInKeypaste'));
     expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'get_status').map(m => m.args ?? []))).toEqual([ [ true ] ]);
@@ -98,7 +98,7 @@ test('While a request waits on an unlock the popup says Unlocking in keypaste an
     await expect(page.locator('h1')).toHaveText(`${message('statePaired')} · Chrome on MacBook Pro`);
 });
 
-test('Pairing a locked keypaste is one step: the popup shows Unlocking in keypaste, then the code while keypaste asks', async ({ page }) => {
+test('Pairing a locked keypaste is one step: the popup shows Waiting for keypaste, then the code while keypaste asks', async ({ page }) => {
     await openPopup(page, { get_status: STATUS({ databaseClosed: true, configured: false, associated: false, paired: false }), begin_pairing: { code: '482 913' }, associate: 'pending' });
     await page.locator('#connect-button').click();
     await page.evaluate(() => {
