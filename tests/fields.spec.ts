@@ -309,6 +309,24 @@ test('With no fill to continue the key icon is not watched, and a click on it op
     expect(await sentWith(page, 'continue_login')).toEqual([]);
 });
 
+// Final review (2026-12-10): a frame whose icon was drawn before the fill in another frame asked once, was told nothing continues,
+// and never asked again, so the split sign-in no longer continued there.
+test('An icon drawn before a fill elsewhere in the tab is watched once the background says a fill may continue', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, { ...CONTINUES, continuation_left: 0 });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await expect.poll(() => sentWith(page, 'continuation_left')).toHaveLength(1);
+    await afterAnswers(page);
+    expect(await page.evaluate(() => kpxcUsernameIcons.icons.map(icon => icon.sight.watching))).toEqual([ false ]);
+
+    await page.evaluate(() => {
+        window.answers.continuation_left = 120000;
+        window.runtimeListeners.forEach(listener => listener({ action: 'continuation_changed' }));
+    });
+    await iconSettled(page);
+    await page.locator('.kpxc-username-icon').click();
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+});
+
 // Second review (2026-12-10): a rule on the list's host set keypaste's colours to transparent, as custom properties pass into the
 // shadow root, so a click on a decoy under the invisible list picked a login.
 test('A page\'s rule on the list\'s host can neither recolour nor hide its text', async ({ page }) => {

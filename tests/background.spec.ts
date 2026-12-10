@@ -286,6 +286,18 @@ test('A split sign-in continues the tab\'s last fill once each for its password 
     ]);
 });
 
+// Final review (2026-12-10): a frame that asked before the fill was told nothing continues, so keeping a continuation tells them all.
+test('Keeping a continuation tells every frame of the tab, and forgetting one tells none', async ({ page }) => {
+    const told = await page.evaluate(() => {
+        const sent = [];
+        browser.tabs.sendMessage = (tabId, message, options) => (sent.push([ tabId, message, options ?? null ]), Promise.resolve());
+        page.keepContinuation({ id: 9 }, { uuid: 'uuid-1', continueSite: 'example.com', continueSeconds: 120 }, [ 'username' ]);
+        page.keepContinuation({ id: 9 }, { uuid: 'uuid-1' }, [ 'username' ]);
+        return sent;
+    });
+    expect(told).toEqual([ [ 9, { action: 'continuation_changed' }, null ] ]);
+});
+
 // A page watches its key icons only while a click on one may continue the tab's last fill, so it asks how long that is.
 test('A page learns how long the tab\'s last fill may continue on its site, and nothing elsewhere or after the window', async ({ page }) => {
     const left = await page.evaluate(async () => {

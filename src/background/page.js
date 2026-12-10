@@ -201,6 +201,9 @@ page.keepContinuation = function(tab, login, filled) {
 
     const parts = filled.flatMap(part => part === FillPart.BOTH ? [ FillPart.USERNAME, FillPart.PASSWORD ] : [ part ]);
     page.continuations.set(tab.id, { uuid: login.uuid, site: login.continueSite, until: Date.now() + (seconds * 1000), filled: parts });
+    // Every frame of the tab watches its key icons while a fill may continue, the next part's frame among them, and only now can
+    // its question have that answer.
+    browser.tabs.sendMessage(tab.id, { action: 'continuation_changed' }).catch(() => {});
 };
 
 // A tab that moved to another site, or closed, continues nothing.

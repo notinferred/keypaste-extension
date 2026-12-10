@@ -170,9 +170,23 @@ UsernameFieldIcon.prototype.watchPlace = function() {
 
 kpxcUsernameIcons.watchedUntil = 0;
 
-// Asks how long the tab's last fill may continue on this page, and watches the key icons until then; any later fill asks again.
-kpxcUsernameIcons.watchContinuation = function() {
-    kpxcUsernameIcons.asking ??= sendMessage('continuation_left').then(left => {
+kpxcUsernameIcons.asks = 0;
+
+/**
+ * Asks how long the tab's last fill may continue on this page, and watches the key icons until then. A new icon shares a question
+ * already asked; again, on the background's word that a fill may now continue, asks anew, and only the latest answer counts.
+ */
+kpxcUsernameIcons.watchContinuation = function({ again = false } = {}) {
+    if (kpxcUsernameIcons.asking && !again) {
+        return kpxcUsernameIcons.asking;
+    }
+
+    const asked = ++kpxcUsernameIcons.asks;
+    kpxcUsernameIcons.asking = sendMessage('continuation_left').then(left => {
+        if (asked !== kpxcUsernameIcons.asks) {
+            return;
+        }
+
         kpxcUsernameIcons.asking = undefined;
         clearTimeout(kpxcUsernameIcons.watchTimer);
         kpxcUsernameIcons.watchedUntil = Date.now() + (left > 0 ? left : 0);
