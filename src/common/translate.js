@@ -14,7 +14,7 @@ for (const item of items) {
         } else if (item.hasAttribute('href')) {
             item.text = translation;
         } else {
-            item.innerHTML = translation;
+            item.textContent = translation;
         }
 
         // Remove the translation attribute from the HTML element

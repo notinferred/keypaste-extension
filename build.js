@@ -118,8 +118,12 @@ const zip = function(entries) {
     return Buffer.concat([ ...chunks, directoryBytes, end ]);
 };
 
+// A file named <name>.<browser>.js holds what only that browser's package carries, such as an API another browser lacks.
+const BROWSER_ONLY = new RegExp(`\\.(${Object.keys(MANIFESTS).join('|')})\\.js$`);
+
 const build = function(browser, manifestPath, files) {
     const entries = files
+        .filter((name) => (BROWSER_ONLY.exec(name)?.[1] ?? browser) === browser)
         .map((name) => ({ name, data: fs.readFileSync(path.join(SOURCE, name)) }))
         .concat({ name: 'LICENSE', data: fs.readFileSync(LICENSE) }, { name: 'manifest.json', data: fs.readFileSync(manifestPath) })
         .sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));

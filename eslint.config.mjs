@@ -78,6 +78,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             Settling: "readonly",
             logDebug: "readonly",
             logError: "readonly",
+            openOrClosedShadowRoot: "readonly",
             ManualFill: "readonly",
             matchesWithNodeName: "readonly",
             MAX_AUTOCOMPLETE_NAME_LEN: "readonly",

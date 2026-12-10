@@ -368,7 +368,7 @@ const getShadowDOM = function(elem) {
     }
 
     try {
-        return elem.openOrClosedShadowRoot ? elem.openOrClosedShadowRoot : browser.dom.openOrClosedShadowRoot(elem);
+        return openOrClosedShadowRoot(elem);
     } catch (_e) {
         return elem.shadowRoot;
     }

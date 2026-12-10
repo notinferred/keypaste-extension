@@ -65,6 +65,7 @@
                 "content/icon.js",
                 "content/icon-handler.js",
                 "content/keypaste.js",
+                "content/shadow-root.firefox.js",
                 "content/observer-helper.js",
                 "content/username-field.js"
             ],

@@ -55,6 +55,7 @@
                 "content/icon.js",
                 "content/icon-handler.js",
                 "content/keypaste.js",
+                "content/shadow-root.chromium.js",
                 "content/observer-helper.js",
                 "content/username-field.js"
             ],
