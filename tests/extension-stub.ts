@@ -6,8 +6,10 @@ const messages = JSON.parse(fs.readFileSync('src/_locales/en/messages.json', 'ut
 export const message = (key: string, subs: unknown[] = []) =>
     messages[key].message.replace(/\$(\d)/g, (_m: string, n: string) => String(subs[Number(n) - 1] ?? ''));
 
-// The content scripts in the order the Chromium manifest loads them.
-export const CONTENT_SCRIPTS: string[] = JSON.parse(fs.readFileSync('dist/manifest_chromium.json', 'utf8')).content_scripts[0].js;
+// The content scripts in the order a browser's manifest loads them, the Chromium one's by default.
+export const contentScripts = (browser = 'chromium'): string[] =>
+    JSON.parse(fs.readFileSync(`dist/manifest_${browser}.json`, 'utf8')).content_scripts[0].js;
+export const CONTENT_SCRIPTS = contentScripts();
 
 /**
  * The extension's pages over a browser.* that answers each runtime message from answers, which window.answers holds so a test
@@ -49,6 +51,8 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
                     query: () => Promise.resolve([ { id: 1, url: 'https://github.com/login' } ]),
                     sendMessage: (_id: number, m: { action: string }) => Promise.resolve(tabAnswers[m.action]),
                 },
+                // Chromium's dom API, as content scripts have it.
+                dom: { openOrClosedShadowRoot: (element: Element) => element.shadowRoot },
                 webNavigation: { getAllFrames: () => Promise.resolve([ { frameId: 0 }, { frameId: 3 } ]) },
                 storage: {
                     local: {
@@ -65,7 +69,7 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
 const SETTINGS = { showLoginFormIcon: true, showNotifications: true, useObserver: false, autoSubmit: false };
 
 /**
- * A site's page with the content scripts running as the browser runs them, over answers; the extension's shadow roots are left
+ * A site's page with the content scripts running as the browser runs them, each browser's own, over answers; the extension's shadow roots are left
  * open so a test can read and click them, and a click there still reaches the page's hit test as the root's host.
  */
 export const loadSite = async (page: Page, body: string, answers: Record<string, unknown> = {}) => {
@@ -81,10 +85,15 @@ export const loadSite = async (page: Page, body: string, answers: Record<string,
             return attach.call(this, { ...init, mode: 'open' });
         };
     });
+    const browser = page.context().browser()?.browserType().name() === 'firefox' ? 'firefox' : 'chromium';
+    if (browser === 'firefox') {
+        // Firefox gives content scripts, never pages, each element's shadow root as openOrClosedShadowRoot.
+        await page.addInitScript(() => Object.defineProperty(Element.prototype, 'openOrClosedShadowRoot', { get() { return this.shadowRoot; } }));
+    }
     await page.setViewportSize({ width: 800, height: 600 });
     await page.goto('https://site.test/');
     // keypaste.js starts the content script as it loads, so it comes last, once everything it calls is there.
-    for (const script of [ ...CONTENT_SCRIPTS.filter(script => script !== 'content/keypaste.js'), 'content/keypaste.js' ]) {
+    for (const script of [ ...contentScripts(browser).filter(script => script !== 'content/keypaste.js'), 'content/keypaste.js' ]) {
         await page.addScriptTag({ path: `src/${script}` });
     }
     await page.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');

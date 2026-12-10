@@ -4,9 +4,6 @@
 // does for the list, so whatever drives the page can wait for it rather than guess.
 const ICON_READY_ATTRIBUTE = 'data-keypaste-icon-ready';
 
-// Whether the browser can say that nothing is drawn over an element (IntersectionObserver v2, in Chromium); Firefox cannot.
-const OCCLUSION_SUPPORTED = typeof IntersectionObserverEntry !== 'undefined' && 'isVisible' in IntersectionObserverEntry.prototype;
-
 const kpxcUsernameIcons = {};
 kpxcUsernameIcons.icons = [];
 kpxcUsernameIcons.detectedFields = [];
@@ -58,7 +55,7 @@ class UsernameFieldIcon extends Icon {
     removeIcon() {
         this.backgroundWatch?.abort();
         this.fieldWatch?.abort();
-        this.placeWatch?.abort();
+        this.sight?.stop();
         super.removeIcon();
     }
 }
@@ -158,64 +155,33 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
 
 /**
  * A click on the key icon can continue a fill with no list, so it counts as a pick on the list does (autocomplete.js): once the
- * icon has been on screen in one place LIST_SETTLE_MS, so an icon a page slips under a click already on its way continues nothing,
- * and, where the browser can tell, with nothing of the page's drawn over it, as a see-through decoy over the icon would be.
+ * icon has been seen, whole and unchanged, LIST_SETTLE_MS, so an icon a page slips under a click already on its way, or reveals
+ * just before it, continues nothing, and, where the browser can tell, with nothing of the page's drawn over it.
  */
 UsernameFieldIcon.prototype.watchPlace = function() {
-    this.settling = new Settling(ICON_READY_ATTRIBUTE);
-    this.unobscured = !OCCLUSION_SUPPORTED;
-    this.placeWatch = new AbortController();
-    const signal = this.placeWatch.signal;
-    const recheck = () => this.recheckPlace();
-
-    const changes = new MutationObserver(recheck);
-    changes.observe(this.icon, { attributes: true, attributeFilter: [ 'style' ] });
-    changes.observe(this.shadowRoot.host, { attributes: true, attributeFilter: [ 'style', 'class' ] });
-    signal.addEventListener('abort', () => changes.disconnect());
-    // A scroll or resize can move the icon without a change to its style.
-    for (const event of [ 'scroll', 'resize' ]) {
-        window.addEventListener(event, recheck, { capture: true, passive: true, signal });
-    }
-
-    if (OCCLUSION_SUPPORTED) {
-        const occlusion = new IntersectionObserver(entries => {
-            this.unobscured = entries.at(-1).isVisible;
-            this.recheckPlace({ restart: true });
-        }, { trackVisibility: true, delay: 100 });
-        occlusion.observe(this.icon);
-        signal.addEventListener('abort', () => occlusion.disconnect());
-    }
-
-    recheck();
+    this.sight = new Sight(this.icon, this.shadowRoot.host, ICON_READY_ATTRIBUTE);
+    this.sight.start();
 };
 
-// Starts the icon's settling again when it is shown, moved or uncovered, and stops it while it is hidden or covered.
-UsernameFieldIcon.prototype.recheckPlace = function({ restart = false } = {}) {
-    const host = this.shadowRoot.host;
-    const rect = this.icon.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0 || !this.unobscured) {
-        this.place = undefined;
-        this.settling.stop(host);
+// Puts the icon back on top of top-layer content the page opened after it, and has it seen again before a click on it continues.
+UsernameFieldIcon.prototype.raise = function() {
+    if (!this.icon || !kpxcFields.popoverSupported || !this.icon.matches(':popover-open')) {
         return;
     }
 
-    const place = [ rect.left, rect.top, rect.width, rect.height ].join();
-    if (restart || place !== this.place) {
-        this.place = place;
-        this.settling.start(host);
-    }
+    this.icon.hidePopover();
+    this.icon.showPopover();
+    this.sight.check({ restart: true });
 };
 
 // Whether a trusted click on the icon may continue the tab's last fill; any other click opens the list, where the person picks.
 UsernameFieldIcon.prototype.mayContinue = function(e) {
-    this.recheckPlace();
-    const host = this.shadowRoot.host;
-    if (!this.settling.settled || isTampered(host)) {
+    if (!this.sight.settled) {
         return false;
     }
 
     // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
-    return e.detail === 0 || document.elementFromPoint(e.clientX, e.clientY) === host;
+    return e.detail === 0 || document.elementFromPoint(e.clientX, e.clientY) === this.shadowRoot.host;
 };
 
 // Draws the inverse mark on a dark field, deciding again when the field's own background may have changed.

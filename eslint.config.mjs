@@ -76,6 +76,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             kpxcUsernameIcons: "readonly",
             LIST_SETTLE_MS: "readonly",
             Settling: "readonly",
+            Sight: "readonly",
             logDebug: "readonly",
             logError: "readonly",
             openOrClosedShadowRoot: "readonly",

@@ -62,6 +62,102 @@ const isTampered = function(element) {
     return false;
 };
 
+// Whether the browser can say that nothing is drawn over an element (IntersectionObserver v2, in Chromium); Firefox cannot.
+const OCCLUSION_SUPPORTED = typeof IntersectionObserverEntry !== 'undefined' && 'isVisible' in IntersectionObserverEntry.prototype;
+
+// How often a sight looks again for what no event reports, such as a style rule the page adds through the CSSOM to hide it.
+const SIGHT_INTERVAL_MS = 100;
+
+/**
+ * Whether one of keypaste's elements has been seen, whole and unchanged, for LIST_SETTLE_MS: its settling starts again whenever the
+ * element is shown, moved, uncovered or drawn again after the page changed it, and stops while the element is hidden, faded or,
+ * where the browser can tell, covered. A page that hides it while showing a decoy and reveals it just before the person acts gets
+ * nothing, since the act comes before the element has been seen long enough.
+ */
+class Sight {
+    constructor(element, host, attribute = READY_ATTRIBUTE) {
+        this.element = element;
+        this.host = host;
+        this.settling = new Settling(attribute);
+        this.watch = undefined;
+    }
+
+    start() {
+        this.stop();
+        this.watch = new AbortController();
+        const signal = this.watch.signal;
+        this.unobscured = !OCCLUSION_SUPPORTED;
+        this.look = undefined;
+
+        // Any change to the page, an ancestor's class or a new style rule among them, may change how the element is drawn.
+        let scheduled = false;
+        const soon = () => {
+            if (!scheduled) {
+                scheduled = true;
+                requestAnimationFrame(() => {
+                    scheduled = false;
+                    this.check();
+                });
+            }
+        };
+        const changes = new MutationObserver(soon);
+        changes.observe(document.documentElement, { attributes: true, childList: true, subtree: true, characterData: true });
+        changes.observe(this.element, { attributes: true });
+        signal.addEventListener('abort', () => changes.disconnect());
+        for (const event of [ 'scroll', 'resize' ]) {
+            window.addEventListener(event, soon, { capture: true, passive: true, signal });
+        }
+        const timer = setInterval(() => this.check(), SIGHT_INTERVAL_MS);
+        signal.addEventListener('abort', () => clearInterval(timer));
+
+        if (OCCLUSION_SUPPORTED) {
+            const occlusion = new IntersectionObserver(entries => {
+                this.unobscured = entries.at(-1).isVisible;
+                this.check({ restart: true });
+            }, { trackVisibility: true, delay: 100 });
+            occlusion.observe(this.element);
+            signal.addEventListener('abort', () => occlusion.disconnect());
+        }
+
+        this.check({ restart: true });
+    }
+
+    stop() {
+        this.watch?.abort();
+        this.watch = undefined;
+        this.look = undefined;
+        this.settling.stop(this.host);
+    }
+
+    // Looks at the element now: starts its settling again when it has changed since the last look, and stops it while it is unseen.
+    check({ restart = false } = {}) {
+        if (!this.watch) {
+            return;
+        }
+
+        const rect = this.element.getBoundingClientRect();
+        const seen = rect.width > 0 && rect.height > 0 && this.unobscured && !isTampered(this.host)
+            && (this.element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true);
+        if (!seen) {
+            this.look = undefined;
+            this.settling.stop(this.host);
+            return;
+        }
+
+        const look = [ rect.left, rect.top, rect.width, rect.height ].join();
+        if (restart || look !== this.look) {
+            this.look = look;
+            this.settling.start(this.host);
+        }
+    }
+
+    // Whether the element has been seen, whole and unchanged, for LIST_SETTLE_MS up to now.
+    get settled() {
+        this.check();
+        return this.settling.settled;
+    }
+}
+
 /**
  * keypaste's list of a field's logins: drawn in a closed shadow root in the browser's top layer, answering only trusted
  * events, and refusing a pick while the page has covered, faded or just slipped it under the pointer.
@@ -74,7 +170,7 @@ class Autocomplete {
         this.wrapper = undefined;
         this.shadowRoot = undefined;
         this.container = undefined;
-        this.settling = new Settling();
+        this.sight = undefined;
         // The fields this list answers keys in, each listened to once.
         this.keyedInputs = new WeakSet();
     }
@@ -133,6 +229,21 @@ class Autocomplete {
         this.shadowRoot.append(this.container);
         document.body.append(this.wrapper);
         kpxcUI.observeWrapper(this.wrapper);
+        this.sight = new Sight(this.container, this.wrapper);
+    }
+
+    /**
+     * Puts the open list back on top of the page's own top-layer content, which a page opens after it to draw over it, and starts its
+     * settling again, so a pick counts only once the list has been seen on top for LIST_SETTLE_MS.
+     */
+    raise() {
+        if (!this.isOpen() || !kpxcFields.popoverSupported) {
+            return;
+        }
+
+        this.container.hidePopover();
+        this.container.showPopover();
+        this.sight.check({ restart: true });
     }
 
     async showList(inputField) {
@@ -151,7 +262,7 @@ class Autocomplete {
             this.container.showPopover();
         }
         this.updatePosition();
-        this.settling.start(this.wrapper);
+        this.sight.start();
         inputField.focus({ preventScroll: true });
     }
 
@@ -252,7 +363,7 @@ class Autocomplete {
      * unfiltered and the topmost thing where the pointer is, or for a key, where the row or offer it answers is drawn.
      */
     isGenuine(e) {
-        if (!e.isTrusted || !this.input || !this.settling.settled) {
+        if (!e.isTrusted || !this.input || !this.sight.settled) {
             return false;
         }
 
@@ -306,7 +417,7 @@ class Autocomplete {
 
     closeList() {
         this.input = undefined;
-        this.settling.stop(this.wrapper);
+        this.sight?.stop();
         if (!this.shadowRoot) {
             return;
         }
@@ -393,6 +504,20 @@ const handleOutsideClick = function(e, autocompleteMenu) {
 
 // keypaste's list of logins, its generated password offer and its list of codes, one open at a time.
 const fieldMenus = () => [ kpxcUserAutocomplete, kpxcPasswordOffer, kpxcCodeAutocomplete ];
+
+// The page's popovers, dialogs and fullscreen elements enter the top layer above whatever is already there, keypaste's key icons
+// and list among them; Firefox cannot tell that they cover those, so each one the page opens puts the icons and the list back on top.
+const raiseKeypaste = function() {
+    kpxcUsernameIcons.icons.forEach(icon => icon.raise());
+    fieldMenus().forEach(menu => menu.raise());
+};
+document.addEventListener('toggle', e => e.newState === 'open' && raiseKeypaste(), true);
+document.addEventListener('fullscreenchange', raiseKeypaste, true);
+new MutationObserver(records => {
+    if (records.some(record => record.target instanceof HTMLDialogElement && record.target.open)) {
+        raiseKeypaste();
+    }
+}).observe(document.documentElement, { attributes: true, attributeFilter: [ 'open' ], subtree: true });
 
 // Detect click outside autocomplete
 document.addEventListener('click', function(e) {
