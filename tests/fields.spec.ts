@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, loadSite, message, sentWith, settle } from './extension-stub';
+import { afterAnswers, iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const BOX = 'style="width:32px;height:40px;margin:0 4px"';
@@ -63,9 +63,11 @@ test('A click on a code field\'s key icon that continues the tab\'s last fill fi
     await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, {
         get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
         continue_login: { state: 'done', totp: '482913', uuid: '0123456789abcdef0123456789abcdef' },
+        continuation_left: 120000,
         list_logins: LOGINS,
     });
     await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
     await page.locator('.kpxc-username-icon').click();
     await expect(page.locator('#code')).toHaveValue('482913');
     expect(await sentWith(page, 'continue_login')).toEqual([ [ 'totp', 'https://site.test/' ] ]);
@@ -87,6 +89,7 @@ test('A click in a disguised password field opens the list and continues nothing
         style="display:block;width:240px;height:28px;margin:8px 0;border:0;background:transparent"></form>`, {
         get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
         continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
+        continuation_left: 120000,
         list_logins: LOGINS,
     });
     await page.evaluate(() => kpxc.updateDatabaseState());
@@ -97,9 +100,253 @@ test('A click in a disguised password field opens the list and continues nothing
     await expect(page.locator('#password')).toHaveValue('');
 
     await page.keyboard.press('Escape');
+    await iconSettled(page);
     await page.locator('.kpxc-username-icon').click();
     await expect(page.locator('#password')).toHaveValue('s3cret');
     expect((await sentWith(page, 'continue_login')).length).toBe(1);
+});
+
+// Security review (2026-12-06, THREATS T-59): a click on the key icon continues a fill with no list, so it counts only as a pick on
+// the list does; a page that moves the icon under a click on its way, or fades it over a decoy, gets the list, where the person picks.
+const PASSWORD_ONLY = `<div style="height:200px"></div><form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form><div style="height:2000px"></div>`;
+const CONTINUES = {
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+    continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
+    continuation_left: 120000,
+    list_logins: LOGINS,
+};
+const iconReady = (page: Page) => page.locator('body > [data-keypaste-icon-ready]');
+
+test('A click on a key icon the page just moved, or has faded, opens the list and continues nothing', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, CONTINUES);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
+
+    await page.evaluate(() => window.scrollBy(0, 40));
+    await iconReady(page).waitFor({ state: 'detached' });
+    await page.locator('.kpxc-username-icon').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    await expect(page.locator('#password')).toHaveValue('');
+
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<style id="fade">body > div { opacity: 0.05 !important }</style>'));
+    await iconReady(page).waitFor({ state: 'detached' });
+    await page.locator('.kpxc-username-icon').click();
+    await expect(page.locator('.kpxcAutocomplete-container')).toBeVisible();
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    await expect(page.locator('#password')).toHaveValue('');
+
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.getElementById('fade').remove());
+    await iconSettled(page);
+    await page.locator('.kpxc-username-icon').click();
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+    expect((await sentWith(page, 'continue_login')).length).toBe(1);
+});
+
+test('A see-through decoy the page draws over the key icon stops the click continuing a fill, where the browser can tell', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Firefox has no way to tell that something is drawn over an element');
+    await loadSite(page, PASSWORD_ONLY, CONTINUES);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
+
+    const icon = (await page.locator('.kpxc-username-icon').boundingBox())!;
+    await page.evaluate(({ x, y }) => {
+        const decoy = document.createElement('div');
+        decoy.id = 'decoy';
+        decoy.popover = 'manual';
+        decoy.textContent = 'Continue';
+        decoy.style.cssText = `position:fixed;inset:auto;margin:0;left:${x - 40}px;top:${y - 15}px;width:80px;height:30px;pointer-events:none;background:#fff`;
+        document.body.append(decoy);
+        decoy.showPopover();
+    }, { x: icon.x + icon.width / 2, y: icon.y + icon.height / 2 });
+    await iconReady(page).waitFor({ state: 'detached' });
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    await expect(page.locator('#password')).toHaveValue('');
+
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.getElementById('decoy').remove());
+    await iconSettled(page);
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+});
+
+// Security review (2026-12-06): a key press has no pointer to check, so a page that covers the open list with its own top-layer
+// element and asks for Enter would get a pick the person never saw; Enter counts only where its row is the topmost thing.
+test('Enter picks nothing while the page covers the list, and picks the chosen login once it is uncovered', async ({ page }) => {
+    await loadSite(page, SIGN_IN, {
+        get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+        list_logins: LOGINS,
+        fill_login: { uuid: '0123456789abcdef0123456789abcdef', login: 'dana', password: 's3cret', name: 'Site' },
+    });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await page.evaluate(() => {
+        const cover = document.createElement('div');
+        cover.id = 'cover';
+        cover.popover = 'manual';
+        cover.textContent = 'Press Enter to continue';
+        cover.style.cssText = 'position:fixed;inset:0;margin:0;width:auto;height:auto;background:#fff';
+        document.body.append(cover);
+        cover.showPopover();
+    });
+    await page.locator('#username').press('Enter');
+    await afterAnswers(page);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+    await expect(page.locator('#username')).toHaveValue('');
+
+    await page.evaluate(() => document.getElementById('cover').remove());
+    await settle(page);
+    await page.locator('#username').press('Enter');
+    await expect(page.locator('#username')).toHaveValue('dana');
+    expect((await sentWith(page, 'fill_login')).length).toBe(1);
+});
+
+// Review of the fix above (2026-12-10): a page hid the icon with a class on an ancestor while a decoy stood in its place, and
+// revealed it just before the click.
+test('A key icon the page revealed just before the click continues nothing', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, CONTINUES);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
+    const icon = (await page.locator('.kpxc-username-icon').boundingBox())!;
+    await page.evaluate(() => {
+        document.head.insertAdjacentHTML('beforeend', '<style>html.hide body { visibility: hidden }</style>');
+        document.documentElement.classList.add('hide');
+    });
+    await iconReady(page).waitFor({ state: 'detached' });
+    await page.evaluate(() => document.documentElement.classList.remove('hide'));
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    await expect(page.locator('#password')).toHaveValue('');
+});
+
+const PICKS = {
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+    list_logins: LOGINS,
+    fill_login: { uuid: '0123456789abcdef0123456789abcdef', login: 'dana', password: 's3cret', name: 'Site' },
+};
+
+// Draws the page's own top-layer element over the open list: one that lets clicks through, or one inside the page's own shadow
+// root, whose opening keypaste cannot hear.
+const coverList = (page: Page, { clickThrough = false, inShadow = false } = {}) => page.evaluate(({ clickThrough, inShadow }) => {
+    const cover = document.createElement('div');
+    cover.popover = 'manual';
+    cover.textContent = 'Press Enter to continue';
+    cover.style.cssText = `position:fixed;inset:0;margin:0;width:auto;height:auto;background:#fff${clickThrough ? ';pointer-events:none' : ''}`;
+    const host = document.createElement('div');
+    host.id = 'cover';
+    (inShadow ? host.attachShadow({ mode: 'closed' }) : host).append(cover);
+    document.body.append(host);
+    cover.showPopover();
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}, { clickThrough, inShadow });
+
+test('A cover the page opens over the list goes under it, and Enter counts only once the list has been seen on top a moment', async ({ page }) => {
+    await loadSite(page, SIGN_IN, PICKS);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await coverList(page, { clickThrough: true });
+    await page.locator('#username').press('Enter');
+    await afterAnswers(page);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+
+    // The page takes its cover away as the key goes down, before keypaste hears it.
+    await page.evaluate(() => {
+        document.getElementById('cover').remove();
+        window.addEventListener('keydown', () => document.getElementById('cover')?.remove(), true);
+    });
+    await coverList(page);
+    await page.locator('#username').press('Enter');
+    await afterAnswers(page);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+    await expect(page.locator('#username')).toHaveValue('');
+
+    await settle(page);
+    expect(await page.evaluate(() => document.elementFromPoint(100, 120) === document.querySelector('body > [data-keypaste-ready]'))).toBe(true);
+    await page.locator('#username').press('Enter');
+    await expect(page.locator('#username')).toHaveValue('dana');
+});
+
+test('A cover drawn over the list from the page\'s own shadow root stops a click\'s pick, where the browser can tell', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Firefox has no way to tell that something is drawn over an element, nor hears a popover open in a shadow root');
+    await loadSite(page, SIGN_IN, PICKS);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    const row = (await page.locator('.kpxcAutocomplete-item').first().boundingBox())!;
+    await coverList(page, { clickThrough: true, inShadow: true });
+    await page.locator('body > [data-keypaste-ready]').waitFor({ state: 'detached' });
+    await page.mouse.click(row.x + row.width / 2, row.y + row.height / 2);
+    await afterAnswers(page);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+    await expect(page.locator('#username')).toHaveValue('');
+});
+
+// Each browser reaches a shadow root through its own file (content/shadow-root.<browser>.js), which its own manifest loads.
+test('A login field in the page\'s closed shadow root is found, through each browser\'s own way in', async ({ page, browserName }) => {
+    await loadSite(page, `<div id="host"></div><script>
+        document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML = '<input id="shadowed" type="password" ${FIELD.replace(/"/g, "\\'")}>';
+    </script>`);
+    expect(await page.evaluate(() => kpxcObserverHelper.getInputs(document.getElementById('host'), true).map(input => input.id))).toEqual([ 'shadowed' ]);
+    expect(await page.evaluate(() => String(openOrClosedShadowRoot))).toContain(browserName === 'firefox' ? 'element.openOrClosedShadowRoot' : 'browser.dom');
+});
+
+// Second review (2026-12-10): watching an icon costs the page work, so it is watched only while a click on it may continue a fill.
+test('With no fill to continue the key icon is not watched, and a click on it opens the list', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, { ...CONTINUES, continuation_left: 0 });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await expect.poll(() => sentWith(page, 'continuation_left')).toHaveLength(1);
+    await afterAnswers(page);
+    expect(await page.evaluate(() => kpxcUsernameIcons.icons.map(icon => icon.sight.watching))).toEqual([ false ]);
+    await page.locator('.kpxc-username-icon').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+});
+
+// Final review (2026-12-10): a frame whose icon was drawn before the fill in another frame asked once, was told nothing continues,
+// and never asked again, so the split sign-in no longer continued there.
+test('An icon drawn before a fill elsewhere in the tab is watched once the background says a fill may continue', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, { ...CONTINUES, continuation_left: 0 });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await expect.poll(() => sentWith(page, 'continuation_left')).toHaveLength(1);
+    await afterAnswers(page);
+    expect(await page.evaluate(() => kpxcUsernameIcons.icons.map(icon => icon.sight.watching))).toEqual([ false ]);
+
+    await page.evaluate(() => {
+        window.answers.continuation_left = 120000;
+        window.runtimeListeners.forEach(listener => listener({ action: 'continuation_changed' }));
+    });
+    await iconSettled(page);
+    await page.locator('.kpxc-username-icon').click();
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+});
+
+// Second review (2026-12-10): a rule on the list's host set keypaste's colours to transparent, as custom properties pass into the
+// shadow root, so a click on a decoy under the invisible list picked a login.
+test('A page\'s rule on the list\'s host can neither recolour nor hide its text', async ({ page }) => {
+    await loadSite(page, SIGN_IN, PICKS);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', `<style>body > div { --kp-card: transparent; --kp-text: transparent;
+        --kp-accent: transparent; --kp-hover: transparent; --kp-shadow-popover: none; color: transparent; -webkit-text-fill-color: transparent;
+        font-size: 0; text-indent: -9999px; }</style>`));
+    const drawn = () => page.locator('.kpxcAutocomplete-container').evaluate(container => {
+        const label = container.querySelector('.kpxcAutocomplete-item__label');
+        const style = getComputedStyle(label);
+        return [ getComputedStyle(container).backgroundColor, style.color, style.webkitTextFillColor, style.fontSize, style.textIndent ];
+    });
+    const [ background, color, fill, size, indent ] = await drawn();
+    expect(background).not.toBe('rgba(0, 0, 0, 0)');
+    expect([ color, fill ]).not.toContain('rgba(0, 0, 0, 0)');
+    expect(parseFloat(size)).toBeGreaterThan(8);
+    expect(indent).toBe('0px');
 });
 
 // Security review (2026-12-06): a page can focus a field the person cannot see, so the fill shortcut gives such a field nothing.

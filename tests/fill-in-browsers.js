@@ -331,6 +331,7 @@ const PAGE_STATE = `
         divs: ours.length,
         styles: ours.map((element) => element.style.cssText.slice(0, 60)),
         ready: Math.max(0, ...ours.map((element) => Number(element.getAttribute('data-keypaste-ready')) || 0)),
+        iconReady: ours.some((element) => element.hasAttribute('data-keypaste-icon-ready')),
         field: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
     };`;
 
@@ -738,12 +739,19 @@ const fillActs = async function(app, tab, ports, items, name) {
         }
     };
 
+    // A click on the key icon continues a fill only once the icon has been on screen, in one place and uncovered, a moment, which
+    // its host then says (username-field.js).
+    const iconSettled = () => until(async () => {
+        const state = await ready();
+        return state.iconReady ? state : undefined;
+    }, `${name}'s key icon to take a click that continues`);
+
     // A click on the key icon, or the fill shortcut with no field focused, that continues the tab's last fill: the field fills
     // with no list and no prompt, and the owner records a continued fill, never a list, on the page's origin.
     const continued = async (expectedOrigin, what, holds, byShortcut = false) => {
         const prompts = app.watch(PROMPT);
         const since = auditText().length;
-        const state = await ready();
+        const state = byShortcut ? await ready() : await iconSettled();
         await (byShortcut ? tab.shortcut('fill_username_password') : tab.clickAt(iconPoint(state.field)));
         let seen;
         await until(async () => {

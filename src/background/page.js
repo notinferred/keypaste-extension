@@ -175,6 +175,18 @@ page.continueLogin = async function(tab, args = [], sender) {
     return login;
 };
 
+// How long, in milliseconds, the tab's last fill may still continue on this page, which watches its key icons only then; 0 when
+// nothing continues here.
+page.continuationLeft = async function(tab, args = [], sender) {
+    const request = await requestOf(tab, sender);
+    const continuation = page.continuations.get(tab?.id);
+    if (!request || !continuation || !continuesOn(new URL(request.url).hostname, continuation.site)) {
+        return 0;
+    }
+
+    return Math.max(0, continuation.until - Date.now());
+};
+
 // Keeps, for the tab, what keypaste said the next click may continue after a fill, or forgets it when nothing continues.
 page.keepContinuation = function(tab, login, filled) {
     if (!tab?.id) {
@@ -189,6 +201,9 @@ page.keepContinuation = function(tab, login, filled) {
 
     const parts = filled.flatMap(part => part === FillPart.BOTH ? [ FillPart.USERNAME, FillPart.PASSWORD ] : [ part ]);
     page.continuations.set(tab.id, { uuid: login.uuid, site: login.continueSite, until: Date.now() + (seconds * 1000), filled: parts });
+    // Every frame of the tab watches its key icons while a fill may continue, the next part's frame among them, and only now can
+    // its question have that answer.
+    browser.tabs.sendMessage(tab.id, { action: 'continuation_changed' }).catch(() => {});
 };
 
 // A tab that moved to another site, or closed, continues nothing.

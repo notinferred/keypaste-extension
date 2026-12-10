@@ -1,5 +1,9 @@
 'use strict';
 
+// The attribute an icon's host carries once a click on it may continue a fill, naming when its showing began, as READY_ATTRIBUTE
+// does for the list, so whatever drives the page can wait for it rather than guess.
+const ICON_READY_ATTRIBUTE = 'data-keypaste-icon-ready';
+
 const kpxcUsernameIcons = {};
 kpxcUsernameIcons.icons = [];
 kpxcUsernameIcons.detectedFields = [];
@@ -51,6 +55,7 @@ class UsernameFieldIcon extends Icon {
     removeIcon() {
         this.backgroundWatch?.abort();
         this.fieldWatch?.abort();
+        this.sight?.stop();
         super.removeIcon();
     }
 }
@@ -115,6 +120,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
     icon.style.width = Pixels(size);
     icon.style.height = Pixels(size);
 
+    const iconClass = this;
     icon.addEventListener('click', function(e) {
         if (!e.isTrusted) {
             return;
@@ -130,7 +136,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
         }
 
         e.stopPropagation();
-        iconClicked(field, icon);
+        iconClicked(field, icon, iconClass.mayContinue(e));
     });
 
     icon.addEventListener('mousedown', ev => ev.stopPropagation());
@@ -144,6 +150,77 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
     if (kpxcFields.popoverSupported) {
         icon.showPopover();
     }
+    this.watchPlace();
+};
+
+/**
+ * A click on the key icon can continue a fill with no list, so it counts as a pick on the list does (autocomplete.js): once the
+ * icon has been seen, whole and unchanged, LIST_SETTLE_MS, so an icon a page slips under a click already on its way, or reveals
+ * just before it, continues nothing, and, where the browser can tell, with nothing of the page's drawn over it. Watching costs the
+ * page work, so the icons are watched only while the tab's last fill may continue here.
+ */
+UsernameFieldIcon.prototype.watchPlace = function() {
+    this.sight = new Sight(this.icon, this.shadowRoot.host, ICON_READY_ATTRIBUTE);
+    if (Date.now() < kpxcUsernameIcons.watchedUntil) {
+        this.sight.start();
+    } else {
+        kpxcUsernameIcons.watchContinuation();
+    }
+};
+
+kpxcUsernameIcons.watchedUntil = 0;
+
+kpxcUsernameIcons.asks = 0;
+
+/**
+ * Asks how long the tab's last fill may continue on this page, and watches the key icons until then. A new icon shares a question
+ * already asked; again, on the background's word that a fill may now continue, asks anew, and only the latest answer counts.
+ */
+kpxcUsernameIcons.watchContinuation = function({ again = false } = {}) {
+    if (kpxcUsernameIcons.asking && !again) {
+        return kpxcUsernameIcons.asking;
+    }
+
+    const asked = ++kpxcUsernameIcons.asks;
+    kpxcUsernameIcons.asking = sendMessage('continuation_left').then(left => {
+        if (asked !== kpxcUsernameIcons.asks) {
+            return;
+        }
+
+        kpxcUsernameIcons.asking = undefined;
+        clearTimeout(kpxcUsernameIcons.watchTimer);
+        kpxcUsernameIcons.watchedUntil = Date.now() + (left > 0 ? left : 0);
+        const sights = kpxcUsernameIcons.icons.map(icon => icon.sight).filter(Boolean);
+        if (!(left > 0)) {
+            sights.forEach(sight => sight.stop());
+            return;
+        }
+
+        sights.filter(sight => !sight.watching).forEach(sight => sight.start());
+        kpxcUsernameIcons.watchTimer = setTimeout(() => kpxcUsernameIcons.icons.forEach(icon => icon.sight?.stop()), left);
+    });
+    return kpxcUsernameIcons.asking;
+};
+
+// Puts the icon back on top of top-layer content the page opened after it, and has it seen again before a click on it continues.
+UsernameFieldIcon.prototype.raise = function() {
+    if (!this.icon || !kpxcFields.popoverSupported || !this.icon.matches(':popover-open')) {
+        return;
+    }
+
+    this.icon.hidePopover();
+    this.icon.showPopover();
+    this.sight.check({ restart: true });
+};
+
+// Whether a trusted click on the icon may continue the tab's last fill; any other click opens the list, where the person picks.
+UsernameFieldIcon.prototype.mayContinue = function(e) {
+    if (!this.sight.watching || !this.sight.settled) {
+        return false;
+    }
+
+    // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
+    return e.detail === 0 || document.elementFromPoint(e.clientX, e.clientY) === this.shadowRoot.host;
 };
 
 // Draws the inverse mark on a dark field, deciding again when the field's own background may have changed.
@@ -160,14 +237,14 @@ UsernameFieldIcon.prototype.watchFieldBackground = function(field) {
     }
 };
 
-const iconClicked = async function(field, icon) {
+const iconClicked = async function(field, icon, continuing) {
     if (!kpxcFields.isVisible(field)) {
         icon.parentNode.removeChild(icon);
         return;
     }
 
     // The person's click is the only thing that asks keypaste for this page's logins; the list says if keypaste is locked.
-    await kpxcIcons.activate(field, { continuing: true });
+    await kpxcIcons.activate(field, { continuing });
 };
 
 // A code split into one box per digit has its icon beside its last box, which is too small to hold it.
