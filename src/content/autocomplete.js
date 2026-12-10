@@ -14,7 +14,8 @@ const READY_ATTRIBUTE = 'data-keypaste-ready';
  * showing later than one it already answered, across pages too, rather than guess how long that takes.
  */
 class Settling {
-    constructor() {
+    constructor(attribute = READY_ATTRIBUTE) {
+        this.attribute = attribute;
         this.settled = false;
         this.timer = undefined;
     }
@@ -24,14 +25,14 @@ class Settling {
         const showing = String(performance.timeOrigin + performance.now());
         this.timer = setTimeout(() => {
             this.settled = true;
-            host.setAttribute(READY_ATTRIBUTE, showing);
+            host.setAttribute(this.attribute, showing);
         }, LIST_SETTLE_MS);
     }
 
     stop(host) {
         clearTimeout(this.timer);
         this.settled = false;
-        host?.removeAttribute(READY_ATTRIBUTE);
+        host?.removeAttribute(this.attribute);
     }
 }
 
@@ -248,7 +249,7 @@ class Autocomplete {
 
     /**
      * Whether a person's act on the list may count: a trusted event, on a list that has been on screen a moment, that is opaque,
-     * unfiltered and the topmost thing where the pointer is.
+     * unfiltered and the topmost thing where the pointer is, or for a key, where the row or offer it answers is drawn.
      */
     isGenuine(e) {
         if (!e.isTrusted || !this.input || !this.settling.settled) {
@@ -260,9 +261,16 @@ class Autocomplete {
             return false;
         }
 
+        // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
         if (e.type === 'click' && e.detail > 0) {
-            // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
             return document.elementFromPoint(e.clientX, e.clientY) === this.wrapper;
+        }
+
+        // A key has no pointer, so it counts only where the person could see what it answers: a page that covers the list with its
+        // own element and asks for Enter is hit there instead.
+        if (e.type === 'keydown') {
+            const answered = (this.getAllItems()[this.index] ?? this.container).getBoundingClientRect();
+            return document.elementFromPoint(answered.left + answered.width / 2, answered.top + answered.height / 2) === this.wrapper;
         }
 
         return true;

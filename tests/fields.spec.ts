@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, loadSite, message, sentWith, settle } from './extension-stub';
+import { afterAnswers, iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const BOX = 'style="width:32px;height:40px;margin:0 4px"';
@@ -66,6 +66,7 @@ test('A click on a code field\'s key icon that continues the tab\'s last fill fi
         list_logins: LOGINS,
     });
     await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
     await page.locator('.kpxc-username-icon').click();
     await expect(page.locator('#code')).toHaveValue('482913');
     expect(await sentWith(page, 'continue_login')).toEqual([ [ 'totp', 'https://site.test/' ] ]);
@@ -97,9 +98,108 @@ test('A click in a disguised password field opens the list and continues nothing
     await expect(page.locator('#password')).toHaveValue('');
 
     await page.keyboard.press('Escape');
+    await iconSettled(page);
     await page.locator('.kpxc-username-icon').click();
     await expect(page.locator('#password')).toHaveValue('s3cret');
     expect((await sentWith(page, 'continue_login')).length).toBe(1);
+});
+
+// Security review (2026-12-06, THREATS T-59): a click on the key icon continues a fill with no list, so it counts only as a pick on
+// the list does; a page that moves the icon under a click on its way, or fades it over a decoy, gets the list, where the person picks.
+const PASSWORD_ONLY = `<div style="height:200px"></div><form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form><div style="height:2000px"></div>`;
+const CONTINUES = {
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+    continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
+    list_logins: LOGINS,
+};
+const iconReady = (page: Page) => page.locator('body > [data-keypaste-icon-ready]');
+
+test('A click on a key icon the page just moved, or has faded, opens the list and continues nothing', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, CONTINUES);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
+
+    await page.evaluate(() => window.scrollBy(0, 40));
+    await iconReady(page).waitFor({ state: 'detached' });
+    await page.locator('.kpxc-username-icon').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    await expect(page.locator('#password')).toHaveValue('');
+
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<style id="fade">body > div { opacity: 0.05 !important }</style>'));
+    await iconSettled(page);
+    await page.locator('.kpxc-username-icon').click();
+    await expect(page.locator('.kpxcAutocomplete-container')).toBeVisible();
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    await expect(page.locator('#password')).toHaveValue('');
+
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.getElementById('fade').remove());
+    await iconSettled(page);
+    await page.locator('.kpxc-username-icon').click();
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+    expect((await sentWith(page, 'continue_login')).length).toBe(1);
+});
+
+test('A see-through decoy the page draws over the key icon stops the click continuing a fill, where the browser can tell', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Firefox has no way to tell that something is drawn over an element');
+    await loadSite(page, PASSWORD_ONLY, CONTINUES);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
+
+    const icon = (await page.locator('.kpxc-username-icon').boundingBox())!;
+    await page.evaluate(({ x, y }) => {
+        const decoy = document.createElement('div');
+        decoy.id = 'decoy';
+        decoy.popover = 'manual';
+        decoy.textContent = 'Continue';
+        decoy.style.cssText = `position:fixed;inset:auto;margin:0;left:${x - 40}px;top:${y - 15}px;width:80px;height:30px;pointer-events:none;background:#fff`;
+        document.body.append(decoy);
+        decoy.showPopover();
+    }, { x: icon.x + icon.width / 2, y: icon.y + icon.height / 2 });
+    await iconReady(page).waitFor({ state: 'detached' });
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    await expect(page.locator('#password')).toHaveValue('');
+
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.getElementById('decoy').remove());
+    await iconSettled(page);
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+});
+
+// Security review (2026-12-06): a key press has no pointer to check, so a page that covers the open list with its own top-layer
+// element and asks for Enter would get a pick the person never saw; Enter counts only where its row is the topmost thing.
+test('Enter picks nothing while the page covers the list, and picks the chosen login once it is uncovered', async ({ page }) => {
+    await loadSite(page, SIGN_IN, {
+        get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+        list_logins: LOGINS,
+        fill_login: { uuid: '0123456789abcdef0123456789abcdef', login: 'dana', password: 's3cret', name: 'Site' },
+    });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await page.evaluate(() => {
+        const cover = document.createElement('div');
+        cover.id = 'cover';
+        cover.popover = 'manual';
+        cover.textContent = 'Press Enter to continue';
+        cover.style.cssText = 'position:fixed;inset:0;margin:0;width:auto;height:auto;background:#fff';
+        document.body.append(cover);
+        cover.showPopover();
+    });
+    await page.locator('#username').press('Enter');
+    await afterAnswers(page);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+    await expect(page.locator('#username')).toHaveValue('');
+
+    await page.evaluate(() => document.getElementById('cover').remove());
+    await page.locator('#username').press('Enter');
+    await expect(page.locator('#username')).toHaveValue('dana');
+    expect((await sentWith(page, 'fill_login')).length).toBe(1);
 });
 
 // Security review (2026-12-06): a page can focus a field the person cannot see, so the fill shortcut gives such a field nothing.

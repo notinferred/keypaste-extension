@@ -1,5 +1,12 @@
 'use strict';
 
+// The attribute an icon's host carries once a click on it may continue a fill, naming when its showing began, as READY_ATTRIBUTE
+// does for the list, so whatever drives the page can wait for it rather than guess.
+const ICON_READY_ATTRIBUTE = 'data-keypaste-icon-ready';
+
+// Whether the browser can say that nothing is drawn over an element (IntersectionObserver v2, in Chromium); Firefox cannot.
+const OCCLUSION_SUPPORTED = typeof IntersectionObserverEntry !== 'undefined' && 'isVisible' in IntersectionObserverEntry.prototype;
+
 const kpxcUsernameIcons = {};
 kpxcUsernameIcons.icons = [];
 kpxcUsernameIcons.detectedFields = [];
@@ -51,6 +58,7 @@ class UsernameFieldIcon extends Icon {
     removeIcon() {
         this.backgroundWatch?.abort();
         this.fieldWatch?.abort();
+        this.placeWatch?.abort();
         super.removeIcon();
     }
 }
@@ -115,6 +123,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
     icon.style.width = Pixels(size);
     icon.style.height = Pixels(size);
 
+    const iconClass = this;
     icon.addEventListener('click', function(e) {
         if (!e.isTrusted) {
             return;
@@ -130,7 +139,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
         }
 
         e.stopPropagation();
-        iconClicked(field, icon);
+        iconClicked(field, icon, iconClass.mayContinue(e));
     });
 
     icon.addEventListener('mousedown', ev => ev.stopPropagation());
@@ -144,6 +153,69 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
     if (kpxcFields.popoverSupported) {
         icon.showPopover();
     }
+    this.watchPlace();
+};
+
+/**
+ * A click on the key icon can continue a fill with no list, so it counts as a pick on the list does (autocomplete.js): once the
+ * icon has been on screen in one place LIST_SETTLE_MS, so an icon a page slips under a click already on its way continues nothing,
+ * and, where the browser can tell, with nothing of the page's drawn over it, as a see-through decoy over the icon would be.
+ */
+UsernameFieldIcon.prototype.watchPlace = function() {
+    this.settling = new Settling(ICON_READY_ATTRIBUTE);
+    this.unobscured = !OCCLUSION_SUPPORTED;
+    this.placeWatch = new AbortController();
+    const signal = this.placeWatch.signal;
+    const recheck = () => this.recheckPlace();
+
+    const changes = new MutationObserver(recheck);
+    changes.observe(this.icon, { attributes: true, attributeFilter: [ 'style' ] });
+    changes.observe(this.shadowRoot.host, { attributes: true, attributeFilter: [ 'style', 'class' ] });
+    signal.addEventListener('abort', () => changes.disconnect());
+    // A scroll or resize can move the icon without a change to its style.
+    for (const event of [ 'scroll', 'resize' ]) {
+        window.addEventListener(event, recheck, { capture: true, passive: true, signal });
+    }
+
+    if (OCCLUSION_SUPPORTED) {
+        const occlusion = new IntersectionObserver(entries => {
+            this.unobscured = entries.at(-1).isVisible;
+            this.recheckPlace({ restart: true });
+        }, { trackVisibility: true, delay: 100 });
+        occlusion.observe(this.icon);
+        signal.addEventListener('abort', () => occlusion.disconnect());
+    }
+
+    recheck();
+};
+
+// Starts the icon's settling again when it is shown, moved or uncovered, and stops it while it is hidden or covered.
+UsernameFieldIcon.prototype.recheckPlace = function({ restart = false } = {}) {
+    const host = this.shadowRoot.host;
+    const rect = this.icon.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0 || !this.unobscured) {
+        this.place = undefined;
+        this.settling.stop(host);
+        return;
+    }
+
+    const place = [ rect.left, rect.top, rect.width, rect.height ].join();
+    if (restart || place !== this.place) {
+        this.place = place;
+        this.settling.start(host);
+    }
+};
+
+// Whether a trusted click on the icon may continue the tab's last fill; any other click opens the list, where the person picks.
+UsernameFieldIcon.prototype.mayContinue = function(e) {
+    this.recheckPlace();
+    const host = this.shadowRoot.host;
+    if (!this.settling.settled || isTampered(host)) {
+        return false;
+    }
+
+    // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
+    return e.detail === 0 || document.elementFromPoint(e.clientX, e.clientY) === host;
 };
 
 // Draws the inverse mark on a dark field, deciding again when the field's own background may have changed.
@@ -160,14 +232,14 @@ UsernameFieldIcon.prototype.watchFieldBackground = function(field) {
     }
 };
 
-const iconClicked = async function(field, icon) {
+const iconClicked = async function(field, icon, continuing) {
     if (!kpxcFields.isVisible(field)) {
         icon.parentNode.removeChild(icon);
         return;
     }
 
     // The person's click is the only thing that asks keypaste for this page's logins; the list says if keypaste is locked.
-    await kpxcIcons.activate(field, { continuing: true });
+    await kpxcIcons.activate(field, { continuing });
 };
 
 // A code split into one box per digit has its icon beside its last box, which is too small to hold it.

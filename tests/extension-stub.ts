@@ -101,6 +101,10 @@ export const afterAnswers = (page: Page) => page.evaluate(() => new Promise(reso
 // A pick or an answer counts only once keypaste's list or bar has been on screen half a second, which its host then says.
 export const settle = (page: Page) => page.locator('body > [data-keypaste-ready]').first().waitFor({ state: 'attached' });
 
+// A click on the key icon continues a fill only once the icon has been on screen, in one place and uncovered, half a second, which
+// its host then says.
+export const iconSettled = (page: Page) => page.locator('body > [data-keypaste-icon-ready]').first().waitFor({ state: 'attached' });
+
 declare global {
     interface Window {
         [name: string]: any;
