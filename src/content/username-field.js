@@ -156,11 +156,36 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
 /**
  * A click on the key icon can continue a fill with no list, so it counts as a pick on the list does (autocomplete.js): once the
  * icon has been seen, whole and unchanged, LIST_SETTLE_MS, so an icon a page slips under a click already on its way, or reveals
- * just before it, continues nothing, and, where the browser can tell, with nothing of the page's drawn over it.
+ * just before it, continues nothing, and, where the browser can tell, with nothing of the page's drawn over it. Watching costs the
+ * page work, so the icons are watched only while the tab's last fill may continue here.
  */
 UsernameFieldIcon.prototype.watchPlace = function() {
     this.sight = new Sight(this.icon, this.shadowRoot.host, ICON_READY_ATTRIBUTE);
-    this.sight.start();
+    if (Date.now() < kpxcUsernameIcons.watchedUntil) {
+        this.sight.start();
+    } else {
+        kpxcUsernameIcons.watchContinuation();
+    }
+};
+
+kpxcUsernameIcons.watchedUntil = 0;
+
+// Asks how long the tab's last fill may continue on this page, and watches the key icons until then; any later fill asks again.
+kpxcUsernameIcons.watchContinuation = function() {
+    kpxcUsernameIcons.asking ??= sendMessage('continuation_left').then(left => {
+        kpxcUsernameIcons.asking = undefined;
+        clearTimeout(kpxcUsernameIcons.watchTimer);
+        kpxcUsernameIcons.watchedUntil = Date.now() + (left > 0 ? left : 0);
+        const sights = kpxcUsernameIcons.icons.map(icon => icon.sight).filter(Boolean);
+        if (!(left > 0)) {
+            sights.forEach(sight => sight.stop());
+            return;
+        }
+
+        sights.filter(sight => !sight.watching).forEach(sight => sight.start());
+        kpxcUsernameIcons.watchTimer = setTimeout(() => kpxcUsernameIcons.icons.forEach(icon => icon.sight?.stop()), left);
+    });
+    return kpxcUsernameIcons.asking;
 };
 
 // Puts the icon back on top of top-layer content the page opened after it, and has it seen again before a click on it continues.
@@ -176,7 +201,7 @@ UsernameFieldIcon.prototype.raise = function() {
 
 // Whether a trusted click on the icon may continue the tab's last fill; any other click opens the list, where the person picks.
 UsernameFieldIcon.prototype.mayContinue = function(e) {
-    if (!this.sight.settled) {
+    if (!this.sight.watching || !this.sight.settled) {
         return false;
     }
 

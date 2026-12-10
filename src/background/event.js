@@ -174,6 +174,7 @@ kpxcEvent.messageHandlers = {
     'get_never_sites': page.getNeverSites,
     'remove_never_site': page.removeNeverSite,
     'continue_login': page.continueLogin,
+    'continuation_left': page.continuationLeft,
     'load_settings': page.getSettings,
     'open_keypaste': page.openKeypaste,
     'open_options': () => browser.runtime.openOptionsPage(),

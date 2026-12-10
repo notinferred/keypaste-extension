@@ -27,6 +27,7 @@ kpxcFill.fillPicked = async function(combination, uuid) {
 
     await sendMessage('page_set_login_id', uuid);
     await kpxcFill.fillLogin(combination, login);
+    kpxcUsernameIcons.watchContinuation();
 };
 
 /**
@@ -44,6 +45,7 @@ kpxcFill.fillContinued = async function(field) {
     if (codeFields.length > 0) {
         const submitUrl = kpxc.getFormActionUrl({ form: kpxc.getForm(field), username: field, password: null });
         const answer = await sendMessage('continue_login', [ FillPart.TOTP, submitUrl ]);
+        kpxcUsernameIcons.watchContinuation();
         return answer?.state === 'done' && await kpxcCodeFields.fill(codeFields, answer.totp);
     }
 
@@ -53,6 +55,7 @@ kpxcFill.fillContinued = async function(field) {
     }
 
     const login = await sendMessage('continue_login', [ FillPart.PASSWORD, kpxc.getFormActionUrl(combination) ]);
+    kpxcUsernameIcons.watchContinuation();
     if (!login?.uuid) {
         return false;
     }

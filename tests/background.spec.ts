@@ -286,6 +286,20 @@ test('A split sign-in continues the tab\'s last fill once each for its password 
     ]);
 });
 
+// A page watches its key icons only while a click on one may continue the tab's last fill, so it asks how long that is.
+test('A page learns how long the tab\'s last fill may continue on its site, and nothing elsewhere or after the window', async ({ page }) => {
+    const left = await page.evaluate(async () => {
+        page.continuations.set(9, { uuid: 'uuid-1', site: 'example.com', until: Date.now() + 60000, filled: [ 'username' ] });
+        const ask = (url, tabId = 9) => page.continuationLeft({ id: tabId, url }, [], { url, frameId: 0 });
+        const result = [ await ask('https://login.example.com/password'), await ask('https://example.org/'), await ask('https://example.com/', 10) ];
+        page.continuations.set(9, { uuid: 'uuid-1', site: 'example.com', until: Date.now() - 1, filled: [ 'username' ] });
+        return [ ...result, await ask('https://example.com/') ];
+    });
+    expect(left[0]).toBeGreaterThan(55000);
+    expect(left[0]).toBeLessThanOrEqual(60000);
+    expect(left.slice(1)).toEqual([ 0, 0, 0 ]);
+});
+
 test('With a keypaste that offers no continued fill, nothing is continued and the pick asks as 1.0.0 did', async ({ page }) => {
     const result = await page.evaluate(async () => {
         const uuid = '0123456789abcdef0123456789abcdef';

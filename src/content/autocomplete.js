@@ -122,6 +122,10 @@ class Sight {
         this.check({ restart: true });
     }
 
+    get watching() {
+        return this.watch !== undefined;
+    }
+
     stop() {
         this.watch?.abort();
         this.watch = undefined;

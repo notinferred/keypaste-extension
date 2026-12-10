@@ -63,6 +63,7 @@ test('A click on a code field\'s key icon that continues the tab\'s last fill fi
     await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, {
         get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
         continue_login: { state: 'done', totp: '482913', uuid: '0123456789abcdef0123456789abcdef' },
+        continuation_left: 120000,
         list_logins: LOGINS,
     });
     await page.evaluate(() => kpxc.updateDatabaseState());
@@ -88,6 +89,7 @@ test('A click in a disguised password field opens the list and continues nothing
         style="display:block;width:240px;height:28px;margin:8px 0;border:0;background:transparent"></form>`, {
         get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
         continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
+        continuation_left: 120000,
         list_logins: LOGINS,
     });
     await page.evaluate(() => kpxc.updateDatabaseState());
@@ -110,6 +112,7 @@ const PASSWORD_ONLY = `<div style="height:200px"></div><form onsubmit="event.pre
 const CONTINUES = {
     get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
     continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
+    continuation_left: 120000,
     list_logins: LOGINS,
 };
 const iconReady = (page: Page) => page.locator('body > [data-keypaste-icon-ready]');
@@ -292,6 +295,40 @@ test('A login field in the page\'s closed shadow root is found, through each bro
     </script>`);
     expect(await page.evaluate(() => kpxcObserverHelper.getInputs(document.getElementById('host'), true).map(input => input.id))).toEqual([ 'shadowed' ]);
     expect(await page.evaluate(() => String(openOrClosedShadowRoot))).toContain(browserName === 'firefox' ? 'element.openOrClosedShadowRoot' : 'browser.dom');
+});
+
+// Second review (2026-12-10): watching an icon costs the page work, so it is watched only while a click on it may continue a fill.
+test('With no fill to continue the key icon is not watched, and a click on it opens the list', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, { ...CONTINUES, continuation_left: 0 });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await expect.poll(() => sentWith(page, 'continuation_left')).toHaveLength(1);
+    await afterAnswers(page);
+    expect(await page.evaluate(() => kpxcUsernameIcons.icons.map(icon => icon.sight.watching))).toEqual([ false ]);
+    await page.locator('.kpxc-username-icon').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+});
+
+// Second review (2026-12-10): a rule on the list's host set keypaste's colours to transparent, as custom properties pass into the
+// shadow root, so a click on a decoy under the invisible list picked a login.
+test('A page\'s rule on the list\'s host can neither recolour nor hide its text', async ({ page }) => {
+    await loadSite(page, SIGN_IN, PICKS);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', `<style>body > div { --kp-card: transparent; --kp-text: transparent;
+        --kp-accent: transparent; --kp-hover: transparent; --kp-shadow-popover: none; color: transparent; -webkit-text-fill-color: transparent;
+        font-size: 0; text-indent: -9999px; }</style>`));
+    const drawn = () => page.locator('.kpxcAutocomplete-container').evaluate(container => {
+        const label = container.querySelector('.kpxcAutocomplete-item__label');
+        const style = getComputedStyle(label);
+        return [ getComputedStyle(container).backgroundColor, style.color, style.webkitTextFillColor, style.fontSize, style.textIndent ];
+    });
+    const [ background, color, fill, size, indent ] = await drawn();
+    expect(background).not.toBe('rgba(0, 0, 0, 0)');
+    expect([ color, fill ]).not.toContain('rgba(0, 0, 0, 0)');
+    expect(parseFloat(size)).toBeGreaterThan(8);
+    expect(indent).toBe('0px');
 });
 
 // Security review (2026-12-06): a page can focus a field the person cannot see, so the fill shortcut gives such a field nothing.

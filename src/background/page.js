@@ -175,6 +175,18 @@ page.continueLogin = async function(tab, args = [], sender) {
     return login;
 };
 
+// How long, in milliseconds, the tab's last fill may still continue on this page, which watches its key icons only then; 0 when
+// nothing continues here.
+page.continuationLeft = async function(tab, args = [], sender) {
+    const request = await requestOf(tab, sender);
+    const continuation = page.continuations.get(tab?.id);
+    if (!request || !continuation || !continuesOn(new URL(request.url).hostname, continuation.site)) {
+        return 0;
+    }
+
+    return Math.max(0, continuation.until - Date.now());
+};
+
 // Keeps, for the tab, what keypaste said the next click may continue after a fill, or forgets it when nothing continues.
 page.keepContinuation = function(tab, login, filled) {
     if (!tab?.id) {

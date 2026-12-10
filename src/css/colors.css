@@ -1,6 +1,8 @@
 /* keypaste's Native palette from docs/DESIGN.md with system blue as the accent, as keypaste.com's brand.css derives it, for the pages and the content scripts' shadow roots */
+/* In a shadow root the palette is declared on its top elements, not its host: a page can style the host, and a value it sets there
+   would pass into the root and could, for one, make keypaste's list transparent over a decoy. */
 :root,
-:host {
+:host > * {
     color-scheme: light;
     --kp-window: #FFFFFF;
     --kp-panel: #F5F5F7;
@@ -42,7 +44,7 @@
 
 @media (prefers-color-scheme: dark) {
     :root,
-    :host {
+    :host > * {
         color-scheme: dark;
         --kp-window: #1E1E1F;
         --kp-panel: #252527;
@@ -74,7 +76,7 @@
 
 @media (prefers-contrast: more) {
     :root,
-    :host {
+    :host > * {
         --kp-line-subtle: #6E6E73;
         --kp-line: #545458;
         --kp-line-strong: #3A3A3C;
@@ -89,7 +91,7 @@
 
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
     :root,
-    :host {
+    :host > * {
         --kp-line-subtle: #8E8E93;
         --kp-line: #A1A1A6;
         --kp-line-strong: #C7C7CC;
@@ -100,4 +102,27 @@
         --kp-text-muted: #D1D1D6;
         --kp-text-disabled: #A1A1A6;
     }
+}
+
+/* Every inherited property also passes from the host the page can style, so the shadow root's top elements start from their own
+   values for those that could hide or disguise what keypaste draws; each element's own rules then set what it shows. */
+:host > * {
+    visibility: visible;
+    color: var(--kp-text);
+    font: 400 13px/1.4 var(--kp-sans);
+    font-feature-settings: normal;
+    font-variation-settings: normal;
+    -webkit-text-fill-color: currentcolor;
+    -webkit-text-stroke: 0;
+    text-shadow: none;
+    text-emphasis: none;
+    text-indent: 0;
+    text-transform: none;
+    letter-spacing: normal;
+    word-spacing: normal;
+    white-space: normal;
+    writing-mode: horizontal-tb;
+    paint-order: normal;
+    cursor: auto;
+    pointer-events: auto;
 }

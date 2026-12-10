@@ -190,6 +190,7 @@ class CodeAutocomplete extends CredentialAutocomplete {
         }
 
         await sendMessage('page_set_login_id', uuid);
+        kpxcUsernameIcons.watchContinuation();
         fields.at(-1)?.focus();
     }
 }
