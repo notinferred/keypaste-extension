@@ -1,4 +1,4 @@
-/* keypaste's Native palette from docs/DESIGN.md with system blue as the accent, as keypaste.com's brand.css derives it, for the pages and the content scripts' shadow roots */
+/* keypaste's Native palette with system blue as the accent, the same colours keypaste.com uses, for the pages and the content scripts' shadow roots */
 /* In a shadow root the palette is declared on its top elements, not its host: a page can style the host, and a value it sets there
    would pass into the root and could, for one, make keypaste's list transparent over a decoy. */
 :root,
