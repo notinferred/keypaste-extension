@@ -244,7 +244,7 @@ test('The relay saying keypaste is not running is told apart from locked', async
     expect(running).toEqual([ [ false, true ], [ true, true ] ]);
 });
 
-// 8.6: a username-only page releases no password, and the password and then the code continue it with no pick; the founder's
+// 8.6: a username-only page releases no password, and the password and then the code continue it with no pick; the
 // Linode case, login.linode.com asking the username first and the password on its next page, is this split sign-in.
 test('A split sign-in continues the tab\'s last fill once each for its password and its code, on the same site, within keypaste\'s window', async ({ page }) => {
     const result = await page.evaluate(async () => {

@@ -27,7 +27,7 @@ test('One-time code fields are found by autocomplete, by name or label, and as o
     expect(await page.evaluate(() => [ 'marked', 'box5', 'box0' ].map(id => kpxcIcons.iconTypeOf(document.getElementById(id))))).toEqual([ ONE_TIME_CODE, ONE_TIME_CODE, ONE_TIME_CODE ]);
 });
 
-// The founder's "make sure totp fields are detected propperly" (2026-12-05): each of these sites' code fields was missed.
+// A defect of 2026-12-05: each of these sites' code fields was missed.
 test('Code fields named as Microsoft, Google and AWS name theirs, and masked ones, are code fields; a bare "code" needs a code\'s shape', async ({ page }) => {
     await loadSite(page, `
         <input id="microsoft" autocomplete="off" maxlength="8" name="otc" placeholder="Code" type="tel" ${FIELD}>
@@ -372,7 +372,7 @@ test('The fill shortcut in a focused field the person cannot see, or cannot type
     expect(await page.evaluate(() => [ ...document.querySelectorAll('input') ].map(input => input.value))).toEqual([ '', '' ]);
 });
 
-// The founder's Linode case (2026-11-28): login.linode.com serves one form whose password field stays read-only, and on the
+// The Linode case (2026-11-28): login.linode.com serves one form whose password field stays read-only, and on the
 // page hidden, until the username is given, so a pick there must release the username alone and the next click the password.
 test('A pick in a form whose password field is hidden or read-only asks for the username alone', async ({ page }) => {
     await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="username" name="username" autocomplete="username" ${FIELD}>
@@ -479,7 +479,7 @@ test('An icon an early reading hid comes back, placed on its field, when the fie
     expect(await iconState()).toEqual({ shown: true, onField: true });
 });
 
-// The founder (2026-12-08): "right now when filling a password or totp there is no visual indicators or difference on what im filling".
+// A defect of 2026-12-08: filling a password or a code showed no mark of which kind was being filled.
 test('Each kind of field carries its own mark, named by what it offers: a login, a one-time code or a generated password', async ({ page }) => {
     await loadSite(page, `${SIGN_IN}
         <label>Authentication code <input id="code" ${FIELD}></label>
@@ -509,7 +509,7 @@ const listWords = (page: Page) => page.evaluate(() => {
     };
 });
 
-// The founder (2026-12-08): a password or code row reads "Password · <username>", and the kind alone for a login with no username.
+// Decided on 2026-12-08: a password or code row reads "Password · <username>", and the kind alone for a login with no username.
 const TWO_LOGINS = { ...LOGINS, entries: [ ...LOGINS.entries, { name: 'Site', login: '', uuid: 'f123456789abcdef0123456789abcdef', vault: '' } ] };
 
 test('The login list says Fill login and names each login by its username', async ({ page }) => {

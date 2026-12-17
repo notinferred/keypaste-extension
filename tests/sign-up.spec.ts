@@ -158,7 +158,7 @@ test('A change-password form is sent as a change, and a sign-in keypaste filled 
     expect(typed).toMatchObject({ username: 'dana', password: 'typed-instead', kind: 'login' });
 });
 
-// The founder's "saving totp codes right now saves a static code" (2026-12-05): a code typed into a masked code field was sent as
+// A defect of 2026-12-05: a code typed into a masked code field was sent as
 // the sign-in's password, which the bar then offered to save.
 test('A one-time code typed into a masked code field is never sent as a password to save', async ({ page }) => {
     await loadSite(page, `<form id="verify" onsubmit="event.preventDefault()"><input id="user" autocomplete="username" value="dana" ${FIELD}>
