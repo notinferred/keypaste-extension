@@ -318,7 +318,7 @@ test('A frame keypaste is never asked about, and one it refused, each say so wit
 
 test('The page\'s list draws a warning as a row, no logins without the site again, and each login on its hue', async ({ page }) => {
     const warned = await openList(page, { state: 'unlocked', site: 'github.com', warning: 'This page\'s connection is not secure.', lockedVaults: [],
-        entries: [ { name: 'GitHub', login: 'dan', uuid: '0123456789abcdef0123456789abcdef', vault: '' } ] });
+        entries: [ { name: 'GitHub', login: 'alex', uuid: '0123456789abcdef0123456789abcdef', vault: '' } ] });
     expect(warned.rows[0]).toEqual([ 'This page\'s connection is not secure.', null ]);
     expect(warned.tiles[0]).toBe(`var(--kp-tile-${tileHue('0123456789abcdef0123456789abcdef')})`);
 
@@ -328,7 +328,7 @@ test('The page\'s list draws a warning as a row, no logins without the site agai
 
 test('The page\'s list stays inside the viewport beside a field at its right edge', async ({ page }) => {
     const { left, right } = await openList(page, { state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [],
-        entries: [ { name: 'GitHub — personal account with a very long title that keeps going', login: 'dan', uuid: '0123456789abcdef0123456789abcdef', vault: 'Personal' } ] }, 300);
+        entries: [ { name: 'GitHub — personal account with a very long title that keeps going', login: 'alex', uuid: '0123456789abcdef0123456789abcdef', vault: 'Personal' } ] }, 300);
     expect(left).toBeGreaterThanOrEqual(8);
     expect(right).toBeLessThanOrEqual(480 - 8);
 });
