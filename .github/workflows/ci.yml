@@ -2,9 +2,9 @@ name: ci
 
 # The pairing test against a real keypaste stays in the product's ci.yml.
 on:
-  # A Dependabot branch is tested by its pull request's run alone, so its push starts no second run.
+  # The pull request tests the proposed merge, so a task branch push needs no second run.
   push:
-    branches: ['**', '!dependabot/**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
