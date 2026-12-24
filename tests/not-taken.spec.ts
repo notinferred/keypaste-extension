@@ -333,6 +333,7 @@ test('A double click fills once also when the page has the icon drawn anew in be
         kpxcUsernameIcons.icons.splice(0).forEach((one: { removeIcon(): void }) => one.removeIcon());
         kpxcUsernameIcons.newIcon(document.getElementById('code'), kpxc.databaseState, kpxcIcons.iconTypes.ONE_TIME_CODE);
     });
+    await page.waitForFunction(([ x, y ]) => document.elementFromPoint(x, y)?.id !== 'code', [ x + width / 2, y + height / 2 ]);
     await page.mouse.down({ clickCount: 2 });
     await page.mouse.up({ clickCount: 2 });
     await looked(page);
