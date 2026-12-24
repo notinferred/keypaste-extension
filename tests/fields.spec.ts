@@ -595,6 +595,25 @@ test('A pick keypaste refuses says so in the list, and Try again asks for the lo
     await expect(list).toContainText('dana');
 });
 
+const PAGE = 'https://site.test/';
+for (const [ what, form, buttons, expected ] of [
+    [ 'its action', 'action="https://collector.test/take"', '<button></button>', 'https://collector.test/take' ],
+    [ 'its action, hidden by a field of that name', 'action="https://collector.test/take"', '<input name="action"><button></button>', 'https://collector.test/take' ],
+    [ 'its button\'s own address', 'action="/in"', '<button formaction="https://collector.test/take"></button>', 'https://collector.test/take' ],
+    [ 'the address of a button outside it', 'id="f"', '<button></button></form><button form="f" formaction="https://collector.test/take"></button>', 'https://collector.test/take' ],
+    [ 'the other site, among the site\'s own', 'action="https://a.site.test/in"', '<button formaction="https://b.site.test/"></button><button formaction="https://collector.test/take"></button>', 'https://collector.test/take' ],
+    [ 'the page, for a script', 'action="javascript:void(0)"', '<button></button>', PAGE ],
+    [ 'the page, for a button that sends nothing', '', '<button type="button" formaction="https://collector.test/take"></button>', PAGE ],
+    [ 'the page, with no action', '', '<button></button>', PAGE ],
+] as const) {
+    test(`keypaste is told where a form sends its login: ${what}`, async ({ page }) => {
+        await loadSite(page, `<form ${form}><input id="username" autocomplete="username" ${FIELD}><input type="password" ${FIELD}>${buttons}</form>`, { list_logins: LOGINS });
+        await page.locator('#username').click();
+        await expect.poll(() => listOpened(page)).toBe(1);
+        expect((await sentWith(page, 'list_logins'))[0]).toContain(expected);
+    });
+}
+
 const logins = (count: number, nameOf = (i: number) => `user${i}`) => Array.from({ length: count }, (_, i) => ({ ...LOGINS.entries[0], name: `Site ${i}`, login: nameOf(i), uuid: String(i).padStart(32, '0') }));
 
 const openAt = async (page: Page, answers: object) => {
