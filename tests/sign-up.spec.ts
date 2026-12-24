@@ -240,7 +240,8 @@ test('A bar the page has faded takes no answer', async ({ page }) => {
     await loadSite(page, '', { take_save_offer: SAVE_OFFER });
     await page.evaluate(() => kpxcSaveBar.offerSubmitted());
     await page.evaluate(() => (document.body.style.opacity = '0.9'));
-    await settle(page);
+    await page.waitForTimeout(700);
+    await expect(page.locator('body > [data-keypaste-ready]')).toHaveCount(0);
     await page.getByRole('button', { name: message('barSave'), exact: true }).click();
     expect(await sentWith(page, 'answer_save_offer')).toEqual([]);
 });

@@ -160,7 +160,9 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
  * page work, so the icons are watched only while the tab's last fill may continue here.
  */
 UsernameFieldIcon.prototype.watchPlace = function() {
-    this.sight = new Sight(this.icon, this.shadowRoot.host, ICON_READY_ATTRIBUTE);
+    // The icon grows with the page's zoom as its field does, but one the page has blown up or shrunk beyond that continues nothing.
+    this.sight = new Sight(this.icon, this.shadowRoot.host, { attribute: ICON_READY_ATTRIBUTE, ownSize: false, 
+        fits: rect => rect.width >= MIN_ICON_SIZE / 2 && rect.width <= 2 * MAX_ICON_SIZE && isWhollyInWindow(rect) });
     if (Date.now() < kpxcUsernameIcons.watchedUntil) {
         this.sight.start();
     } else {
@@ -215,12 +217,7 @@ UsernameFieldIcon.prototype.raise = function() {
 
 // Whether a trusted click on the icon may continue the tab's last fill; any other click opens the list, where the person picks.
 UsernameFieldIcon.prototype.mayContinue = function(e) {
-    if (!this.sight.watching || !this.sight.settled) {
-        return false;
-    }
-
-    // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
-    return e.detail === 0 || document.elementFromPoint(e.clientX, e.clientY) === this.shadowRoot.host;
+    return this.sight.watching && this.sight.counts(e);
 };
 
 // Draws the inverse mark on a dark field, deciding again when the field's own background may have changed.

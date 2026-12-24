@@ -43,6 +43,7 @@
                 "common/global.js",
                 "common/sites.js",
                 "content/ui.js",
+                "content/sight.js",
                 "content/autocomplete.js",
                 "content/credential-autocomplete.js",
                 "content/password-offer.js",

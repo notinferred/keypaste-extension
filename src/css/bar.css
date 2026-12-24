@@ -26,6 +26,7 @@
 
 .kpxc-bar--visible {
     display: flex;
+    flex-wrap: wrap;
 }
 
 .kpxc-bar__mark {
@@ -36,7 +37,7 @@
 }
 
 .kpxc-bar__words {
-    flex: 1;
+    flex: 1 1 160px;
     min-width: 0;
 }
 
@@ -73,7 +74,8 @@
 
 .kpxc-bar__actions {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
     gap: 8px;
 }
 
