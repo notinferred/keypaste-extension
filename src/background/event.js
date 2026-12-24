@@ -37,12 +37,18 @@ kpxcEvent.showStatus = async function(tab, configured, internalPoll, forceShowDe
     };
 };
 
-kpxcEvent.onGetStatus = async function(tab, args = []) {
+// The status, with the code of a pairing keypaste asks about for the extension's own pages alone.
+kpxcEvent.onGetStatus = async function(tab, args = [], sender) {
+    const status = await kpxcEvent.lookUpStatus(tab, args);
+    return keepass.pairing?.started && isOwnPage(sender) ? { ...status, pairing: { code: keepass.pairing.code } } : status;
+};
+
+kpxcEvent.lookUpStatus = async function(tab, args) {
     // When internalPoll is true the event is triggered from content script in intervals -> don't poll keypaste
     try {
         const [ internalPoll = false, forceShowDefault ] = args;
-        // keypaste answers one request at a time, so a check sent while a request waits on an unlock would wait behind it.
-        if (!internalPoll && keepass.unlockWaits === 0) {
+        // keypaste answers one request at a time, so a check sent while a request waits on an unlock, or a pairing on the person, would wait behind it.
+        if (!internalPoll && keepass.unlockWaits === 0 && !keepass.pairing?.started) {
             const response = await keepass.testAssociation(tab, [ true ]);
             if (!response) {
                 return kpxcEvent.showStatus(tab, false);

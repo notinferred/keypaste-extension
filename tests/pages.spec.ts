@@ -376,6 +376,35 @@ test('Cancel ends the pairing with no failure shown, and a double click on Pair 
     expect(await page.evaluate(() => window.sent.includes('cancel_waiting'))).toBe(true);
 });
 
+test('A popup opened again while keypaste asks about a pairing shows its code and Cancel, and updates itself once it ends', async ({ page }) => {
+    const asking = { get_status: STATUS({ ...UNPAIRED, pairing: { code: '482 913' } }) };
+    await openPopup(page, asking);
+    await expect(page.locator('#pairing-code')).toHaveText('482 913');
+    await expect(page.locator('#detail')).toHaveText(message('popupConfirmCode'));
+    await expect(action(page)).toHaveText(message('popupCancel'));
+    expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'get_status').map(m => m.args ?? []))).toEqual([ [ true ] ]);
+
+    const end = (status: object, sender: object) => page.evaluate(({ status, sender }) => {
+        window.answers.get_status = status;
+        window.runtimeListeners.forEach(listener => listener({ action: 'pairing_ended' }, sender));
+    }, { status, sender });
+    await end(STATUS(), { id: 'test', url: 'https://github.com/login', tab: { id: 1 } });
+    await page.waitForTimeout(100);
+    await expect(page.locator('#pairing-code')).toHaveText('482 913');
+    await end(STATUS(), { id: 'test' });
+    await expect(page.locator('#pairing-code')).toHaveText('');
+    await expect(rows(page)).toHaveCount(2);
+
+    await openPopup(page, asking);
+    await expect(page.locator('#pairing-code')).toHaveText('482 913');
+    await page.waitForTimeout(550);
+    await page.evaluate((status) => (window.answers.get_status = status), STATUS(UNPAIRED));
+    await action(page).click();
+    await expect(action(page)).toHaveText(message('popupConnectButton'));
+    await expect(page.locator('#pairing-code')).toHaveText('');
+    expect(await page.evaluate(() => window.sent)).toContain('cancel_waiting');
+});
+
 test('While a request waits on an unlock the popup says Waiting for keypaste and asks keypaste nothing, then updates itself', async ({ page }) => {
     await openPopup(page, { get_status: STATUS({ unlockWaiting: true }) });
     await expect(strip(page)).toHaveText(message('pairingWaiting'));

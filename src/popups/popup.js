@@ -73,7 +73,7 @@ const showWaiting = function(state) {
     show({ ...state, text: tr('pairingWaiting'), tone: 'waiting-strip', action: [ tr('popupCancel'), cancelWaiting ] });
 };
 
-const showPairing = () => showWaiting({ title: tr('popupPairTitle'), detail: tr('popupConfirmCode'), code: popup.pairing.code });
+const showPairing = ({ code }) => showWaiting({ title: tr('popupPairTitle'), detail: tr('popupConfirmCode'), code });
 
 // Shows a status, with the problem of the pairing or unlock that led to it.
 const showStatus = async function(status, problem = '') {
@@ -83,6 +83,9 @@ const showStatus = async function(status, problem = '') {
 
     if (status.unlockWaiting) {
         showWaiting({ detail: tr('popupUnlockingDetail') });
+    } else if (status.pairing) {
+        // Begun on another page, or before this popup was opened again.
+        showPairing(status.pairing);
     } else if (!status.keypasteAvailable || status.error === tr('errorMessageTimeout')) {
         show({ detail: tr('popupGettingStartedText'), text: tr('errorNotConnected'), action: tryAgain });
     } else if (status.keypasteRunning === false) {
@@ -369,9 +372,9 @@ const refreshStatus = async function(problem) {
     }
 
     const turn = ++popup.turn;
-    // While a request waits on an unlock, the status comes from the background alone, since keypaste answers nothing else until then.
+    // While a request waits on an unlock or a pairing on the person, the status comes from the background alone, since keypaste answers nothing else until then.
     const known = await ask('get_status', [ true ]).catch(() => undefined);
-    const status = known?.unlockWaiting ? known : await ask('get_status').catch((err) => logError('Could not get status: ' + err));
+    const status = known?.unlockWaiting || known?.pairing ? known : await ask('get_status').catch((err) => logError('Could not get status: ' + err));
     if (turn === popup.turn) {
         await showStatus(status ?? { keypasteAvailable: false }, problem);
     }
@@ -421,7 +424,7 @@ const connect = async function() {
     pairing.code = (await ask('begin_pairing').catch(() => undefined))?.code ?? '';
     let result = AssociatedAction.NOT_ASSOCIATED;
     if (pairing.code) {
-        showPairing();
+        showPairing(pairing);
         result = await ask('associate', [ pairing.code ]).catch(() => AssociatedAction.NOT_ASSOCIATED);
     }
     if (popup.pairing !== pairing) {
@@ -457,17 +460,17 @@ const openChangelog = async function() {
     window.close();
 };
 
-// The background says when a request starts or stops waiting on an unlock, and when logins may no longer be shown, as keypaste locks.
+// The background says when a request starts or stops waiting on an unlock, when a pairing ends, and when logins may no longer be shown, as keypaste locks.
 browser.runtime.onMessage.addListener((message, sender) => {
     if (!isFromBackground(sender)) {
         return;
     }
 
-    if (message?.action === 'logins_cleared' && !popup.pairing) {
+    if ([ 'logins_cleared', 'pairing_ended' ].includes(message?.action) && !popup.pairing) {
         startOver();
     } else if (message?.action === 'unlock_wait_changed' && (!popup.pairing || popup.pairing.code)) {
         if (popup.pairing && !message.waiting) {
-            showPairing();
+            showPairing(popup.pairing);
         } else {
             refreshStatus();
         }

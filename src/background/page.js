@@ -77,9 +77,14 @@ page.clearLogins = async function(tabId) {
     page.passwordFilled = false;
 };
 
+// Tells the popup, if it is open, that its logins may no longer be shown.
+page.clearPopupLogins = function() {
+    browser.runtime.sendMessage({ action: 'logins_cleared' }).catch(() => {});
+};
+
 // Clear all logins from all pages, the popup among them, and update the content scripts
 page.clearAllLogins = function({ locked } = {}) {
-    browser.runtime.sendMessage({ action: 'logins_cleared' }).catch(() => {});
+    page.clearPopupLogins();
     page.continuations.clear();
     tabs.tabList.forEach((_tab, key) => {
         page.clearCredentials(Number(key), true, { locked });
@@ -110,7 +115,7 @@ const freshRequestOf = async function(tab, sender) {
         return request;
     }
 
-    await keepass.testAssociation(tab);
+    await keepass.testAssociation(tab, [ true ]);
     return await requestOf(tab, sender);
 };
 
