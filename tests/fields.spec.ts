@@ -1226,6 +1226,7 @@ test('A password joined to its form from outside it is filled, and one whose con
 });
 
 test('Apply fills the new password\'s confirmation and no other field, seen or not', async ({ page }) => {
+    test.slow();
     const fresh = labelled('fresh', 'New password', 'autocomplete="new-password"');
     const far = '<div style="height:1500px"></div>';
     for (const [ body, value, taken ] of [

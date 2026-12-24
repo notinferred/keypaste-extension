@@ -766,6 +766,11 @@ const hostOf = function(url) {
 // The popup names the tab it opened over, since the background may have last seen another window's.
 page.openKeypaste = async function(tab, args = [], sender) {
     const [ what, vault, tabId ] = args;
+    if (what === 'login') {
+        const url = pageUrlOf(tab, sender);
+        return Boolean(url) && await keepass.openKeypaste(tab, [ what, '', { url, uuid: vault } ]);
+    }
+
     return await keepass.openKeypaste(isFromPopup(sender) && tabId ? { id: tabId } : tab, [ what, vault ]);
 };
 

@@ -605,7 +605,7 @@ Response message data (success, decrypted): `login` is empty unless the username
 ```
 
 ### open-keypaste (keypaste)
-Brings keypaste's window forward for what the person pressed in the list: `open`, `new-login`, or `unlock` with the locked vault's name in `vault`. It releases nothing; the answer carries only `success`.
+Brings keypaste's window forward for what the person pressed: `open`, `new-login`, `unlock` with the locked vault's name in `vault`, or, where keypaste announces the feature `saves`, `login` with the tab's `url` and the login's `uuid`, which opens that login. It releases nothing; the answer carries only `success`.
 
 Unencrypted message:
 ```json

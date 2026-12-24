@@ -18,10 +18,17 @@ const STATE_ROWS = {
     refused: { kind: 'status', icon: 'alert-triangle', text: tr('loginListRefused'), button: tr('popupReloadButton'), act: 'retry' },
     'not-filled': { kind: 'status', icon: 'alert-triangle', text: tr('loginListNotFilled'), button: tr('loginListTryAgain'), act: 'pick-again' },
     'cannot-fill': { kind: 'status', icon: 'info', text: tr('loginListCannotFill') },
+    'code-not-taken': { kind: 'notice', icon: 'alert-triangle', title: tr('codeNotTaken'), text: tr('fillTryOrCopy'), again: 'fill-again' },
+    'login-not-taken': { kind: 'notice', icon: 'alert-triangle', title: tr('fillNotTaken'), text: tr('fillTryOrCopy'), again: 'fill-again' },
+    'password-not-taken': { kind: 'notice', icon: 'alert-triangle', text: tr('fillPasswordNotTaken'), again: 'fill-password' },
+    'username-not-taken': { kind: 'notice', icon: 'alert-triangle', title: tr('fillOnlyPassword'), text: tr('fillNameNotTaken'), again: 'fill-again' },
     'no-code-field': { kind: 'status', icon: 'info', text: tr('loginListNoCodeField') },
     frame: { kind: 'status', icon: 'info', text: tr('credentialsBlockedInIframe') },
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
+
+// What to call the username that was filled.
+const nameFilled = (given) => tr(given.find(({ part }) => part === FillPart.USERNAME)?.value.includes('@') ? 'fillEmail' : 'fillUsername');
 
 // Whether the person has gone on to another of the page's fields, or the page has taken this one away.
 const hasLeft = function(field) {
@@ -175,6 +182,15 @@ class CredentialAutocomplete extends Autocomplete {
             return rows;
         }
 
+        if (STATE_ROWS[answer.state]?.kind === 'notice') {
+            const { again, ...row } = STATE_ROWS[answer.state];
+            const buttons = [ { text: tr(again === 'fill-password' ? 'fillPassword' : 'loginListTryAgain'), act: again, primary: true } ];
+            if (kpxc.features.includes(Feature.SAVES)) {
+                buttons.push({ text: tr('fillOpenLogin'), act: 'open-login' });
+            }
+            return [ { ...row, title: row.title ?? tr('fillOnlyName', [ answer.named ]), buttons } ];
+        }
+
         if (answer.state !== 'unlocked') {
             rows.push(STATE_ROWS[answer.state] ?? STATE_ROWS.disconnected);
             return rows;
@@ -210,7 +226,7 @@ class CredentialAutocomplete extends Autocomplete {
             return;
         }
 
-        const { input: field, chosen } = this;
+        const { input: field, chosen, answer } = this;
         this.closeList();
 
         if (row.act === 'pick-again') {
@@ -218,6 +234,12 @@ class CredentialAutocomplete extends Autocomplete {
         } else if (row.act === 'retry') {
             await kpxc.reconnect();
             await this.open(field, { chosen });
+        } else if (row.act === 'fill-again') {
+            await this.fill(field, answer.uuid);
+        } else if (row.act === 'fill-password') {
+            await this.fill(field, answer.uuid, { passwordOnly: true });
+        } else if (row.act === 'open-login') {
+            await sendMessage('open_keypaste', [ 'login', answer.uuid ]);
         } else if (row.act === 'pair') {
             await sendMessage('open_options');
         } else {
@@ -231,8 +253,8 @@ class CredentialAutocomplete extends Autocomplete {
         await this.fill(field, uuid);
     }
 
-    // Fills one login into the field's form, which keypaste releases at once.
-    async fill(field, uuid) {
+    // Fills one login into the field's form, or only its password where the username is in already, which keypaste releases at once.
+    async fill(field, uuid, { passwordOnly = false } = {}) {
         const { site } = this.answer;
 
         const picked = this.opening = {};
@@ -242,7 +264,7 @@ class CredentialAutocomplete extends Autocomplete {
             return;
         }
 
-        const refused = await kpxcFill.fillPicked(combination, uuid);
+        const { refused, given } = await kpxcFill.fillPicked(passwordOnly && combination ? { ...combination, username: null } : combination, uuid);
         if (refused && hasLeft(field)) {
             kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
             return;
@@ -255,6 +277,30 @@ class CredentialAutocomplete extends Autocomplete {
         }
 
         field?.focus();
+        await this.tellNotTaken(field, given, { uuid });
+    }
+
+    // Says beside the field what of a fill the page did not take, with the way on, or in a notification where the person has gone elsewhere.
+    async tellNotTaken(field, given, { uuid }) {
+        const opening = this.opening;
+        const missing = (await kpxcFill.notTaken(given)).map(({ part }) => part);
+        if (missing.length === 0) {
+            return;
+        }
+
+        const state = missing.includes(FillPart.TOTP) ? 'code-not-taken' : missing.length === given.length ? 'login-not-taken'
+            : missing.includes(FillPart.PASSWORD) ? 'password-not-taken' : 'username-not-taken';
+        const answer = { state, uuid, named: nameFilled(given) };
+        const beside = kpxcFill.standInFor(field);
+        if (!beside || beside === field && hasLeft(field) || this.opening !== opening || fieldMenus().some(menu => menu.isOpen())) {
+            const { title, text } = STATE_ROWS[state];
+            kpxcUI.createNotification('warning', `${title ?? tr('fillOnlyName', [ answer.named ])}. ${text}`);
+            return;
+        }
+
+        this.address = kpxc.getFormActionUrl(await this.combinationFor(beside));
+        this.answer = answer;
+        await this.showList(beside);
     }
 }
 
@@ -267,6 +313,10 @@ const kpxcUserAutocomplete = new CredentialAutocomplete();
 class CodeAutocomplete extends CredentialAutocomplete {
     hint() {
         return tr('fillHintCode');
+    }
+
+    async combinationFor(field) {
+        return this.combinationOf(field);
     }
 
     combinationOf(field) {
@@ -306,8 +356,13 @@ class CodeAutocomplete extends CredentialAutocomplete {
     }
 
     async pick(uuid) {
-        const { input: field, codeFields: fields, chosen } = this;
+        const field = this.input;
         this.closeList();
+        await this.fill(field, uuid);
+    }
+
+    async fill(field, uuid) {
+        const { codeFields: fields, chosen } = this;
         const combination = this.combinationOf(field);
         if (this.sendsElsewhere(combination)) {
             await this.open(field, { chosen });
@@ -323,6 +378,7 @@ class CodeAutocomplete extends CredentialAutocomplete {
 
         await sendMessage('page_set_login_id', uuid);
         fields.at(-1)?.focus();
+        await this.tellNotTaken(field, fields.map((box, i) => ({ field: box, value: fields.length === 1 ? answer.totp : answer.totp[i], part: FillPart.TOTP })), { uuid });
     }
 }
 

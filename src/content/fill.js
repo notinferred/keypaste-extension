@@ -17,30 +17,78 @@ kpxcFill.partFor = function(combination) {
     return fillFor(shown(combination?.username), shown(combination?.password));
 };
 
-// The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept. Gives the
-// state a list shows when keypaste released nothing, and nothing once filled.
+// How long a page has to take, clear or change what was filled before keypaste looks at its fields.
+const TAKING_MS = 500;
+
+// The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept. Gives what
+// it put in which fields, or as refused the state a list shows when keypaste released nothing.
 kpxcFill.fillPicked = async function(combination, uuid, { listedFor } = {}) {
     if (!combination || !uuid) {
-        return 'cannot-fill';
+        return { refused: 'cannot-fill' };
     }
 
     const part = kpxcFill.partFor(combination);
     if (part === FillPart.USERNAME && !combination.username) {
-        return 'cannot-fill';
+        return { refused: 'cannot-fill' };
     }
 
     kpxc.submitUrl = kpxc.getFormActionUrl(combination);
     const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, part, ...(listedFor ? [ listedFor ] : []) ]);
     if (login?.uuid !== uuid) {
-        return login?.locked ? 'locked' : 'not-filled';
+        return { refused: login?.locked ? 'locked' : 'not-filled' };
     }
 
     await sendMessage('page_set_login_id', uuid);
-    await kpxcFill.fillLogin(combination, login);
+    const given = await kpxcFill.fillLogin(combination, login);
     // The field may have stopped taking what was asked, or the login may have nothing for it.
-    if (combination.asked && !(combination.username ?? combination.password).value) {
-        return 'cannot-fill';
+    return given.length === 0 && combination.asked ? { refused: 'cannot-fill' } : { given };
+};
+
+// The field that stands where one was filled: itself, or, where the page drew its form again, the one drawn in its place.
+kpxcFill.standInFor = function(field) {
+    return field.isConnected ? field : Array.from(document.querySelectorAll('input')).find(input => areNamedNodeMapsEqual(field.attributes, input.attributes));
+};
+
+// Whether a field holds what was filled, or need not: one that is gone, hidden or closed took it and the page moved on. A site may
+// write a username its own way, and a phone number without its country's.
+const holdsFilled = function({ field, value, part }) {
+    const now = kpxcFill.standInFor(field);
+    if (!now || now.disabled || now.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false || now.value === value) {
+        return true;
     }
+
+    if (part === FillPart.TOTP) {
+        return now.value.replace(/[\s-]/g, '') === value;
+    }
+
+    const [ shown, filled ] = [ now.value, value ].map(plainName);
+    return part === FillPart.USERNAME && shown !== '' && (shown === filled || isPhoneNumber(now.value) && isPhoneNumber(value) && filled.endsWith(shown));
+};
+
+/**
+ * Which of what was filled the page did not take, once it has had a moment. The person's next act ends the wait, since what they type or
+ * send changes the fields: one that types says no more, as they are filling the field themselves.
+ */
+kpxcFill.notTaken = async function(given) {
+    let typed = false;
+    const waited = new Promise(resolve => setTimeout(resolve, TAKING_MS));
+    const looking = new AbortController();
+    const acted = new Promise(resolve => {
+        for (const event of [ 'keydown', 'pointerdown' ]) {
+            window.addEventListener(event, e => {
+                if (e.isTrusted) {
+                    typed = event === 'keydown' && e.key !== 'Enter' && e.key !== 'Tab';
+                    resolve();
+                }
+            }, { capture: true, signal: looking.signal });
+        }
+    });
+    await Promise.race([ waited, acted ]);
+    looking.abort();
+    const missing = given.filter(filled => !holdsFilled(filled));
+    // Said once the act is over, whose click would close the list again.
+    await waited;
+    return typed ? [] : missing;
 };
 
 /**
@@ -73,7 +121,8 @@ kpxcFill.fillContinued = async function(field, { iconType, chosen }) {
     }
 
     kpxcUserAutocomplete.closeList();
-    await kpxcFill.fillLogin(combination, login);
+    const given = await kpxcFill.fillLogin(combination, login);
+    kpxcUserAutocomplete.tellNotTaken(field, given, { uuid: login.uuid });
     return true;
 };
 
@@ -92,19 +141,24 @@ kpxcFill.fillFromPopup = async function(uuid, listedFor = {}) {
 
     kpxcUserAutocomplete.closeList();
     const { combination } = kpxcFill.popupForm();
-    const refused = await kpxcFill.fillPicked(combination, uuid, { listedFor });
+    const { refused, given } = await kpxcFill.fillPicked(combination, uuid, { listedFor });
     if (refused) {
         kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
+        return;
     }
+
+    await kpxcUserAutocomplete.tellNotTaken(combination.password ?? combination.username, given, { uuid });
 };
 
 /**
  * Fills one released login into a form
  * @param {Object} combination  The form's username and password fields
  * @param {Object} login        The login keypaste released: login, password, name and uuid
+ * @returns {Array}             What was put where, each { field, value, part }
  */
 kpxcFill.fillLogin = async function(combination, login) {
     const usernameValue = login.login;
+    const given = [];
 
     // Additional checks
     checkIdenticalPasswordFields(combination);
@@ -122,14 +176,20 @@ kpxcFill.fillLogin = async function(combination, login) {
 
         await kpxcFill.setValueWithChange(combination.password, login.password, takesPassword);
         await kpxc.setPasswordFilled(combination.password.value === login.password);
+        given.push({ field: combination.password, value: login.password, part: FillPart.PASSWORD });
     }
 
-    if (combination.username && usernameValue && combination.username !== combination.password &&
-        (!combination.username.value || combination.username.value !== usernameValue)) {
-        await kpxcFill.setValueWithChange(combination.username, usernameValue);
+    if (combination.username && usernameValue && combination.username !== combination.password && !combination.username.readOnly) {
+        if (combination.username.value !== usernameValue) {
+            await kpxcFill.setValueWithChange(combination.username, usernameValue);
+        }
+        given.push({ field: combination.username, value: usernameValue, part: FillPart.USERNAME });
     }
 
-    await kpxcFill.performAutoSubmit(combination, false);
+    if (given.every(holdsFilled)) {
+        await kpxcFill.performAutoSubmit(combination, false);
+    }
+    return given;
 };
 
 // Performs Auto-Submit. If filling single credentials is enabled, a 5 second timeout will be needed for fill

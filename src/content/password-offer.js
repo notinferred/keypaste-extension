@@ -23,6 +23,9 @@ const SEPARATORS = { '.': 'generatorPoint', '_': 'generatorLine', ',': 'generato
 const START = Object.freeze({ passphrase: false, length: 20, upper: true, lower: true, digits: true, symbols: true, noLookalikes: false,
     words: 6, separator: '.', capitals: false, number: false });
 
+// The states of a password that is made but not in the page.
+const NOT_IN = [ 'not-taken', 'page-changed' ];
+
 const clamp = (value, { min, max }) => Math.min(max, Math.max(min, value));
 
 /**
@@ -111,8 +114,8 @@ class PasswordOffer extends Autocomplete {
     }
 
     // The fields Apply fills: the one asked in, with its confirmation or the new password it repeats, where the page shows neither as text
-    // and the other holds nothing of its own, since sites mark unrelated secrets as new passwords too.
-    formFor(field) {
+    // and the other holds nothing of its own, since sites mark unrelated secrets as new passwords too. tried is a password Apply put in before.
+    formFor(field, { tried } = {}) {
         const { newField, confirmField } = kpxcNewPassword.formOf(field);
         if (field !== newField && field !== confirmField) {
             return { newField: field };
@@ -120,7 +123,7 @@ class PasswordOffer extends Autocomplete {
 
         const other = field === newField ? confirmField : newField;
         const takesBoth = [ newField, confirmField ].every(input => input?.getLowerCaseAttribute('type') === 'password')
-            && kpxcNewPassword.sharesPassword(other, field) && [ '', field.value ].includes(other.value);
+            && kpxcNewPassword.sharesPassword(other, field) && [ '', field.value, tried ].includes(other.value);
         return takesBoth ? { newField, confirmField } : { newField: field };
     }
 
@@ -216,7 +219,7 @@ class PasswordOffer extends Autocomplete {
     }
 
     get canApply() {
-        return this.offer.state === 'done' && !this.waiting && !this.keeping;
+        return [ 'done', ...NOT_IN ].includes(this.offer.state) && !this.waiting && !this.keeping;
     }
 
     draw() {
@@ -256,6 +259,10 @@ class PasswordOffer extends Autocomplete {
 
     drawBody() {
         const { state, adjustable } = this.offer;
+        if (NOT_IN.includes(state)) {
+            return [ this.drawNotice(this.noticeRow(state)) ];
+        }
+
         if (state !== 'done' && !adjustable) {
             return [ this.drawStatus(this.statusRow(state)) ];
         }
@@ -278,6 +285,14 @@ class PasswordOffer extends Autocomplete {
             body.push(this.link('settings', tr('generatorChange'), () => this.goTo('settings')));
         }
         return body;
+    }
+
+    // Why the password did not go in, with the ways on, and never the password itself.
+    noticeRow(state) {
+        const again = { text: tr('loginListTryAgain'), act: state === 'not-taken' ? 'apply' : 'reopen' };
+        const copy = navigator.clipboard ? { text: tr('generatorCopyPassword'), act: 'copy' } : { text: tr('loginListOpenKeypaste'), act: 'open' };
+        return { icon: 'alert-triangle', title: tr(state === 'not-taken' ? 'generatorNotTaken' : 'generatorPageChanged'), buttons: [ { ...copy, primary: true }, again ],
+            text: this.told || tr(navigator.clipboard ? 'generatorCopyAndPaste' : 'generatorInHistory') };
     }
 
     statusRow(state) {
@@ -364,7 +379,7 @@ class PasswordOffer extends Autocomplete {
 
     drawActions() {
         const actions = kpxcUI.createElement('div', 'kpxcPopup-actions');
-        const showsSettings = this.offer.state === 'done' || this.offer.adjustable;
+        const showsSettings = this.offer.state === 'done' || this.offer.adjustable && !NOT_IN.includes(this.offer.state);
         if (this.level === 'settings' && showsSettings) {
             actions.append(this.link('more', tr('generatorMore'), () => this.goTo('more')));
         }
@@ -542,7 +557,7 @@ class PasswordOffer extends Autocomplete {
             // Not disabled, which would take the keyboard from it.
             this.part(name)?.setAttribute('aria-disabled', String(!this.canApply));
         }
-        const ready = this.canApply && this.level === 'ready';
+        const ready = this.canApply && this.offer.state === 'done' && this.level === 'ready';
         this.announcer.textContent = ready && this.canFill ? tr(this.offer.adjustable ? 'generatorReadySettings' : 'generatorReady') : '';
     }
 
@@ -563,6 +578,8 @@ class PasswordOffer extends Autocomplete {
         } else if (act === 'pair') {
             this.closeList();
             await sendMessage('open_options');
+        } else if (act === 'reopen') {
+            await this.open(this.input, { chosen: this.chosen });
         } else if (act === 'open') {
             this.closeList();
             await sendMessage('open_keypaste', [ 'open' ]);
@@ -608,18 +625,17 @@ class PasswordOffer extends Autocomplete {
 
     // Whether the fields the popup was opened for are still the new password and its confirmation, which the page may have changed.
     // Asked once the popup has closed, since a field it covers is not seen.
-    stillFills({ newField, confirmField }) {
-        const now = this.formFor(newField);
+    stillFills({ newField, confirmField }, password) {
+        const now = this.formFor(newField, { tried: password });
         return this.stillNew(newField) && now.newField === newField && now.confirmField === confirmField;
     }
 
     // Fills the password and its confirmation, then has keypaste keep it as a draft login, which the bar can cancel.
     async use() {
-        const { form } = this;
-        const { password } = this.offer;
+        const { form, offer } = this;
+        const { password } = offer;
         if (!this.stillNew(form.newField)) {
-            this.closeList();
-            kpxcUI.createNotification('warning', tr('generatorPageChanged'));
+            await this.tellNotIn('page-changed', form, offer);
             return;
         }
 
@@ -630,19 +646,42 @@ class PasswordOffer extends Autocomplete {
 
         const username = kpxcNewPassword.usernameFor(form.newField)?.value ?? '';
         this.closeList();
-        if (!this.stillFills(form)) {
-            kpxcUI.createNotification('warning', tr('generatorPageChanged'));
+        if (!this.stillFills(form, password)) {
+            await this.tellNotIn('page-changed', form, offer);
             return;
         }
 
-        for (const field of [ form.newField, form.confirmField ].filter(Boolean)) {
+        const fields = [ form.newField, form.confirmField ].filter(Boolean);
+        for (const field of fields) {
             await kpxcFill.setValueWithChange(field, password);
             kpxcForm.chosenByPerson.add(field);
             kpxcForm.noteFilled(field);
         }
 
+        const missing = await kpxcFill.notTaken(fields.map(field => ({ field, value: password, part: FillPart.PASSWORD })));
+        if (missing.length > 0) {
+            fields.forEach(field => kpxcForm.chosenByPerson.delete(field));
+            await this.tellNotIn('not-taken', form, offer);
+            return;
+        }
+
         const kept = await sendMessage('keep_draft', [ username, generated ]);
         kpxcSaveBar.showDraft(kept?.state === 'done' && kept.written === 'drafted');
+    }
+
+    // Opens the popup again on why the password on offer is not in the page, which Copy still gives.
+    async tellNotIn(state, form, offer) {
+        this.closeList();
+        const field = kpxcFill.standInFor(form.newField);
+        if (!field || fieldMenus().some(menu => menu.isOpen())) {
+            kpxcUI.createNotification('warning', `${tr(state === 'not-taken' ? 'generatorNotTaken' : 'generatorPageChanged')}. ${tr('generatorInHistory')}`);
+            return;
+        }
+
+        this.form = { ...form, newField: field };
+        this.level = 'ready';
+        this.offer = { ...offer, state };
+        await this.showList(field);
     }
 
     async copy() {

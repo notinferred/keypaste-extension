@@ -50,7 +50,7 @@ test('Apply has keypaste keep the password on screen, fills it into the field an
 
     await expect.poll(() => values(page)).toEqual([ 'dana@example.com', 'another-Made-up-1', 'another-Made-up-1' ]);
     expect(await sentWith(page, 'use_generated')).toEqual([ [ 'held-2' ] ]);
-    expect(await sentWith(page, 'keep_draft')).toEqual([ [ 'dana@example.com', 'history-1' ] ]);
+    await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ 'dana@example.com', 'history-1' ] ]);
     await expect(page.locator('.kpxc-bar')).toContainText(message('barDraftKept'));
 
     await settle(page);
@@ -95,7 +95,7 @@ test('An older keypaste offers the password it kept already, with no settings to
     await press(page, 'generatorApply');
     await expect.poll(() => values(page)).toEqual([ '', GENERATED.password, GENERATED.password ]);
     expect(await sentWith(page, 'use_generated')).toEqual([]);
-    expect(await sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
+    await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
 });
 
 test('The settings open in the popup, and each choice asks keypaste for a password made with it', async ({ page }) => {
@@ -353,7 +353,7 @@ test('Copy keeps the password once and says it was copied, and Apply then keeps 
     await press(page, 'generatorApply');
     await expect.poll(() => values(page)).toEqual([ '', HELD.password, HELD.password ]);
     expect(await sentWith(page, 'use_generated')).toEqual([ [ 'held-1' ] ]);
-    expect(await sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
+    await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
 });
 
 test('While keypaste is locked the popup says it is waiting for keypaste until the password comes', async ({ page }) => {

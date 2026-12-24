@@ -191,6 +191,10 @@ class Autocomplete {
             return this.drawChoice(row);
         }
 
+        if (row.kind === 'notice') {
+            return this.drawNotice(row);
+        }
+
         return row.kind === 'footer' ? this.drawFooter(row) : this.drawStatus(row);
     }
 
@@ -228,6 +232,25 @@ class Autocomplete {
 
         status.addEventListener('mousedown', e => e.stopPropagation());
         return status;
+    }
+
+    // What went wrong with a fill, with the ways on.
+    drawNotice(row) {
+        const notice = kpxcUI.createElement('div', 'kpxcAutocomplete-notice', { role: 'alert' });
+        const words = kpxcUI.createElement('div', 'kpxcAutocomplete-notice__words');
+        words.append(kpxcUI.createElement('div', 'kpxcAutocomplete-notice__title', {}, row.title), kpxcUI.createElement('div', '', {}, row.text));
+        const buttons = kpxcUI.createElement('div', 'kpxcAutocomplete-notice__buttons');
+        for (const { text, act, primary } of row.buttons) {
+            const button = kpxcUI.createElement('button', `kpxcAutocomplete-button${primary ? ' kpxcAutocomplete-button--primary' : ''}`, { type: 'button' }, text);
+            // The page's field keeps the keyboard, which the button would give back.
+            button.addEventListener('mousedown', e => e.preventDefault());
+            buttons.append(this.answering(button, button, { kind: 'button', text, act }));
+        }
+        words.append(buttons);
+        const icon = createIcon(row.icon);
+        icon.classList.toggle('kpxcAutocomplete-status__warn', row.icon === 'alert-triangle');
+        notice.append(icon, words);
+        return notice;
     }
 
     drawFooter(row) {

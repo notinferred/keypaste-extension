@@ -91,6 +91,9 @@
     "codeNotFilled": {
         "message": "No code filled. keypaste gave none for this field."
     },
+    "codeNotTaken": {
+        "message": "The site didn't take the code"
+    },
     "credentialsBlockedInIframe": {
         "message": "keypaste doesn't fill this frame.",
         "description": "The page's list in a frame keypaste is never asked about: a sandboxed or http frame, or one from another site while keypaste can't decide frames."
@@ -183,6 +186,37 @@
     "fillHintCode": {
         "message": "Fill code",
         "description": "As fillHint, in a one-time code field."
+    },
+    "fillNotTaken": {
+        "message": "The site didn't take the login"
+    },
+    "fillTryOrCopy": {
+        "message": "Try again, or copy it from keypaste and paste it."
+    },
+    "fillOnlyName": {
+        "message": "Only the $1 was filled",
+        "description": "$1 is email or username."
+    },
+    "fillEmail": {
+        "message": "email"
+    },
+    "fillUsername": {
+        "message": "username"
+    },
+    "fillPasswordNotTaken": {
+        "message": "The site didn't take the password."
+    },
+    "fillPassword": {
+        "message": "Fill password"
+    },
+    "fillOnlyPassword": {
+        "message": "Only the password was filled"
+    },
+    "fillNameNotTaken": {
+        "message": "The site didn't take the username."
+    },
+    "fillOpenLogin": {
+        "message": "Open in keypaste"
     },
     "generatorAsking": {
         "message": "Asking keypaste for a password…"
@@ -653,7 +687,7 @@
         "message": "keypaste didn't make a password. Try again."
     },
     "generatorPageChanged": {
-        "message": "The page changed, so nothing was filled."
+        "message": "The page changed, so nothing was filled"
     },
     "generatorPassphraseRefused": {
         "message": "This site can't take this passphrase. Change it, or choose Password."
@@ -684,6 +718,18 @@
     },
     "generatorCopyShort": {
         "message": "Copy"
+    },
+    "generatorNotTaken": {
+        "message": "The site didn't take the password"
+    },
+    "generatorCopyAndPaste": {
+        "message": "Copy it and paste it yourself."
+    },
+    "generatorInHistory": {
+        "message": "It is in keypaste's generator history."
+    },
+    "generatorCopyPassword": {
+        "message": "Copy password"
     },
     "contextMenuFillLogin": {
         "message": "Fill login",

@@ -1,0 +1,200 @@
+import { test, expect, Page } from '@playwright/test';
+import { iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
+
+const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
+const SIGN_IN = `<form onsubmit="return false"><input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}><button>Sign in</button></form><input id="search" ${FIELD}>`;
+const SIGN_UP = `<form onsubmit="return false"><input id="email" type="email" ${FIELD}><input id="new" type="password" autocomplete="new-password" ${FIELD}><input id="confirm" type="password" autocomplete="new-password" ${FIELD}></form>`;
+const LOGIN = { name: 'Site', login: 'dana@site.test', uuid: '0123456789abcdef0123456789abcdef', vault: '' };
+const ANSWERS = {
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'generator', 'saves' ] },
+    list_logins: { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [], entries: [ LOGIN ] },
+    fill_login: { ...LOGIN, password: 's3cret' },
+    fill_totp: { state: 'done', totp: '482913' },
+    generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g', adjustable: true, bits: 119, limits: '' },
+    use_generated: { state: 'done', generated: 'kept' },
+    keep_draft: { state: 'done', written: 'drafted' },
+};
+const POPUP = '.kpxcAutocomplete-container--visible';
+const icon = (page: Page, i = 0) => page.locator('.kpxc-username-icon').nth(i);
+const fillByIcon = async (page: Page) => {
+    await iconSettled(page);
+    await icon(page).click();
+};
+// A page's script that answers what is put in a field.
+const onInput = (page: Page, id: string, act: string) => page.evaluate(([ id, act ]) => {
+    document.getElementById(id)!.addEventListener('input', () => setTimeout(new Function('field', act).bind(null, document.getElementById(id)), 50));
+}, [ id, act ]);
+const clears = (page: Page, id: string) => onInput(page, id, 'field.value = ""');
+const press = async (page: Page, name: string) => {
+    await settle(page);
+    await page.getByRole('button', { name, exact: true }).click();
+};
+// Long enough for keypaste to have looked at the fields and said what it had to.
+const looked = (page: Page) => page.waitForTimeout(700);
+
+test('A login the site cleared is said beside the field, and Try again fills it', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    await page.evaluate(() => {
+        let refusals = 2;
+        for (const field of document.querySelectorAll<HTMLInputElement>('#user, #pass')) {
+            field.addEventListener('change', () => setTimeout(() => refusals-- > 0 && document.querySelectorAll<HTMLInputElement>('form input').forEach(f => (f.value = '')), 50), { once: true });
+        }
+    });
+    await fillByIcon(page);
+    await expect(page.locator(POPUP)).toContainText(message('fillNotTaken'));
+    await expect(page.locator(POPUP)).not.toContainText('s3cret');
+    await press(page, message('loginListTryAgain'));
+    await expect(page.locator('#pass')).toHaveValue('s3cret');
+    await looked(page);
+    await expect(page.locator(POPUP)).toHaveCount(0);
+});
+
+test('A login the site did not take opens in keypaste, where keypaste can', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    await clears(page, 'user');
+    await clears(page, 'pass');
+    await fillByIcon(page);
+    await press(page, message('fillOpenLogin'));
+    expect(await sentWith(page, 'open_keypaste')).toEqual([ [ 'login', LOGIN.uuid ] ]);
+
+    await loadSite(page, SIGN_IN, { ...ANSWERS, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued' ] } });
+    await clears(page, 'user');
+    await clears(page, 'pass');
+    await fillByIcon(page);
+    await expect(page.locator(POPUP)).toContainText(message('fillNotTaken'));
+    await expect(page.getByRole('button', { name: message('fillOpenLogin') })).toHaveCount(0);
+});
+
+test('Where only the email was filled, Fill password asks for and fills the password alone', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    await page.evaluate(() => {
+        const pass = document.getElementById('pass') as HTMLInputElement;
+        pass.addEventListener('change', () => setTimeout(() => (pass.value = ''), 50), { once: true });
+    });
+    await fillByIcon(page);
+    await expect(page.locator(POPUP)).toContainText(message('fillOnlyName', [ message('fillEmail') ]));
+    await press(page, message('fillPassword'));
+    await expect(page.locator('#pass')).toHaveValue('s3cret');
+    expect((await sentWith(page, 'fill_login')).map(args => args[2])).toEqual([ 'both', 'password' ]);
+});
+
+test('Where only the password was filled, the notice says so', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    await clears(page, 'user');
+    await fillByIcon(page);
+    await expect(page.locator(POPUP)).toContainText(message('fillOnlyPassword'));
+});
+
+// What the page makes of the login it was given, without having refused it.
+for (const [ what, id, act ] of [
+    [ 'writes the address in capitals', 'user', 'field.value = field.value.toUpperCase()' ],
+    [ 'hides the username for the next step', 'user', 'field.value = ""; field.style.display = "none"' ],
+    [ 'takes the form away', 'pass', 'field.form.remove()' ],
+    [ 'closes the field while it signs in', 'pass', 'field.value = ""; field.disabled = true' ],
+    [ 'draws the field again with its value', 'pass', 'const again = field.cloneNode(); again.value = field.value; field.replaceWith(again)' ],
+] as const) {
+    test(`A page that ${what} has taken the login`, async ({ page }) => {
+        await loadSite(page, SIGN_IN, ANSWERS);
+        await onInput(page, id, act);
+        await fillByIcon(page);
+        await expect.poll(async () => (await sentWith(page, 'fill_login')).length).toBe(1);
+        await looked(page);
+        await expect(page.locator(POPUP)).toHaveCount(0);
+        await expect(page.locator('.kpxc-notification')).toHaveCount(0);
+    });
+}
+
+test('A phone number the page writes its own way is taken', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { ...ANSWERS, fill_login: { ...LOGIN, login: '+1 415 555 0134', password: 's3cret' } });
+    await onInput(page, 'user', 'field.value = "(415) 555-0134"');
+    await fillByIcon(page);
+    await expect(page.locator('#user')).toHaveValue('(415) 555-0134');
+    await looked(page);
+    await expect(page.locator(POPUP)).toHaveCount(0);
+});
+
+test('A field drawn again empty did not take the password, and the notice stands beside the new one', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    await onInput(page, 'pass', 'field.isConnected && field.replaceWith(Object.assign(field.cloneNode(), { value: "" }))');
+    await fillByIcon(page);
+    await expect(page.locator(POPUP)).toContainText(message('fillOnlyName', [ message('fillEmail') ]));
+});
+
+test('What the person types or sends after a fill is not held against the page', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    await page.evaluate(() => document.querySelector('form')!.addEventListener('submit', () => ((document.getElementById('pass') as HTMLInputElement).value = '')));
+    await fillByIcon(page);
+    await expect(page.locator('#pass')).toHaveValue('s3cret');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await looked(page);
+    await expect(page.locator(POPUP)).toHaveCount(0);
+
+    await fillByIcon(page);
+    await expect(page.locator('#pass')).toHaveValue('s3cret');
+    await page.locator('#pass').press('Backspace');
+    await looked(page);
+    await expect(page.locator(POPUP)).toHaveCount(0);
+});
+
+test('Once the person has gone to another field, the notice leaves them the keyboard', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    await clears(page, 'pass');
+    await fillByIcon(page);
+    await expect.poll(async () => (await sentWith(page, 'fill_login')).length).toBe(1);
+    await expect(page.locator('#pass')).toHaveValue('');
+    await page.locator('#search').click();
+    await expect(page.locator('.kpxc-notification')).toContainText(message('fillOnlyName', [ message('fillEmail') ]));
+    await expect(page.locator('#search')).toBeFocused();
+});
+
+test('A one-time code the site cleared is said, and Try again fills it', async ({ page }) => {
+    await loadSite(page, `<input id="code" autocomplete="one-time-code" ${FIELD}>`, ANSWERS);
+    await page.evaluate(() => {
+        const code = document.getElementById('code') as HTMLInputElement;
+        code.addEventListener('change', () => setTimeout(() => (code.value = ''), 50), { once: true });
+    });
+    await icon(page).click();
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await expect(page.locator(POPUP)).toContainText(message('codeNotTaken'));
+    await press(page, message('loginListTryAgain'));
+    await expect(page.locator('#code')).toHaveValue('482913');
+});
+
+const APPLY = `${message('generatorApply')}, ${message('generatorFillsBoth')}`;
+
+test('A password the site cleared is said without being shown, keeps no draft and offers no save', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'The test driver gives Firefox no clipboard permission');
+    await page.context().grantPermissions([ 'clipboard-read', 'clipboard-write' ]);
+    await loadSite(page, SIGN_UP, ANSWERS);
+    await clears(page, 'new');
+    await page.locator('#new').click();
+    await press(page, APPLY);
+    const popup = page.locator(POPUP);
+    await expect(popup).toContainText(message('generatorNotTaken'));
+    expect(await popup.innerHTML()).not.toContain('made-up-by-keypaste');
+    expect(await sentWith(page, 'keep_draft')).toEqual([]);
+    await press(page, message('generatorCopyPassword'));
+    await expect(popup).toContainText(message('generatorCopied'));
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('made-up-by-keypaste');
+    expect(await sentWith(page, 'use_generated')).toEqual([ [ 'g' ] ]);
+    await page.locator('#confirm').press('Enter');
+    await looked(page);
+    expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
+    await expect(page.locator('.kpxc-bar')).toHaveCount(0);
+});
+
+test('Try again puts the same password in, and only then is its draft kept', async ({ page }) => {
+    await loadSite(page, SIGN_UP, ANSWERS);
+    await page.evaluate(() => {
+        const field = document.getElementById('new') as HTMLInputElement;
+        field.addEventListener('change', () => setTimeout(() => (field.value = ''), 50), { once: true });
+    });
+    await page.locator('#new').click();
+    await press(page, APPLY);
+    await expect(page.locator(POPUP)).toContainText(message('generatorNotTaken'));
+    await press(page, message('loginListTryAgain'));
+    await expect(page.locator('#new')).toHaveValue('made-up-by-keypaste');
+    await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ '', 'kept' ] ]);
+    expect(await sentWith(page, 'generate_password')).toHaveLength(1);
+});
