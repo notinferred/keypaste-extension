@@ -64,7 +64,7 @@ test('The bar offers to save a new login, update the one that matches, choose am
     expect(await offerFor(page, 'new', 'dana', { state: 'disconnected' })).toBeNull();
 });
 
-test('A submitted login is offered once, to the tab\'s top frame, and its password goes to keypaste only with the person\'s answer', async ({ page }) => {
+test('A submitted login is offered to each page of the tab\'s top frame until it is answered, and its password goes to keypaste only with the answer', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
         const written = [];
         keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ] });
@@ -74,14 +74,16 @@ test('A submitted login is offered once, to the tab\'s top frame, and its passwo
         const offer = await page.takeSaveOffer(TAB, [], SENDER);
         const again = await page.takeSaveOffer(TAB, [], SENDER);
         const answered = await page.answerSaveOffer(TAB, [ offer.id, 'update' ]);
+        const afterwards = await page.takeSaveOffer(TAB, [], SENDER);
         const twice = await page.answerSaveOffer(TAB, [ offer.id, 'update' ]);
-        return { fromFrame, offer, again, answered, twice, written, held: page.submittedLogins.has(TAB.id) };
+        return { fromFrame, offer, again, answered, afterwards, twice, written, held: page.submittedLogins.has(TAB.id) };
     }, { TAB, SENDER });
 
     expect(result.fromFrame).toBeNull();
     expect(result.offer).toMatchObject({ site: 'example.com', username: 'dana', offer: 'update', count: 1 });
     expect(JSON.stringify(result.offer)).not.toContain('new-password-9');
-    expect(result.again).toBeNull();
+    expect(result.again).toEqual(result.offer);
+    expect(result.afterwards).toBeNull();
     expect(result.written).toEqual([ [ 'set-login', TAB.url, 'https://app.example.com/password', { login: 'dana', password: 'new-password-9', answer: 'update', uuid: 'uuid-1' } ] ]);
     expect(result.answered).toEqual({ state: 'done', written: 'updated', uuid: 'uuid-1' });
     expect(result.twice).toEqual({ state: 'refused' });
@@ -167,6 +169,122 @@ test('The extension asks keypaste for a site\'s login names at most three times 
         return lookups;
     }, { TAB, SENDER });
     expect(asked).toBe(3);
+});
+
+test('Past three lookups a minute, the names keypaste last gave decide the offer, until it writes, locks, unlocks or disconnects', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        let lookups = 0;
+        keepass.listLogins = async () => (lookups++, { state: 'unlocked', site: 'example.com', entries: [ { login: 'sam', name: 'App', uuid: 'uuid-1' } ] });
+        keepass.writeLogin = async () => ({ state: 'done', written: 'saved', uuid: 'uuid-2' });
+        const send = async (username) => {
+            await page.rememberSubmittedLogin(TAB, [ { username, password: 'typed-1', kind: 'login' } ], SENDER);
+            return page.takeSaveOffer(TAB, [], SENDER);
+        };
+        await send('dana');
+        await send('dana');
+        await send('dana');
+        const fourth = await send('dana');
+        const known = await send('sam');
+        const other = await send('kim');
+        await page.answerSaveOffer(TAB, [ other.id, 'save' ]);
+        const saved = await send('kim');
+        const names = [];
+        for (const change of [
+            () => keepassClient.onNativeMessage({ action: 'database-locked' }),
+            () => keepassClient.onNativeMessage({ action: 'database-unlocked' }),
+            () => page.undoLogin(TAB, [ 'uuid-2' ]),
+            () => page.keepDraft(TAB, [ 'kim', 'history-1' ], SENDER),
+            () => page.discardDraft(TAB, [], SENDER),
+        ]) {
+            page.lookups.clear();
+            await send('kim');
+            const before = page.siteNames.size;
+            page.lastWrites.set(TAB.id, { url: TAB.url, uuid: 'uuid-2', at: Date.now() });
+            await change();
+            names.push([ before, page.siteNames.size ]);
+        }
+        return { fourth: fourth.offer, known, other: other.offer, saved, names };
+    }, { TAB, SENDER });
+    expect(result).toEqual({ fourth: 'save', known: null, other: 'save', saved: null, names: Array(5).fill([ 1, 0 ]) });
+});
+
+test('An offer keypaste was still asked about is not given once its login was dropped or replaced', async ({ page }) => {
+    const given = await page.evaluate(async ({ TAB, SENDER }) => {
+        const during = async (id, change) => {
+            const tab = { ...TAB, id };
+            let answer;
+            keepass.listLogins = () => new Promise(resolve => (answer = resolve));
+            await page.rememberSubmittedLogin(tab, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
+            const offer = page.takeSaveOffer(tab, [], SENDER);
+            await change(tab);
+            answer({ state: 'unlocked', site: 'example.com', entries: [] });
+            return (await offer)?.offer ?? null;
+        };
+        return [
+            await during(21, () => {}),
+            await during(22, () => keepassClient.onNativeMessage({ action: 'database-locked' })),
+            await during(23, (tab) => tabs.onRemoved(tab.id, {})),
+            await during(24, (tab) => tabs.onUpdated(tab.id, { url: 'https://evil.test/' }, tab)),
+            await during(25, (tab) => page.rememberSubmittedLogin(tab, [ { username: 'sam', password: 'typed-2', kind: 'new' } ], SENDER)),
+        ];
+    }, { TAB, SENDER });
+    expect(given).toEqual([ 'save', null, null, null, null ]);
+});
+
+test('A login saved from one tab is never offered in another from the names kept before it', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const entries = [];
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [ ...entries ] });
+        keepass.writeLogin = async () => (entries.push({ login: 'dana', name: 'App', uuid: 'uuid-1' }), { state: 'done', written: 'saved', uuid: 'uuid-1' });
+        const send = async (id) => {
+            await page.rememberSubmittedLogin({ ...TAB, id }, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
+            return page.takeSaveOffer({ ...TAB, id }, [], SENDER);
+        };
+        await send(21);
+        await send(21);
+        await send(23);
+        await send(21);
+        await page.answerSaveOffer({ ...TAB, id: 22 }, [ (await send(22)).id, 'save' ]);
+        return { waiting: (await page.takeSaveOffer({ ...TAB, id: 23 }, [], SENDER)).offer, limited: await send(21) };
+    }, { TAB, SENDER });
+    expect(result).toEqual({ waiting: 'update', limited: null });
+});
+
+test('An unanswered offer is given to five pages at most, and then its login is dropped', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [] });
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
+        const given = [];
+        for (let i = 0; i < 6; i++) {
+            given.push(Boolean(await page.takeSaveOffer(TAB, [], SENDER)));
+        }
+        return { given, held: page.submittedLogins.has(TAB.id) };
+    }, { TAB, SENDER });
+    expect(result).toEqual({ given: [ true, true, true, true, true, false ], held: false });
+});
+
+test('Offering a login again never lengthens its two minutes', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const written = [];
+        const now = Date.now;
+        const start = now();
+        const at = (ms) => (Date.now = () => start + ms);
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [] });
+        keepass.writeLogin = async (tab, args) => (written.push(args), { state: 'done' });
+        at(0);
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
+        at(60000);
+        await page.takeSaveOffer(TAB, [], SENDER);
+        at(119000);
+        const offer = await page.takeSaveOffer(TAB, [], SENDER);
+        at(121000);
+        const answered = await page.answerSaveOffer(TAB, [ offer?.id, 'save' ]);
+        const late = await page.takeSaveOffer(TAB, [], SENDER);
+        const held = page.submittedLogins.has(TAB.id);
+        Date.now = now;
+        return { offered: offer?.offer, answered, late, held, written };
+    }, { TAB, SENDER });
+    expect(result).toEqual({ offered: 'save', answered: { state: 'refused' }, late: null, held: false, written: [] });
 });
 
 test('Never for this site keeps the registrable domain, so its subdomains are not offered, and older entries move to it', async ({ page }) => {

@@ -173,6 +173,7 @@ kpxcFill.setValueWithChange = async function(field, value) {
 
     // A value keypaste filled is not one the person gave, so sending it offers no save (form.js).
     kpxcForm.chosenByPerson.delete(field);
+    kpxcForm.namesGiven.set(field, value);
 };
 
 

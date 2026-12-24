@@ -517,3 +517,18 @@ for (const field of [ '#03060C', '#F2F2F0' ]) {
         expect(colours.contrast).toBeGreaterThan(4.5);
     });
 }
+
+test('A bar whose offer is gone comes down, and one that reports a save stays', async ({ page }) => {
+    await showBar(page);
+    await page.evaluate(() => {
+        window.answers.take_save_offer = null;
+        return kpxcSaveBar.offerSubmitted();
+    });
+    await expect(updateButton(page)).toHaveCount(0);
+
+    await page.evaluate(() => {
+        kpxcSaveBar.showWritten({ state: 'done', written: 'saved', uuid: 'login-1' });
+        return kpxcSaveBar.offerSubmitted();
+    });
+    await expect(page.getByRole('button', { name: message('barUndo') })).toBeVisible();
+});

@@ -124,6 +124,7 @@ class PasswordOffer extends Autocomplete {
         for (const field of [ newField, confirmField ].filter(Boolean)) {
             await kpxcFill.setValueWithChange(field, password);
             kpxcForm.chosenByPerson.add(field);
+            kpxcForm.noteFilled(field);
         }
 
         const kept = await sendMessage('keep_draft', [ username, generated ]);
