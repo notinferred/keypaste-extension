@@ -312,7 +312,8 @@ keepassClient.verifyResponse = function(response, nonce, id) {
     }
 
     keepass.associated.hash = (keepass.associated.value) ? keepass.databaseHash : null;
-    return keepass.isAssociated();
+    // The answer stands on its own: one keypaste held through an unlock comes before the vault's hash is known again.
+    return keepass.associated.value;
 };
 
 keepassClient.verifyDatabaseResponse = function(response, nonce) {

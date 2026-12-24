@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
                     get: (defaults = {}) => Promise.resolve({ ...defaults, ...stored }),
                     set: (items) => Promise.resolve(Object.assign(stored, items)),
                 } },
-                runtime: { sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
+                runtime: { getManifest: () => ({ version: '1.0.0' }), sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
                 tabs: { sendMessage: () => Promise.resolve(), query: () => Promise.resolve([]) },
             },
         });
@@ -218,7 +218,13 @@ test('A request that may unlock names the pairing and asks to unlock, and the po
     }, { TAB });
 
     expect(result.answer).toEqual({ state: 'done', password: 'generated-1', generated: 'history-1' });
+    const { version } = result.asked[0].data;
     expect(result.asked).toEqual([ {
+        // A check first, so a relay that still holds the pairing it proved before the lock lets it go.
+        action: 'test-associate',
+        data: { action: 'test-associate', id: 'Chrome on MacBook Pro', key: 'identification-key', version },
+        waits: 1,
+    }, {
         action: 'generate-password',
         data: { url: TAB.url, passwordrules: 'minlength: 20;', minlength: '12', action: 'generate-password', id: 'Chrome on MacBook Pro', key: 'identification-key' },
         triggerUnlock: true,
@@ -489,7 +495,8 @@ test('Unlock asks for the page\'s logins naming the pairing, with the message a 
         return { asked, answer };
     }, { TAB, from });
 
-    const asked = [ { action: 'get-logins', url: TAB.url, id: 'Chrome on MacBook Pro', key: 'identification-key', triggerUnlock: true, waits: 1 } ];
+    const asked = [ { action: 'test-associate', id: 'Chrome on MacBook Pro', key: 'identification-key', waits: 1 },
+        { action: 'get-logins', url: TAB.url, id: 'Chrome on MacBook Pro', key: 'identification-key', triggerUnlock: true, waits: 1 } ];
     const list = await unlock('list');
     expect(list.asked).toEqual(asked);
     expect(list.answer).toMatchObject({ state: 'unlocked', entries: [ { login: 'dana', uuid: 'uuid-1' } ] });

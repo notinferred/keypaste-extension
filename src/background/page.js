@@ -132,9 +132,18 @@ page.listLogins = async function(tab, args = [], sender) {
 };
 
 // The toolbar popup's Unlock: asks as the page's list does, for the page of the tab it opened over, so keypaste knows which browser asks.
-page.unlockForTab = async function(tab) {
-    const url = await browser.tabs.get(tab?.id).then(found => found?.url).catch(() => undefined);
-    const { state } = await keepass.listLogins(tab, [ url ?? '', undefined, undefined, { unlock: true } ]);
+// keypaste holds a request only for a website, so over any other page, a new tab among them, it is only asked to show its unlock.
+page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
+    const url = await browser.tabs.get(tabId).then(found => found?.url).catch(() => undefined);
+    if (!/^https?:/.test(url ?? '')) {
+        if (!keepass.isConnected || !keepass.serverPublicKey) {
+            await keepass.reconnect(tab);
+        }
+        await keepass.getDatabaseHash(tab, [ false, true ]);
+        return keepass.isDatabaseClosed ? 'locked' : 'unlocked';
+    }
+
+    const { state } = await keepass.listLogins({ id: tabId }, [ url, undefined, undefined, { unlock: true } ]);
     return state;
 };
 

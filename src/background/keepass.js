@@ -170,6 +170,13 @@ keepass.askUnlocking = async function(kpAction, tab, messageData) {
     }
 
     try {
+        if (waitsOnUnlock) {
+            // keypaste 1.0.2's relay holds a request only while it has no pairing proven, and keeps one proven before keypaste locked
+            // until the next check, which a locked keypaste refuses at once.
+            await keepass.ask(kpActions.TEST_ASSOCIATE, tab, { action: kpActions.TEST_ASSOCIATE, id: pairing.id, key: pairing.key,
+                version: browser.runtime.getManifest().version });
+        }
+
         return await keepass.ask(kpAction, tab, { ...messageData, action: kpAction, id: pairing.id, key: pairing.key }, true);
     } finally {
         if (waitsOnUnlock) {

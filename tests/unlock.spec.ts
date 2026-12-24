@@ -1,0 +1,182 @@
+import { test, expect, Page } from '@playwright/test';
+import { loadSite, message, settle } from './extension-stub';
+
+const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
+const FORM = `<form onsubmit="event.preventDefault()"><input id="username" autocomplete="username" ${FIELD}><input id="password" type="password" ${FIELD}></form>`;
+const URL_ = 'https://site.test/';
+
+// The real background scripts with real boxes, over a relay that answers as keypaste 1.0.2's does: one request at a time, database-unlocked before the first answer after a lock, _paired kept over a lock.
+const background = async (bg: Page, site: Page | null, { locked = true, tabUrl = URL_ } = {}) => {
+    await bg.route('https://background.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>b</title>' }));
+    await bg.goto('https://background.test/');
+    await bg.exposeFunction('toTab', async (m: unknown) => site?.evaluate(m => { window.runtimeListeners.forEach(l => l(m)); }, m));
+    await bg.addScriptTag({ path: 'src/common/global.js' });
+    await bg.evaluate(({ tabUrl }) => {
+        const stored = { keyRing: { H: { id: 'Chrome', key: 'idkey', hash: 'H' } } };
+        const listeners = [];
+        Object.assign(window, {
+            errors: [], tr: k => k, logError: e => window.errors.push(String(e)), debugLogMessage: () => {}, browserAction: { showDefault: () => {}, show: () => {} },
+            nativeListeners: listeners, relay: { locked: true, paired: null, told: false, held: [], knocks: 0, log: [], queue: Promise.resolve() },
+            browser: {
+                storage: { local: { get: async d => ({ ...(typeof d === 'object' ? d : {}), ...stored }), set: async i => Object.assign(stored, i) } },
+                runtime: { getManifest: () => ({ version: '1.0.3' }), lastError: null, sendMessage: async () => {},
+                    connectNative: () => ({ postMessage: r => window.relayTake(r), disconnect() {}, onMessage: { addListener: l => listeners.push(l) }, onDisconnect: { addListener() {} } }) },
+                tabs: { get: async id => ({ id, url: tabUrl }), sendMessage: async (id, m) => { await window.toTab(m); }, query: async q => (q.currentWindow ? [ { id: 7 } ] : []) },
+            },
+        });
+    }, { tabUrl });
+    for (const s of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js' ]) {
+        await bg.addScriptTag({ path: `src/background/${s}` });
+    }
+    await bg.evaluate(async ({ locked }) => {
+        const r = relay, b64 = nacl.util.encodeBase64, un = nacl.util.decodeBase64;
+        r.locked = locked;
+        const out = m => nativeListeners.forEach(l => l(m));
+        const attach = () => {
+            if (r.locked) { r.told = true; return false; }
+            if (r.told) { r.told = false; r.log.push('signal database-unlocked'); out({ action: 'database-unlocked' }); }
+            return true;
+        };
+        const answer = async m => {
+            const next = keepassClient.incrementedNonce(m.nonce);
+            const err = (code, extra = {}) => ({ action: m.action, errorCode: String(code), error: 'e' + code, ...extra });
+            if (m.action === 'change-public-keys') {
+                r.keys = nacl.box.keyPair(); r.ext = un(m.publicKey); r.paired = null;
+                return { action: m.action, version: '2.6.0', publicKey: b64(r.keys.publicKey), nonce: next, success: 'true' };
+            }
+            const inner = JSON.parse(nacl.util.encodeUTF8(nacl.box.open(un(m.message), un(m.nonce), r.ext, r.keys.secretKey)));
+            const seal = f => ({ action: m.action, nonce: next, message: b64(nacl.box(nacl.util.decodeUTF8(JSON.stringify({ version: '2.6.0', success: 'true', nonce: next, ...f })), un(next), r.ext, r.keys.secretKey)) });
+            const knock = m.triggerUnlock === 'true';
+            r.log.push(`${m.action}${knock ? ' unlock' : ''}`);
+            if (m.action === 'get-databasehash') { return attach() ? seal({ hash: 'H' }) : err(1, { keypaste: 'locked' }); }
+            if (m.action === 'test-associate') {
+                r.paired = null;
+                if (!attach()) { return err(1); }
+                r.paired = { id: inner.id };
+                return seal({ hash: 'H', id: inner.id, features: [ 'fill', 'continued', 'frames' ] });
+            }
+            if (r.paired === null && knock && inner.id && inner.key) {
+                if (!attach()) {
+                    if (!/^https?:/.test(inner.url)) { r.log.push('hold refused: not a web page'); return err(1); }
+                    r.held.push({ id: inner.id, url: inner.url });
+                    await new Promise(resolve => (r.release = resolve));
+                    if (!attach()) { return err(1); }
+                }
+                r.paired = { id: inner.id };
+            }
+            if (r.paired === null) { return err(8); }
+            if (!attach()) { if (knock) { r.knocks++; } return err(1); }
+            return seal({ count: 1, entries: [ { login: 'dana', name: 'Site', uuid: 'a'.repeat(32), password: '', vault: '' } ], lockedVaults: [], site: 'site.test', warning: '', id: inner.id });
+        };
+        window.relayTake = m => { r.queue = r.queue.then(() => answer(m)).then(a => new Promise(res => setTimeout(() => { out(a); res(undefined); }, 5))); };
+        window.lockApp = () => { r.locked = true; r.told = true; out({ action: 'database-locked' }); };
+        window.unlockApp = () => { r.locked = false; r.release?.(); };
+        window.ask = m => kpxcEvent.onMessage(m, { tab: { id: 7, url: 'https://site.test/' }, url: 'https://site.test/', origin: 'https://site.test', frameId: 0 });
+        tabs.currentTabId = 7;
+        await tabs.createTabEntry(7);
+        await new Promise(res => setTimeout(res, 20));
+        await keepass.reconnect(null, 5000);
+        await keepass.updateDatabase();
+    }, { locked });
+};
+
+const site = async (page: Page, bg: Page) => {
+    await loadSite(page, FORM);
+    await page.exposeFunction('toBackground', (m: { action: string }) => bg.evaluate(m => window.ask(m), m));
+    await page.evaluate(() => {
+        const local = browser.runtime.sendMessage;
+        const closeList = kpxcUserAutocomplete.closeList.bind(kpxcUserAutocomplete);
+        window.closes = 0;
+        kpxcUserAutocomplete.closeList = () => { if (kpxcUserAutocomplete.isOpen()) { window.closes++; } closeList(); };
+        browser.runtime.sendMessage = async m => ([ 'load_settings', 'open_options' ].includes(m.action) ? local(m) : (await window.toBackground(m)) ?? undefined);
+    });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+};
+const list = (page: Page) => page.locator('.kpxcAutocomplete-container--visible');
+const pressUnlock = async (page: Page) => {
+    await page.locator('#username').click();
+    await settle(page);
+    await page.getByRole('button', { name: message('loginListUnlock'), exact: true }).click();
+};
+const state = (bg: Page) => bg.evaluate(() => ({ held: relay.held, knocks: relay.knocks, log: relay.log, errors }));
+
+test('A request held through an unlock answers with the page\'s logins', async ({ context }) => {
+    const bg = await context.newPage();
+    await background(bg, null);
+    const answer = await bg.evaluate(async () => {
+        const asking = ask({ action: 'list_logins', args: [ '', { unlock: true } ] });
+        await new Promise(resolve => setTimeout(resolve, 200));
+        unlockApp();
+        return asking;
+    });
+    expect(answer).toMatchObject({ state: 'unlocked', entries: [ { login: 'dana' } ] });
+    expect((await state(bg)).held).toEqual([ { id: 'Chrome', url: URL_ } ]);
+});
+
+for (const [ when, locked ] of [ [ 'started locked', true ], [ 'locked while this browser was connected', false ] ] as const) {
+    test(`Unlock in the list names the pairing and then shows the logins, when keypaste ${when}`, async ({ context, page }) => {
+        const bg = await context.newPage();
+        await background(bg, page, { locked });
+        await site(page, bg);
+        if (!locked) {
+            await bg.evaluate(async () => { lockApp(); await new Promise(resolve => setTimeout(resolve, 300)); });
+        }
+        await pressUnlock(page);
+        await expect.poll(async () => (await state(bg)).held.length).toBe(1);
+        await expect(list(page)).toContainText(message('unlockingInKeypaste'));
+        expect(await page.evaluate(() => document.activeElement?.id)).toBe('username');
+
+        await bg.evaluate(() => unlockApp());
+        await expect(list(page)).toContainText('dana');
+        // Past the last word of the unlock, which must not take the list down.
+        await page.waitForTimeout(700);
+        await expect(list(page)).toContainText('dana');
+
+        await bg.evaluate(() => lockApp());
+        await expect(list(page)).toHaveCount(0);
+    });
+}
+
+test('The popup\'s Unlock over a page that is no website asks keypaste to show its unlock', async ({ context }) => {
+    const bg = await context.newPage();
+    await background(bg, null, { tabUrl: 'chrome://newtab/' });
+    expect(await bg.evaluate(() => kpxcEvent.onMessage({ action: 'unlock_keypaste' }, {}))).toBe('locked');
+    expect((await state(bg)).log.at(-1)).toBe('get-databasehash unlock');
+    expect((await state(bg)).held).toEqual([]);
+});
+
+test('A list closed while keypaste unlocks stays closed, even when its field was pressed again meanwhile', async ({ context, page }) => {
+    const bg = await context.newPage();
+    await background(bg, page);
+    await site(page, bg);
+    await pressUnlock(page);
+    await expect.poll(async () => (await state(bg)).held.length).toBe(1);
+    await page.mouse.click(700, 550);
+    await expect(list(page)).toHaveCount(0);
+    await page.locator('#username').click();
+    await page.mouse.click(700, 550);
+    await bg.evaluate(() => unlockApp());
+    await page.waitForTimeout(900);
+    await expect(list(page)).toHaveCount(0);
+});
+
+test('A password asked for while keypaste is locked is not lost once it unlocks', async ({ context }) => {
+    const bg = await context.newPage();
+    await background(bg, null);
+    const answer = await bg.evaluate(async () => {
+        const asking = keepass.askUnlocking('generate-password', { id: 7 }, { url: 'https://site.test/' });
+        await new Promise(resolve => setTimeout(resolve, 200));
+        unlockApp();
+        return asking;
+    });
+    expect(answer.message).toBeTruthy();
+});
+
+test('An answer whose nonce is not this request\'s is refused', async ({ context }) => {
+    const bg = await context.newPage();
+    await background(bg, null, { locked: false });
+    expect(await bg.evaluate(() => {
+        const nonce = keepassClient.getNonce();
+        return [ keepassClient.verifyResponse({ success: 'true', nonce }, nonce), keepassClient.verifyResponse({ success: 'true', nonce: keepassClient.getNonce() }, nonce) ];
+    })).toEqual([ true, false ]);
+});

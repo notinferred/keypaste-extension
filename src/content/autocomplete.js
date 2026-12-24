@@ -254,6 +254,8 @@ class Autocomplete {
 
     closeList() {
         this.input = undefined;
+        this.opening = undefined;
+        this.unlockAsked = false;
         this.sight?.stop();
         if (!this.shadowRoot) {
             return;

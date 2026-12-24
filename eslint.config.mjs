@@ -97,6 +97,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             originOf: "readonly",
             page: "readonly",
             Pixels: "readonly",
+            unlockKeypaste: "readonly",
             PREDEFINED_SITELIST: "readonly",
             sendMessage: "readonly",
             siteMatch: "readonly",

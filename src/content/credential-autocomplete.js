@@ -39,11 +39,13 @@ class CredentialAutocomplete extends Autocomplete {
     // Reaching, the fill shortcut chose this frame, which the person never pointed at: keypaste asks no trust, and unless it served
     // the frame, as it does no frame it refuses and none while it is locked or out of reach, nothing shows. Says whether it showed.
     async open(field, { reaching = false } = {}) {
+        const opening = this.opening = {};
         const combination = await kpxcFields.getCombination(field);
         kpxc.submitUrl = kpxc.getFormActionUrl(combination);
         this.part = kpxcFill.partFor(combination);
         const answer = await kpxc.listLogins({ askTrust: !reaching });
-        if (reaching && answer.state !== 'unlocked') {
+        // The answer can come minutes later, behind an unlock; a click elsewhere or another list meanwhile called this one off.
+        if (this.opening !== opening || reaching && answer.state !== 'unlocked') {
             return false;
         }
 
@@ -63,8 +65,11 @@ class CredentialAutocomplete extends Autocomplete {
     async unlock() {
         const field = this.input;
         const asked = this.answer = { ...this.answer, state: 'unlocking' };
+        this.unlockAsked = true;
         this.draw();
         this.updatePosition();
+        // The button that had the focus is gone, and the arrow keys and Enter work from the field.
+        field.focus({ preventScroll: true });
 
         const answer = await kpxc.listLogins({ unlock: true });
         if (this.input !== field || this.answer !== asked) {
@@ -74,6 +79,12 @@ class CredentialAutocomplete extends Autocomplete {
         await this.take(answer);
         this.draw();
         this.updatePosition();
+    }
+
+    // Whether the list stays through keypaste saying it locked or unlocked: while it waits for the unlock it asked for, and, once that
+    // came, through the news of it.
+    outlives(unlocked) {
+        return unlocked !== undefined && this.isOpen() && this.unlockAsked === true && (unlocked || this.answer.state === 'unlocking');
     }
 
     rows() {
@@ -196,9 +207,15 @@ class CodeAutocomplete extends CredentialAutocomplete {
             return;
         }
 
+        const opening = this.opening = {};
         const combination = { form: kpxc.getForm(field), username: field, password: null };
         kpxc.submitUrl = kpxc.getFormActionUrl(combination);
-        await this.take(await kpxc.listLogins());
+        const answer = await kpxc.listLogins();
+        if (this.opening !== opening) {
+            return;
+        }
+
+        await this.take(answer);
         await this.showList(field);
     }
 

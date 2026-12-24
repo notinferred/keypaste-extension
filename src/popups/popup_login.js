@@ -82,12 +82,7 @@
         $('#state-detail').textContent = '';
     });
 
-    $('#reopen-database-button').addEventListener('click', (e) => {
-        browser.runtime.sendMessage({
-            action: 'get_status',
-            args: [ false, true ] // Set forcePopup to true
-        });
-    });
+    $('#reopen-database-button').addEventListener('click', unlockKeypaste);
 })();
 
 // A login as both lists draw it: its tile, its title over its username, and its vault while several vaults answer.
