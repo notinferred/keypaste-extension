@@ -197,10 +197,10 @@ page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
     return state;
 };
 
-// Whether a frame still is what the popup listed its logins for: the tab on the same origin, and its form posting nowhere the list did not say.
+// Whether a frame still is what the popup listed its logins for: on the origin the list names, and its form posting nowhere the list did not say.
 const isStillListedFor = function(request, submitUrl, { origin, formOrigin }) {
     const formNow = otherFormOrigin(submitUrl, originOf(request.url));
-    return originOf(request.topUrl ?? request.url) === origin && (!formNow || formNow === formOrigin);
+    return originOf(request.url) === origin && (!formNow || formNow === formOrigin);
 };
 
 // The one login the person picked in the list or, with listedFor, in the popup, releasing only the parts the page shows when keypaste can.
