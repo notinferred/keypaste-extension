@@ -30,8 +30,9 @@ const NAME_TYPES = [ 'text', 'email', 'tel', 'username', null, undefined ];
 const isNameField = (input) => NAME_TYPES.includes(input.getLowerCaseAttribute('type')) && !isPasswordLike(input) && !isCardField(input)
     && !kpxcCodeFields.isCodeField(input) && (input.form || !kpxcFields.isSearchField(input));
 
-// As isNameField, with the number fields some sites take a member or customer number in, which are never sent as a username.
-const mayHoldName = (input) => isNameField(input) || (input.getLowerCaseAttribute('type') === 'number' && !isCardField(input) && !kpxcCodeFields.isCodeField(input));
+// As isNameField, with the number, address and search fields a form may take a name in, which are never sent as a username.
+const mayHoldName = (input) => isNameField(input) || ([ 'number', 'url', 'search' ].includes(input.getLowerCaseAttribute('type')) && !isCardField(input)
+    && !kpxcCodeFields.isCodeField(input) && (input.form || !kpxcFields.isSearchField(input)));
 
 // The value of each field of a form that may take a username.
 kpxcNewPassword.namesIn = (scope) => new Map(kpxcForm.inputsOf(scope).filter(isNameField).map(input => [ input, input.value ]));
