@@ -492,16 +492,16 @@ test('Each kind of field carries its own mark, named by what it offers: a login,
         <label>Authentication code <input id="code" ${FIELD}></label>
         <form onsubmit="event.preventDefault()"><input id="new" type="password" autocomplete="new-password" ${FIELD}></form>`);
     const icons = () => page.evaluate(() => Object.fromEntries(kpxcUsernameIcons.icons.map(({ inputField, icon }) => [ inputField.id,
-        [ Object.keys(ICON_PATHS).find(name => ICON_PATHS[name][0] === icon.querySelector('.kp-icon path')?.getAttribute('d')) ?? 'symbol', icon.getAttribute('role'), icon.getAttribute('aria-label') ] ])));
+        [ Object.keys(ICON_PATHS).find(name => ICON_PATHS[name][0] === icon.querySelector('.kp-icon path')?.getAttribute('d')) ?? (icon.querySelector('.kp-symbol') ? 'symbol' : 'none'), icon.getAttribute('role'), icon.getAttribute('aria-label') ] ])));
     expect(await icons()).toEqual({
-        username: [ 'user', 'button', message('usernameFieldText') ],
+        username: [ 'symbol', 'button', message('usernameFieldText') ],
         code: [ 'one-time-code', 'button', message('codeFieldText') ],
         new: [ 'wand-2', 'button', message('newPasswordFieldText') ],
     });
 
     await page.evaluate(() => kpxcUsernameIcons.switchIcon(DatabaseState.LOCKED));
     expect(await icons()).toEqual({
-        username: [ 'user', 'button', message('usernameLockedFieldText') ],
+        username: [ 'symbol', 'button', message('usernameLockedFieldText') ],
         code: [ 'one-time-code', 'button', message('codeLockedFieldText') ],
         new: [ 'wand-2', 'button', message('newPasswordLockedFieldText') ],
     });
