@@ -1,103 +1,135 @@
 .kpxc-bar {
-    align-items: center;
-    background: var(--kp-ground);
+    background-color: var(--kp-ground);
     border: 1px solid var(--kp-ring);
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: var(--kp-shadow);
     box-sizing: border-box;
     color: var(--kp-ink);
     display: none;
     font: 400 13px/1.4 var(--kp-sans);
     font-style: normal;
-    gap: 12px;
-    inset: 12px auto auto 50%;
+    inset: 10px 8px auto auto;
     letter-spacing: normal;
-    max-width: calc(100vw - 24px);
+    max-width: calc(100vw - 16px);
     opacity: 1;
-    padding: 10px 12px;
+    overflow: visible;
+    padding: 16px;
     position: fixed !important;
     text-align: start;
     text-transform: none;
-    transform: translateX(-50%);
-    width: 640px;
+    width: 320px;
     word-spacing: normal;
     z-index: 2147483646;
 }
 
+/* Points at keypaste's toolbar button, which the browser keeps above this corner. */
+.kpxc-bar::before,
+.kpxc-bar::after {
+    background-color: var(--kp-ring);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+    content: "";
+    height: 9px;
+    position: absolute;
+    right: 12px;
+    top: -9px;
+    width: 18px;
+}
+
+.kpxc-bar::after {
+    background-color: var(--kp-ground);
+    height: 8px;
+    right: 13px;
+    top: -7px;
+    width: 16px;
+}
+
 .kpxc-bar--visible {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.kpxc-bar__head {
+    align-items: flex-start;
+    display: flex;
+    gap: 10px;
 }
 
 .kpxc-bar__mark {
-    border-radius: 5px;
+    fill: none;
     flex: none;
-    height: 24px;
-    width: 24px;
+    height: 16px;
+    margin-top: 1px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.5;
+    width: 16px;
+}
+
+.kpxc-bar__mark--symbol {
+    fill: currentColor;
+    stroke: none;
+}
+
+.kpxc-bar__mark--circle-check {
+    color: var(--kp-success);
+}
+
+.kpxc-bar__mark--alert-triangle {
+    color: var(--kp-warn);
+}
+
+.kpxc-bar__mark--lock {
+    color: var(--kp-muted);
 }
 
 .kpxc-bar__words {
-    flex: 1 1 160px;
+    flex: 1;
     min-width: 0;
 }
 
+/* The question wraps, never cut: a site's name ends with whose it is. */
 .kpxc-bar__text {
-    align-items: center;
-    display: flex;
     font-weight: 600;
-    gap: 6px;
+    overflow-wrap: anywhere;
 }
 
-.kpxc-bar__text span,
-.kpxc-bar__detail {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.kpxc-bar__address {
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 .kpxc-bar__detail {
     color: var(--kp-muted);
     font-size: 12px;
-}
-
-.kp-icon {
-    color: var(--kp-muted);
-    fill: none;
-    flex: none;
-    height: 14px;
-    stroke: currentColor;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-width: 1.5;
-    width: 14px;
+    margin-top: 2px;
+    overflow-wrap: anywhere;
 }
 
 .kpxc-bar__actions {
     display: flex;
-    flex: 0 1 auto;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
 }
 
 .kpxc-bar__button {
-    background-color: var(--kp-ground);
+    background-color: var(--kp-button);
     border: 0;
     border-radius: 7px;
-    box-shadow: inset 0 0 0 1px var(--kp-ring);
-    color: var(--kp-ink);
-    font: 500 13px/1 var(--kp-sans);
+    color: var(--kp-button-ink);
+    font: 500 12.5px/1 var(--kp-sans);
     height: 28px;
     padding: 0 12px;
     white-space: nowrap;
 }
 
 .kpxc-bar__button:hover {
-    background-color: var(--kp-hover);
+    background-color: var(--kp-button-hover);
 }
 
 .kpxc-bar__button--primary {
     background-color: var(--kp-accent-button);
-    box-shadow: none;
     color: var(--kp-on-accent);
 }
 
@@ -105,9 +137,27 @@
     background-color: var(--kp-accent-button-hover);
 }
 
+.kpxc-bar__button--quiet {
+    background-color: transparent;
+    color: var(--kp-muted);
+    padding: 0 6px;
+}
+
+.kpxc-bar__button--quiet:hover {
+    background-color: var(--kp-hover);
+}
+
 .kpxc-bar__button:focus-visible {
     box-shadow: 0 0 0 2px var(--kp-ground), 0 0 0 4px var(--kp-focus);
     outline: none;
+}
+
+/* The pointer would leave a gap in the border these draw strongly. */
+@media (prefers-contrast: more), (forced-colors: active) {
+    .kpxc-bar::before,
+    .kpxc-bar::after {
+        content: none;
+    }
 }
 
 /* Forced colours drop grounds and shadows, so what they marked is outlined. */

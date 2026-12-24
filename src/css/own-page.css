@@ -1,0 +1,96 @@
+/* The setup and settings pages. Text on the bare backdrop is ink or text2, the two that keep 4.5:1 over its brightest part. */
+body {
+    padding: 44px 16px 40px;
+}
+
+.ground.kp-backdrop {
+    inset: 0;
+    position: fixed;
+    z-index: -1;
+}
+
+.page {
+    margin: 0 auto;
+    max-width: 600px;
+}
+
+.brand {
+    align-items: center;
+    display: flex;
+    font-weight: 600;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.brand .kp-symbol {
+    height: 22px;
+    width: 22px;
+}
+
+h1 {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+#intro {
+    color: var(--kp-text2);
+    margin-top: 4px;
+}
+
+.button {
+    font-size: 12.5px;
+    height: 30px;
+}
+
+.button.primary {
+    font-weight: 500;
+}
+
+.button.danger {
+    background: linear-gradient(var(--kp-danger-tint) 0 0), var(--kp-ground);
+    box-shadow: none;
+    color: var(--kp-danger);
+}
+
+.button.danger:hover {
+    background: linear-gradient(var(--kp-danger-tint) 0 0), linear-gradient(var(--kp-danger-tint) 0 0), var(--kp-ground);
+}
+
+/* These sheets come after page.css, so the ring is set again for the buttons above that drop their own. */
+.button:focus-visible {
+    box-shadow: 0 0 0 2px var(--kp-window), 0 0 0 4px var(--kp-focus);
+}
+
+.code {
+    color: var(--kp-ink);
+    font: 600 28px/1 var(--kp-mono);
+    letter-spacing: 0.08em;
+    margin: 12px 0 10px;
+}
+
+.problem {
+    background: linear-gradient(var(--kp-danger-tint) 0 0), var(--kp-ground);
+    color: var(--kp-ink);
+}
+
+.spoken {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+}
+
+/* Forced colours drop fills and shadows, which borders stand in for. */
+@media (forced-colors: active) {
+    .button,
+    .problem {
+        border: 1px solid;
+    }
+
+    .kp-icon {
+        color: CanvasText;
+    }
+}

@@ -8,12 +8,9 @@ const defaultSettings = {
     autoFillRelevantCredential: false,
     autoSubmit: false,
     clearCredentialsTimeout: 10,
-    credentialSorting: SORT_BY_GROUP_AND_TITLE,
     debugLogging: false,
-    showGroupNameInAutocomplete: true,
     showLoginFormIcon: true,
     showNotifications: true,
-    useCompactMode: false,
     useObserver: true,
     usePredefinedSites: true,
 };
@@ -37,11 +34,6 @@ page.manualFill = ManualFill.NONE;
 page.menuContexts = [ 'editable' ];
 page.passwordFilled = false;
 page.settings = Object.freeze({ ...defaultSettings });
-
-page.popupData = {
-    iconType: 'normal',
-    popup: 'popup'
-};
 
 page.initBrowser = async function() {
     page.isFirefox = isFirefox();
@@ -78,15 +70,21 @@ page.clearLogins = async function(tabId) {
 
     tabs.updateTabValues(tabId, {
         credentials: [],
-        loginList: []
+        loginCount: 0
     });
 
     page.currentRequest = {};
     page.passwordFilled = false;
 };
 
-// Clear all logins from all pages and update the content scripts
+// Tells the popup, if it is open, that its logins may no longer be shown.
+page.clearPopupLogins = function() {
+    browser.runtime.sendMessage({ action: 'logins_cleared' }).catch(() => {});
+};
+
+// Clear all logins from all pages, the popup among them, and update the content scripts
 page.clearAllLogins = function({ locked } = {}) {
+    page.clearPopupLogins();
     page.continuations.clear();
     tabs.tabList.forEach((_tab, key) => {
         page.clearCredentials(Number(key), true, { locked });
@@ -117,7 +115,7 @@ const freshRequestOf = async function(tab, sender) {
         return request;
     }
 
-    await keepass.testAssociation(tab);
+    await keepass.testAssociation(tab, [ true, LIST_TIMEOUT_MS ]);
     return await requestOf(tab, sender);
 };
 
@@ -131,6 +129,56 @@ page.listLogins = async function(tab, args = [], sender) {
     const [ submitUrl, options ] = args;
     const answer = await keepass.listLogins(tab, [ request.url, submitUrl, request.topUrl, options ]);
     return { ...answer, site: answer.site || new URL(request.url).hostname };
+};
+
+// Whether a message came from the toolbar popup, by the browser's word for its sender, which no page or content script can give.
+const isFromPopup = (sender) => sender?.url === browser.runtime.getURL('popups/popup.html');
+
+// How long the popup's list waits for a page to say where its login form posts, since a hung page never does.
+const FORM_ANSWER_MS = 1000;
+
+// Where a form posts when that is another origin than its page's, and otherwise ''.
+const otherFormOrigin = function(submitUrl, pageOrigin) {
+    const origin = /^https?:/.test(submitUrl ?? '') ? originOf(submitUrl) : '';
+    return origin === pageOrigin ? '' : origin;
+};
+
+/**
+ * What the popup's list is for: the tab's address, as the browser gives it, and where the login form the popup would fill posts, one
+ * that posts elsewhere before any other. The forms are those of the frames of the tab's origin, since the list is of its logins.
+ * @returns {object|null}   { url, submitUrl, listedFor: { origin, formOrigin } }, or null for a page that is no website
+ */
+const popupRequestOf = async function(tabId) {
+    const url = await browser.tabs.get(tabId).then(found => found?.url).catch(() => undefined);
+    if (!/^https?:/.test(url ?? '')) {
+        return null;
+    }
+
+    const origin = originOf(url);
+    const frames = await browser.webNavigation.getAllFrames({ tabId }).catch(() => null) ?? [];
+    const late = new Promise(resolve => setTimeout(resolve, FORM_ANSWER_MS));
+    const submitUrls = (await Promise.all(frames.filter(frame => originOf(frame.url) === origin).map(({ frameId }) =>
+        Promise.race([ late, browser.tabs.sendMessage(tabId, { action: 'get_submit_url' }, { frameId }).catch(() => undefined) ])))).filter(Boolean);
+    const submitUrl = submitUrls.find(found => otherFormOrigin(found, origin)) ?? submitUrls[0];
+    return { url, submitUrl, listedFor: { origin, formOrigin: otherFormOrigin(submitUrl, origin) } };
+};
+
+// The names of the logins of the tab the popup opened over, which only the popup may name, and what they were listed for.
+page.popupLogins = async function(_tab, [ tabId ] = [], sender) {
+    const request = isFromPopup(sender) ? await popupRequestOf(tabId) : null;
+    return request ? { ...await keepass.listLogins({ id: tabId }, [ request.url, request.submitUrl ]), listedFor: request.listedFor } : { state: 'refused' };
+};
+
+// What the popup's list would be for now, which its Fill compares with what it was listed for.
+page.popupListedFor = async function(_tab, [ tabId ] = [], sender) {
+    return (isFromPopup(sender) ? await popupRequestOf(tabId) : null)?.listedFor ?? null;
+};
+
+// The popup's Cancel, for whatever waits on the person in keypaste.
+page.cancelWaiting = async function(tab, _args, sender) {
+    if (isFromPopup(sender)) {
+        await keepass.cancelWaiting(tab);
+    }
 };
 
 // The toolbar popup's Unlock: asks as the page's list does, for the page of the tab it opened over, so keypaste knows which browser asks.
@@ -149,14 +197,24 @@ page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
     return state;
 };
 
-// The one login the person picked in the list, releasing only the parts the page shows when keypaste can.
+// Whether a frame still is what the popup listed its logins for: the tab on the same origin, and its form posting nowhere the list did not say.
+const isStillListedFor = function(request, submitUrl, { origin, formOrigin }) {
+    const formNow = otherFormOrigin(submitUrl, originOf(request.url));
+    return originOf(request.topUrl ?? request.url) === origin && (!formNow || formNow === formOrigin);
+};
+
+// The one login the person picked in the list or, with listedFor, in the popup, releasing only the parts the page shows when keypaste can.
 page.fillLogin = async function(tab, args = [], sender) {
     const request = await requestOf(tab, sender);
     if (!request) {
         return {};
     }
 
-    const [ uuid, submitUrl, fill ] = args;
+    const [ uuid, submitUrl, fill, listedFor ] = args;
+    if (listedFor && !isStillListedFor(request, submitUrl, listedFor)) {
+        return {};
+    }
+
     const login = await keepass.getLogin(tab, [ request.url, submitUrl, uuid, { fill, topUrl: request.topUrl } ]);
     page.keepContinuation(tab, login, [ fill ?? FillPart.BOTH ]);
     return login;
@@ -368,8 +426,8 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
         return null;
     }
 
-    // The bar shows only while the tab is still on the origin the form was sent from.
-    if (originOf(tab.url) !== originOf(submitted.url)) {
+    // The bar shows only while the tab is still on the site the form was sent from.
+    if (!page.isSameSite(tab.url, submitted.url)) {
         page.submittedLogins.delete(tab.id);
         return null;
     }
@@ -391,9 +449,20 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
         return null;
     }
 
+    const moved = page.hasMoved(submitted, tab, sender);
+    // A login typed on one address must not replace another's from here, so an update or a choice waits for the address it was typed on.
+    if (moved && offer.offer !== 'save') {
+        return null;
+    }
+
     submitted.shown++;
-    return offer;
+    // On another address of the site, the bar names the one the login was typed on, which it is saved for.
+    const typedOn = new URL(submitted.url).host;
+    return moved ? { ...offer, site: typedOn, typedOn: typedOn } : offer;
 };
+
+// Whether a page of the tab is on another origin than the one the login was typed on, by the browser's word for tab and page.
+page.hasMoved = (submitted, tab, sender) => [ tab?.url, sender?.url ].some(url => url !== undefined && originOf(url) !== originOf(submitted.url));
 
 // The offer for a submitted login, as the bar is given it: never its password.
 page.offerFor = async function(tab, submitted) {
@@ -494,13 +563,13 @@ page.forgetTab = function(tabId) {
     page.lastWrites.delete(tabId);
 };
 
-// Drops a tab's submitted login and its site's names once the tab's page is on another origin.
-page.forgetOnOtherOrigin = function(tabId, url) {
+// Drops a tab's submitted login and its site's names once the tab's page is on another site.
+page.forgetOnOtherSite = function(tabId, url) {
     const submitted = page.submittedLogins.get(tabId);
-    if (submitted && originOf(url) !== originOf(submitted.url)) {
+    if (submitted && !page.isSameSite(url, submitted.url)) {
         page.submittedLogins.delete(tabId);
     }
-    if (originOf(url) !== page.siteNames.get(tabId)?.origin) {
+    if (!page.isSameSite(url, page.siteNames.get(tabId)?.origin)) {
         page.siteNames.delete(tabId);
     }
 };
@@ -535,7 +604,7 @@ const saveOfferFor = function(submitted, answer) {
  * The person's answer in the bar: save, update or choose write through keypaste, not-now drops the login, never adds the site to
  * the never list. The submitted password is dropped whatever the answer.
  */
-page.answerSaveOffer = async function(tab, args = []) {
+page.answerSaveOffer = async function(tab, args = [], sender) {
     const [ id, answer ] = args;
     const submitted = page.heldLogin(tab?.id);
     if (!submitted || submitted.id !== id) {
@@ -548,7 +617,12 @@ page.answerSaveOffer = async function(tab, args = []) {
         return { state: 'done', written: 'none' };
     }
 
-    if (![ 'save', 'update', 'choose' ].includes(answer) || (answer === 'update' && submitted.offer !== 'update')) {
+    const writes = [ 'save', 'update', 'choose' ].includes(answer);
+    if (writes && page.hasMoved(submitted, tab, sender) && (answer !== 'save' || submitted.offer !== 'save')) {
+        return { state: 'refused' };
+    }
+
+    if (!writes || (answer === 'update' && submitted.offer !== 'update')) {
         return { state: 'done', written: 'none' };
     }
 
@@ -593,7 +667,7 @@ page.fillTotp = async function(tab, args = [], sender) {
     return code;
 };
 
-// The sites where the person chose Never for this site, each with when, kept in the extension and listed on its options page.
+// The sites where the person chose Never for this site, each with when, kept in the extension and listed on its settings page.
 page.getNeverSites = async function() {
     const { neverSave = [] } = await browser.storage.local.get({ neverSave: [] });
     // Entries kept before the list held registrable domains name a full host, which this moves to its domain.
@@ -629,15 +703,17 @@ page.removeNeverSite = async function(tab, args = []) {
     return true;
 };
 
-// Suffixes under which each name is a site of its own: country codes' second levels such as co.uk, and shared hosts.
+// Suffixes under which each name is a site of its own: country codes' second levels such as co.uk, shared hosts,
+// and longer registry endings.
 const SECOND_LEVELS = new Set([ 'ac', 'co', 'com', 'edu', 'gov', 'net', 'org', 'ne', 'or', 'go', 'gob', 'mil' ]);
-const SHARED_HOSTS = [ 'github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'blogspot.com',
-    'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'web.app', 'firebaseapp.com', 's3.amazonaws.com' ];
+const SHARED_SUFFIXES = [ 'github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'blogspot.com',
+    'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'web.app', 'firebaseapp.com', 's3.amazonaws.com',
+    'geek.nz', 'school.nz', 'maori.nz', 'asso.fr', 'info.pl', 'tokyo.jp', 'firm.in', 'police.uk', 'blog.br', 'store.ro' ];
 
 /**
  * A host's registrable domain, such as example.com for login.example.com, shop.co.uk for www.shop.co.uk and alice.github.io
  * for itself. The extension bundles no public suffix list, so this knows two-letter country codes' common second levels and
- * the shared hosts above; an address or a single-label host stays as it is.
+ * the shared suffixes above; an address or a single-label host stays as it is.
  */
 const registrableDomain = function(host = '') {
     const name = host.toLowerCase().replace(/\.$/, '');
@@ -646,13 +722,41 @@ const registrableDomain = function(host = '') {
     }
 
     const labels = name.split('.');
-    const shared = SHARED_HOSTS.find(suffix => name.endsWith(`.${suffix}`));
+    const shared = SHARED_SUFFIXES.find(suffix => name.endsWith(`.${suffix}`));
     if (shared) {
         return labels.slice(-(shared.split('.').length + 1)).join('.');
     }
 
     const countrySecondLevel = labels.length >= 3 && labels.at(-1).length === 2 && SECOND_LEVELS.has(labels.at(-2));
     return labels.slice(countrySecondLevel ? -3 : -2).join('.');
+};
+
+/**
+ * The registrable domain two addresses must share to be one site, or null when it can't be told: an address or a single-label
+ * host, a domain others may register names under, such as github.io, amazonaws.com or blogspot.de, and a two-letter country's
+ * short second level, such as me.uk, which may be a suffix registrableDomain doesn't know.
+ */
+const siteOf = function(url) {
+    const site = registrableDomain(hostOf(url));
+    const labels = site.split('.');
+    if (labels.length < 2 || /^[\d.]+$/.test(site) || site.includes(':')
+        || SHARED_SUFFIXES.some(suffix => suffix === site || suffix.endsWith(`.${site}`)) || labels[0] === 'blogspot'
+        || (labels.length === 2 && labels[1].length === 2 && labels[0].length <= 3)) {
+        return null;
+    }
+
+    return site;
+};
+
+// Whether a login typed on one address may still be offered on another: the same origin, or both https on one site.
+page.isSameSite = function(url, typedOn) {
+    const origin = originOf(url);
+    if (origin && origin === originOf(typedOn)) {
+        return true;
+    }
+
+    const bothHttps = [ origin, originOf(typedOn) ].every(address => address.startsWith('https://'));
+    return bothHttps && siteOf(url) !== null && siteOf(url) === siteOf(typedOn);
 };
 
 const hostOf = function(url) {
@@ -663,8 +767,10 @@ const hostOf = function(url) {
     }
 };
 
-page.openKeypaste = async function(tab, args = []) {
-    return await keepass.openKeypaste(tab, args);
+// The popup names the tab it opened over, since the background may have last seen another window's.
+page.openKeypaste = async function(tab, args = [], sender) {
+    const [ what, vault, tabId ] = args;
+    return await keepass.openKeypaste(isFromPopup(sender) && tabId ? { id: tabId } : tab, [ what, vault ]);
 };
 
 page.getLoginId = async function(tab, returnSingle = true) {
@@ -705,10 +811,6 @@ page.setAutoSubmitPerformed = async function(tab) {
 };
 
 // Returns login list for the extension popup
-page.getLoginList = async function(tab) {
-    return tabs.getTabFromId(tab.id)?.loginList ?? [];
-};
-
 // Whether the asking frame may ask keypaste at all: the tab's own origin, or, when keypaste decides frames, an https frame that is not sandboxed.
 page.isIframeAllowed = async function(tab, args = [], sender) {
     return await freshRequestOf(tab, sender) !== null;

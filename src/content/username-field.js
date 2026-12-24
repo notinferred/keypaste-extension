@@ -112,7 +112,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
             ...(this.beside ? { 'beside': 'true' } : {})
         });
 
-    icon.append(this.iconType === kpxcIcons.iconTypes.DEFAULT ? createSymbol() : createIcon(ICON_KINDS[this.iconType]));
+    icon.append(createIcon(ICON_KINDS[this.iconType]));
 
     if (kpxcFields.popoverSupported) {
         icon.style.margin = 0;
@@ -148,7 +148,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
     this.icon = icon;
     icon.classList.toggle('inactive', this.databaseState !== DatabaseState.UNLOCKED);
     this.watchFieldBackground(field);
-    this.createWrapper('css/username.css');
+    this.createWrapper('css/username.css', field);
     if (kpxcFields.popoverSupported) {
         icon.showPopover();
     }
@@ -163,7 +163,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
  */
 UsernameFieldIcon.prototype.watchPlace = function() {
     // The icon grows with the page's zoom as its field does, but one the page has blown up or shrunk beyond that continues nothing.
-    this.sight = new Sight(this.icon, this.shadowRoot.host, { attribute: ICON_READY_ATTRIBUTE, ownSize: false, 
+    this.sight = new Sight(this.icon, this.shadowRoot.host, { attribute: ICON_READY_ATTRIBUTE, ownSize: false, home: () => kpxcUI.homeOf(this.inputField),
         fits: rect => rect.width >= MIN_ICON_SIZE - 1 && rect.width <= 2 * MAX_ICON_SIZE && isWhollyInWindow(rect) });
     if (Date.now() < kpxcUsernameIcons.watchedUntil) {
         this.sight.start();
@@ -206,13 +206,14 @@ kpxcUsernameIcons.watchContinuation = function({ again = false } = {}) {
     return kpxcUsernameIcons.asking;
 };
 
-// Puts the icon back on top of top-layer content the page opened after it, and has it seen again before a click on it continues.
+// Puts the icon back on top of top-layer content the page opened after it, in its field's dialog if that is what opened, and has it seen again before a click on it continues.
 UsernameFieldIcon.prototype.raise = function() {
     if (!this.icon || !kpxcFields.popoverSupported || !this.icon.matches(':popover-open')) {
         return;
     }
 
     this.icon.hidePopover();
+    kpxcUI.bringHome(this.shadowRoot.host, kpxcUI.homeOf(this.inputField));
     this.icon.showPopover();
     this.sight.check({ restart: true });
 };
@@ -251,8 +252,9 @@ const isBesideField = function(field, iconType) {
     return iconType === kpxcIcons.iconTypes.ONE_TIME_CODE && kpxcCodeFields.groupOf(field).length > 1;
 };
 
-// The library's icon for what each kind of field offers; a login field has keypaste's symbol.
-const ICON_KINDS = { 1: 'wand-2', 2: 'one-time-code' };
+// The library's icon for what each kind of field offers, the same whether or not keypaste has anything for the site: an icon that
+// came only with a login would tell the page that there is one.
+const ICON_KINDS = { 0: 'user', 1: 'wand-2', 2: 'one-time-code' };
 
 const ICON_TEXTS = {
     [DatabaseState.UNLOCKED]: [ 'usernameFieldText', 'newPasswordFieldText', 'codeFieldText' ],

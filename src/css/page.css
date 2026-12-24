@@ -79,52 +79,8 @@ p {
 :focus-visible,
 .button:focus-visible {
     box-shadow: 0 0 0 2px var(--kp-window), 0 0 0 4px var(--kp-focus);
-    outline: none;
-}
-
-.search {
-    align-items: center;
-    background: var(--kp-ground);
-    border: 1px solid var(--kp-ring);
-    border-radius: 7px;
-    color: var(--kp-muted);
-    display: flex;
-    gap: 6px;
-    height: 28px;
-    padding: 0 2px 0 8px;
-}
-
-.search:hover {
-    border-color: var(--kp-dim);
-}
-
-.search:focus-within {
-    border-color: var(--kp-focus);
-    box-shadow: 0 0 0 3px var(--kp-sel);
-}
-
-.search input {
-    background: transparent;
-    border: 0;
-    color: var(--kp-ink);
-    flex: 1;
-    font: inherit;
-    min-width: 0;
-    outline: none;
-    padding: 0;
-}
-
-.search input:focus-visible {
-    box-shadow: none;
-}
-
-.search input::-webkit-search-cancel-button {
-    appearance: none;
-}
-
-.search .button.quiet {
-    height: 22px;
-    width: 22px;
+    /* Seen only in forced colours, which drop the shadow. */
+    outline: 2px solid transparent;
 }
 
 .helper {
@@ -230,92 +186,6 @@ p {
 
 .group > * + * {
     border-top: 1px solid var(--kp-line);
-}
-
-.row {
-    align-items: center;
-    display: flex;
-    gap: 12px;
-    min-height: 44px;
-    padding: 6px 12px;
-}
-
-.row-label {
-    color: var(--kp-text2);
-    flex: 1;
-}
-
-.login {
-    align-items: center;
-    background: transparent;
-    border: 0;
-    color: var(--kp-ink);
-    display: flex;
-    font: inherit;
-    gap: 10px;
-    height: 44px;
-    padding: 0 12px;
-    text-align: start;
-    width: 100%;
-}
-
-.login:hover {
-    background: var(--kp-hover);
-}
-
-.login:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--kp-focus);
-}
-
-.tile {
-    align-items: center;
-    border-radius: 6px;
-    color: #FFFFFF;
-    display: flex;
-    flex: none;
-    font-size: 12px;
-    font-weight: 600;
-    height: 24px;
-    justify-content: center;
-    width: 24px;
-}
-
-.login-names {
-    flex: 1;
-    min-width: 0;
-}
-
-.login-title,
-.login-username,
-.login-vault {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.login-title {
-    font-weight: 600;
-}
-
-.login-username,
-.login-vault {
-    color: var(--kp-muted);
-    font-size: 12px;
-}
-
-.login-vault {
-    flex: none;
-    max-width: 35%;
-}
-
-.login:hover .login-username,
-.login:hover .login-vault {
-    color: var(--kp-text2);
-}
-
-.concealed {
-    visibility: hidden;
 }
 
 [hidden] {

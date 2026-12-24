@@ -224,13 +224,68 @@ kpxcUI.createNotification = async function(type, message) {
     }, 5000);
 };
 
+// The page's open modal dialogs, the last opened last.
+let modalDialogs = [];
+
+kpxcUI.noteDialog = function(dialog) {
+    modalDialogs = modalDialogs.filter(other => other !== dialog);
+    if (dialog.matches('dialog:modal')) {
+        modalDialogs.push(dialog);
+    }
+};
+
+/**
+ * Where keypaste's elements live: in the page's body, or, while a modal dialog is open, in the dialog, since the browser takes no
+ * click or key on anything outside it. A field's own elements go in the dialog around the field; the bar, which has no field, in the
+ * last one opened. A dialog in a page's shadow root is not one, as a hit test on the page could not tell what is drawn in it.
+ */
+kpxcUI.homeOf = function(field) {
+    let node = field;
+    while (node?.getRootNode() instanceof ShadowRoot) {
+        node = node.getRootNode().host;
+    }
+
+    return kpxcFields.popoverSupported && node?.closest('dialog:modal') || document.body;
+};
+
+kpxcUI.barHome = function() {
+    if (!kpxcFields.popoverSupported) {
+        return document.body;
+    }
+
+    const open = Array.from(document.querySelectorAll('dialog:modal'));
+    modalDialogs = [ ...modalDialogs.filter(dialog => open.includes(dialog)), ...open.filter(dialog => !modalDialogs.includes(dialog)) ];
+    return modalDialogs.at(-1) ?? document.body;
+};
+
+// Puts a host where it lives, which takes what it draws out of the top layer, and says whether it had to.
+kpxcUI.bringHome = function(host, home) {
+    if (host.parentElement === home) {
+        return false;
+    }
+
+    home.append(host);
+    host.style.cssText = hostStyle(host);
+    return true;
+};
+
+// As the browser writes a style back, which is not always as it was given.
+const writtenStyle = function(css) {
+    const { style } = document.createElement('div');
+    style.cssText = css;
+    return style.cssText;
+};
+const HOST_STYLE = writtenStyle('all: unset;');
+// Out of the flow in a dialog, whose layout may leave a gap for each of its children.
+const DIALOG_HOST_STYLE = writtenStyle('all: unset; position: absolute;');
+const hostStyle = (host) => (host.parentElement === document.body ? HOST_STYLE : DIALOG_HOST_STYLE);
+
 // Observe and prevent style changes to wrapper div elements
 kpxcUI.createWrapperObserver = function() {
     kpxcUI.wrapperObserver = new MutationObserver(function(mutations, obs) {
         for (const mut of mutations) {
-            if (mut?.target && mut.target.style?.cssText !== 'all: unset;') {
-                mut.target.removeAttribute('style');
-                mut.target.style.all = 'unset';
+            if (mut?.target && mut.target.style?.cssText !== hostStyle(mut.target)) {
+                mut.target.style.cssText = hostStyle(mut.target);
             }
         }
     });

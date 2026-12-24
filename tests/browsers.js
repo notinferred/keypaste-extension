@@ -175,6 +175,14 @@ const requirePaired = async function(app, build, name, shown) {
     console.log(`paired ${build} as ${name}`);
 };
 
+// The setup page a first install opens, closed once it has, so it takes no focus from the tab under test.
+const SETUP_PAGE = '/welcome/welcome.html';
+const closeSetupPage = async function(context, id) {
+    const url = `chrome-extension://${id}${SETUP_PAGE}`;
+    const setup = await until(async () => context.pages().find((page) => page.url() === url), 'the setup page to open on install');
+    await setup.close();
+};
+
 // The W3C WebDriver commands geckodriver answers, plus its own add-on install.
 class Gecko {
     // geckodriver's log, with Firefox's standard output and error, where the hosts it starts write theirs, goes to log.
@@ -265,6 +273,22 @@ class Gecko {
         await until(async () => await this.session('GET', '/url') === url || undefined, `Firefox to show ${url}`);
     }
 
+    // As closeSetupPage, for the tab Firefox opens it in.
+    async closeSetupPage(uuid) {
+        const own = await this.session('GET', '/window');
+        await until(async () => {
+            for (const handle of await this.session('GET', '/window/handles')) {
+                await this.session('POST', '/window', { handle });
+                if (await this.session('GET', '/url') === `moz-extension://${uuid}${SETUP_PAGE}`) {
+                    await this.session('DELETE', '/window');
+                    return true;
+                }
+            }
+            return undefined;
+        }, 'the setup page to open on install');
+        await this.session('POST', '/window', { handle: own });
+    }
+
     // The options page's own browser.runtime.sendMessage.
     async ask(message) {
         return this.session('POST', '/execute/async', {
@@ -323,5 +347,5 @@ class Gecko {
 module.exports = {
     WAIT_MS, ELEMENT, FIREFOX_ID, STATUS_ACTION,
     escape, pause, readOr, listOr, report, statusOr, withinWait, until, freePort,
-    HeldApp, pair, requirePaired, Gecko,
+    HeldApp, pair, requirePaired, closeSetupPage, Gecko,
 };

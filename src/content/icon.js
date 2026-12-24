@@ -1,7 +1,7 @@
 'use strict';
 
 const MIN_ICON_SIZE = 14;
-const MAX_ICON_SIZE = 24;
+const MAX_ICON_SIZE = 22;
 
 // Basic icon class
 class Icon {
@@ -20,13 +20,13 @@ class Icon {
         }
     }
 
-    // Size the icon dynamically, but not greater than 24 or smaller than 14
+    // Size the icon dynamically, but not greater than 22 or smaller than 14
     calculateIconSize(field) {
         return Math.max(Math.min(MAX_ICON_SIZE, field.offsetHeight - 4), MIN_ICON_SIZE);
     }
 
     // Creates a wrapper div that has the icon in Shadow DOM
-    createWrapper(styleSheetFilename) {
+    createWrapper(styleSheetFilename, field) {
         const styleSheet = createStylesheet(styleSheetFilename);
         const wrapper = document.createElement('div');
         wrapper.style.all = 'unset';
@@ -43,12 +43,12 @@ class Icon {
         this.shadowRoot = wrapper.attachShadow({ mode: 'closed' });
         this.shadowRoot.append(styleSheet);
         this.shadowRoot.append(this.icon);
-        document.body.append(wrapper);
+        kpxcUI.homeOf(field).append(wrapper);
         kpxcUI.observeWrapper(wrapper);
     }
 
     removeIcon() {
         this.shadowRoot.removeChild(this.icon);
-        document.body.removeChild(this.shadowRoot.host);
+        this.shadowRoot.host.remove();
     }
 }

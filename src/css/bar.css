@@ -1,32 +1,30 @@
 /* Written by render-styles.js from styles/. */
 .kpxc-bar {
-    align-items: center;
-    background: #FFFFFF;
+    background-color: #FFFFFF;
     border: 1px solid rgb(15 23 42 / 0.12);
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: 0 14px 36px rgb(15 23 42 / 0.18);
     box-sizing: border-box;
     color: #111827;
     display: none;
     font: 400 13px/1.4 system-ui, sans-serif;
     font-style: normal;
-    gap: 12px;
-    inset: 12px auto auto 50%;
+    inset: 10px 8px auto auto;
     letter-spacing: normal;
-    max-width: calc(100vw - 24px);
+    max-width: calc(100vw - 16px);
     opacity: 1;
-    padding: 10px 12px;
+    overflow: visible;
+    padding: 16px;
     position: fixed !important;
     text-align: start;
     text-transform: none;
-    transform: translateX(-50%);
-    width: 640px;
+    width: 320px;
     word-spacing: normal;
     z-index: 2147483646;
 }
 
 .kpxc-bar:where(.kp-on-dark, .kp-on-dark *) {
-    background: #0B111C;
+    background-color: #0B111C;
     border: 1px solid rgb(255 255 255 / 0.09);
     box-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
     color: #E6EBF3;
@@ -44,40 +42,152 @@
     }
 }
 
+/* Points at keypaste's toolbar button, which the browser keeps above this corner. */
+.kpxc-bar::before,
+.kpxc-bar::after {
+    background-color: rgb(15 23 42 / 0.12);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+    content: "";
+    height: 9px;
+    position: absolute;
+    right: 12px;
+    top: -9px;
+    width: 18px;
+}
+
+.kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::before,
+.kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::after {
+    background-color: rgb(255 255 255 / 0.09);
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-bar::before,
+    .kpxc-bar::after {
+        background-color: rgb(15 23 42 / 0.6);
+    }
+
+    .kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::before,
+    .kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::after {
+        background-color: rgb(255 255 255 / 0.45);
+    }
+}
+
+.kpxc-bar::after {
+    background-color: #FFFFFF;
+    height: 8px;
+    right: 13px;
+    top: -7px;
+    width: 16px;
+}
+
+.kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::after {
+    background-color: #0B111C;
+}
+
 .kpxc-bar--visible {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.kpxc-bar__head {
+    align-items: flex-start;
+    display: flex;
+    gap: 10px;
 }
 
 .kpxc-bar__mark {
-    border-radius: 5px;
+    fill: none;
     flex: none;
-    height: 24px;
-    width: 24px;
+    height: 16px;
+    margin-top: 1px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.5;
+    width: 16px;
+}
+
+.kpxc-bar__mark--symbol {
+    fill: currentColor;
+    stroke: none;
+}
+
+.kpxc-bar__mark--circle-check {
+    color: #15803D;
+}
+
+.kpxc-bar__mark--circle-check:where(.kp-on-dark, .kp-on-dark *) {
+    color: #9FD8B0;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-bar__mark--circle-check {
+        color: #14532D;
+    }
+
+    .kpxc-bar__mark--circle-check:where(.kp-on-dark, .kp-on-dark *) {
+        color: #C4ECD0;
+    }
+}
+
+.kpxc-bar__mark--alert-triangle {
+    color: #B45309;
+}
+
+.kpxc-bar__mark--alert-triangle:where(.kp-on-dark, .kp-on-dark *) {
+    color: #E8C37A;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-bar__mark--alert-triangle {
+        color: #7A3806;
+    }
+
+    .kpxc-bar__mark--alert-triangle:where(.kp-on-dark, .kp-on-dark *) {
+        color: #F5DCA8;
+    }
+}
+
+.kpxc-bar__mark--lock {
+    color: #5B6472;
+}
+
+.kpxc-bar__mark--lock:where(.kp-on-dark, .kp-on-dark *) {
+    color: #8A96A8;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-bar__mark--lock {
+        color: #374151;
+    }
+
+    .kpxc-bar__mark--lock:where(.kp-on-dark, .kp-on-dark *) {
+        color: #C3CBD7;
+    }
 }
 
 .kpxc-bar__words {
-    flex: 1 1 160px;
+    flex: 1;
     min-width: 0;
 }
 
+/* The question wraps, never cut: a site's name ends with whose it is. */
 .kpxc-bar__text {
-    align-items: center;
-    display: flex;
     font-weight: 600;
-    gap: 6px;
+    overflow-wrap: anywhere;
 }
 
-.kpxc-bar__text span,
-.kpxc-bar__detail {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.kpxc-bar__address {
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 .kpxc-bar__detail {
     color: #5B6472;
     font-size: 12px;
+    margin-top: 2px;
+    overflow-wrap: anywhere;
 }
 
 .kpxc-bar__detail:where(.kp-on-dark, .kp-on-dark *) {
@@ -94,90 +204,56 @@
     }
 }
 
-.kp-icon {
-    color: #5B6472;
-    fill: none;
-    flex: none;
-    height: 14px;
-    stroke: currentColor;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-width: 1.5;
-    width: 14px;
-}
-
-.kp-icon:where(.kp-on-dark, .kp-on-dark *) {
-    color: #8A96A8;
-}
-
-@media (prefers-contrast: more) {
-    .kp-icon {
-        color: #374151;
-    }
-
-    .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
-        color: #C3CBD7;
-    }
-}
-
 .kpxc-bar__actions {
     display: flex;
-    flex: 0 1 auto;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
 }
 
 .kpxc-bar__button {
-    background-color: #FFFFFF;
+    background-color: rgb(15 23 42 / 0.06);
     border: 0;
     border-radius: 7px;
-    box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.12);
-    color: #111827;
-    font: 500 13px/1 system-ui, sans-serif;
+    color: #1F2937;
+    font: 500 12.5px/1 system-ui, sans-serif;
     height: 28px;
     padding: 0 12px;
     white-space: nowrap;
 }
 
 .kpxc-bar__button:where(.kp-on-dark, .kp-on-dark *) {
-    background-color: #0B111C;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09);
-    color: #E6EBF3;
+    background-color: rgb(255 255 255 / 0.06);
+    color: #C3CBD7;
 }
 
 @media (prefers-contrast: more) {
     .kpxc-bar__button {
-        box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.6);
+        background-color: rgb(15 23 42 / 0.12);
         color: #000000;
     }
 
     .kpxc-bar__button:where(.kp-on-dark, .kp-on-dark *) {
-        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.45);
+        background-color: rgb(255 255 255 / 0.1);
         color: #FFFFFF;
     }
 }
 
 .kpxc-bar__button:hover {
-    background-color: rgb(15 23 42 / 0.04);
+    background-color: rgb(15 23 42 / 0.1);
 }
 
 .kpxc-bar__button:hover:where(.kp-on-dark, .kp-on-dark *) {
-    background-color: rgb(255 255 255 / 0.035);
+    background-color: rgb(255 255 255 / 0.1);
 }
 
 @media (prefers-contrast: more) {
-    .kpxc-bar__button:hover {
-        background-color: rgb(15 23 42 / 0.08);
-    }
-
     .kpxc-bar__button:hover:where(.kp-on-dark, .kp-on-dark *) {
-        background-color: rgb(255 255 255 / 0.08);
+        background-color: rgb(255 255 255 / 0.16);
     }
 }
 
 .kpxc-bar__button--primary {
     background-color: #2A6AD8;
-    box-shadow: none;
     color: #FFFFFF;
 }
 
@@ -215,6 +291,44 @@
     }
 }
 
+.kpxc-bar__button--quiet {
+    background-color: transparent;
+    color: #5B6472;
+    padding: 0 6px;
+}
+
+.kpxc-bar__button--quiet:where(.kp-on-dark, .kp-on-dark *) {
+    color: #8A96A8;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-bar__button--quiet {
+        color: #374151;
+    }
+
+    .kpxc-bar__button--quiet:where(.kp-on-dark, .kp-on-dark *) {
+        color: #C3CBD7;
+    }
+}
+
+.kpxc-bar__button--quiet:hover {
+    background-color: rgb(15 23 42 / 0.04);
+}
+
+.kpxc-bar__button--quiet:hover:where(.kp-on-dark, .kp-on-dark *) {
+    background-color: rgb(255 255 255 / 0.035);
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-bar__button--quiet:hover {
+        background-color: rgb(15 23 42 / 0.08);
+    }
+
+    .kpxc-bar__button--quiet:hover:where(.kp-on-dark, .kp-on-dark *) {
+        background-color: rgb(255 255 255 / 0.08);
+    }
+}
+
 .kpxc-bar__button:focus-visible {
     box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #1F6FE5;
     outline: none;
@@ -231,6 +345,14 @@
 
     .kpxc-bar__button:focus-visible:where(.kp-on-dark, .kp-on-dark *) {
         box-shadow: 0 0 0 2px #0B111C, 0 0 0 4px #8FB8FF;
+    }
+}
+
+/* The pointer would leave a gap in the border these draw strongly. */
+@media (prefers-contrast: more), (forced-colors: active) {
+    .kpxc-bar::before,
+    .kpxc-bar::after {
+        content: none;
     }
 }
 

@@ -10,23 +10,37 @@ const kpxcFill = {};
 // since a fill skips a read-only one, as a page that reveals its password field after the username's keeps it until then.
 kpxcFill.partFor = function(combination) {
     const shown = (input) => Boolean(input) && kpxcFields.isVisible(input) && !input.readOnly;
+    if (combination?.password && !kpxcNewPassword.takesLogin(combination.password, combination)) {
+        return FillPart.USERNAME;
+    }
+
     return fillFor(shown(combination?.username), shown(combination?.password));
 };
 
-// The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept.
-kpxcFill.fillPicked = async function(combination, uuid) {
+// The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept. Gives the
+// state a list shows when keypaste released nothing, and nothing once filled.
+kpxcFill.fillPicked = async function(combination, uuid, { listedFor } = {}) {
     if (!combination || !uuid) {
-        return;
+        return 'cannot-fill';
     }
 
-    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, kpxcFill.partFor(combination) ]);
+    const part = kpxcFill.partFor(combination);
+    if (part === FillPart.USERNAME && !combination.username) {
+        return 'cannot-fill';
+    }
+
+    kpxc.submitUrl = kpxc.getFormActionUrl(combination);
+    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, part, ...(listedFor ? [ listedFor ] : []) ]);
     if (login?.uuid !== uuid) {
-        kpxcUI.createNotification('warning', tr(login?.locked ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
-        return;
+        return login?.locked ? 'locked' : 'not-filled';
     }
 
     await sendMessage('page_set_login_id', uuid);
     await kpxcFill.fillLogin(combination, login);
+    // The field may have stopped taking what was asked, or the login may have nothing for it.
+    if (combination.asked && !(combination.username ?? combination.password).value) {
+        return 'cannot-fill';
+    }
 };
 
 /**
@@ -48,7 +62,7 @@ kpxcFill.fillContinued = async function(field) {
     }
 
     const combination = await kpxcFields.getCombination(field);
-    if (!combination?.password || combination.password !== field) {
+    if (!combination?.password || combination.password !== field || !kpxcNewPassword.takesLogin(field)) {
         return false;
     }
 
@@ -57,18 +71,30 @@ kpxcFill.fillContinued = async function(field) {
         return false;
     }
 
+    kpxcUserAutocomplete.closeList();
     await kpxcFill.fillLogin(combination, login);
     return true;
 };
 
-// Picked in the toolbar's login popup, the extension's own page
-kpxcFill.fillFromPopup = async function(uuid) {
+// The form the toolbar popup's Fill fills, and where it posts now.
+kpxcFill.popupForm = function() {
+    const combination = kpxcFields.getCombinationFromAllInputs();
+    return { combination, submitUrl: kpxc.getFormActionUrl(combination) };
+};
+
+// Picked in the toolbar popup, whose list was made for listedFor; without it, the background refuses.
+kpxcFill.fillFromPopup = async function(uuid, listedFor = {}) {
     if (kpxc.combinations.length === 0) {
         logDebug('Error: No login fields on this page.');
         return;
     }
 
-    await kpxcFill.fillPicked(kpxcFields.getCombinationFromAllInputs(), uuid);
+    kpxcUserAutocomplete.closeList();
+    const { combination } = kpxcFill.popupForm();
+    const refused = await kpxcFill.fillPicked(combination, uuid, { listedFor });
+    if (refused) {
+        kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
+    }
 };
 
 /**
@@ -83,7 +109,9 @@ kpxcFill.fillLogin = async function(combination, login) {
     checkIdenticalPasswordFields(combination);
     checkReadOnlyUsernameField(combination);
 
-    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT')) {
+    // The page may have changed its form since the pick, and may again as the fill focuses the field.
+    const takesPassword = () => kpxcNewPassword.takesLogin(combination.password, combination);
+    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT') && takesPassword()) {
         // Show a notification if password length exceeds the length defined in input
         if (combination.password.maxLength
             && combination.password.maxLength > 0
@@ -91,8 +119,8 @@ kpxcFill.fillLogin = async function(combination, login) {
             kpxcUI.createNotification('warning', tr('errorMessagePaswordLengthExceeded'));
         }
 
-        await kpxcFill.setValueWithChange(combination.password, login.password);
-        await kpxc.setPasswordFilled(true);
+        await kpxcFill.setValueWithChange(combination.password, login.password, takesPassword);
+        await kpxc.setPasswordFilled(combination.password.value === login.password);
     }
 
     if (combination.username && usernameValue && combination.username !== combination.password &&
@@ -100,7 +128,6 @@ kpxcFill.fillLogin = async function(combination, login) {
         await kpxcFill.setValueWithChange(combination.username, usernameValue);
     }
 
-    kpxcUserAutocomplete.closeList();
     await kpxcFill.performAutoSubmit(combination, false);
 };
 
@@ -129,8 +156,8 @@ kpxcFill.performAutoSubmit = async function(combination, skipAutoSubmit) {
     }
 };
 
-// Sets a new value to input field and triggers necessary events
-kpxcFill.setValueWithChange = async function(field, value) {
+// Sets a new value to input field and triggers necessary events, unless the page answers the focus so that the field no longer takes it
+kpxcFill.setValueWithChange = async function(field, value, stillTakes = () => true) {
     if (!field || field?.readOnly) {
         return;
     }
@@ -157,6 +184,9 @@ kpxcFill.setValueWithChange = async function(field, value) {
 
     field.dispatchEvent(new FocusEvent('focus', { bubbles: false, cancelable: false }));
     field.dispatchEvent(new FocusEvent('focusin', { bubbles: true, cancelable: false }));
+    if (!stillTakes()) {
+        return;
+    }
 
     // https://w3c.github.io/uievents/#keypress-event-order
     field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: false, key: value }));
@@ -228,6 +258,6 @@ const getPasswordFieldFromForm = function(combination) {
 
     const formInputs = kpxcObserverHelper.getInputs(combination.form);
     return formInputs?.find(
-        formInput => formInput?.getLowerCaseAttribute('type') === 'password' && !formInput?.readOnly
+        formInput => formInput?.getLowerCaseAttribute('type') === 'password' && !formInput?.readOnly && kpxcNewPassword.takesLogin(formInput)
     );
 };

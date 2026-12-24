@@ -3,7 +3,7 @@
 const browserActionWrapper = browser.action || browser.browserAction;
 const browserAction = {};
 
-// Each state's badge on keypaste's symbol, by what page.popupData calls it.
+// Each state's badge on keypaste's symbol, by its name.
 const TOOLBAR_STATES = { normal: '', locked: '-locked', cross: '-disconnected', bang: '-unpaired' };
 
 // The symbol stands on the toolbar itself, whose colour no browser tells an extension: a page's report of the browser's light or dark
@@ -24,39 +24,21 @@ browserAction.restoreInk = async function() {
     browserAction.ink ||= toolbarInk;
 };
 
-browserAction.show = async function(tab, popupData) {
-    popupData ??= page.popupData;
-    page.popupData = popupData;
-
+// Shows a state's icon on the tab, with how many logins the page's last list held.
+browserAction.show = async function(tab, state) {
     browserActionWrapper.setIcon({
-        path: browserAction.iconPaths(popupData.iconType),
+        path: browserAction.iconPaths(state),
         tabId: tab.id
     });
 
-    if (popupData.popup && tab?.id) {
-        browserActionWrapper.setPopup({
-            popup: `popups/${popupData.popup}.html`,
-            tabId: tab.id
-        });
-
-        let badgeText = '';
-        const currentTab = tabs.getTabFromId(tab.id);
-        if (popupData.popup === 'popup_login') {
-            badgeText = currentTab?.loginList.length;
-        }
-
-        browserAction.setBadgeText(tab?.id, badgeText);
-    }
+    browserAction.setBadgeText(tab.id, tabs.getTabFromId(tab.id)?.loginCount || '');
 };
 
 browserAction.showDefault = async function(tab) {
-    const popupData = {
-        iconType: 'normal',
-        popup: 'popup'
-    };
+    let state = 'normal';
 
     const response = await keepass.isConfigured().catch((err) => {
-        logError('Cannot show default popup: ' + err);
+        logError('Cannot show the toolbar state: ' + err);
     });
 
     // This should not be possible. Database cannot be open without a hash.
@@ -65,11 +47,11 @@ browserAction.showDefault = async function(tab) {
     }
 
     if (!response && !keepass.isKeypasteAvailable) {
-        popupData.iconType = 'cross';
+        state = 'cross';
     } else if (!keepass.isAssociated() && !keepass.isDatabaseClosed) {
-        popupData.iconType = 'bang';
+        state = 'bang';
     } else if (keepass.isKeypasteAvailable && keepass.isDatabaseClosed) {
-        popupData.iconType = 'locked';
+        state = 'locked';
     }
 
     // Get the current tab if no tab given
@@ -78,14 +60,11 @@ browserAction.showDefault = async function(tab) {
         return;
     }
 
-    const currentTab = tabs.getTabFromId(tab?.id);
-    if (currentTab?.loginList.length > 0) {
-        popupData.iconType = 'normal';
-        popupData.popup = 'popup_login';
-        browserAction.setBadgeText(tab?.id, currentTab?.loginList.length);
+    if (tabs.getTabFromId(tab.id)?.loginCount > 0) {
+        state = 'normal';
     }
 
-    await browserAction.show(tab, popupData);
+    await browserAction.show(tab, state);
 };
 
 browserAction.setBadgeText = function(tabId, badgeText) {

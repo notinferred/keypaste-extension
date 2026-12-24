@@ -14,12 +14,6 @@ kpxcEvent.onMessage = async function(request, sender) {
 };
 
 kpxcEvent.showStatus = async function(tab, configured, internalPoll, forceShowDefault = false) {
-    let keyId = null;
-    if (configured && keepass.databaseHash !== ''
-        && Object.hasOwn(keepass.keyRing, keepass.databaseHash)) {
-        keyId = keepass.keyRing[keepass.databaseHash].id;
-    }
-
     if (!internalPoll || forceShowDefault) {
         browserAction.showDefault(tab);
     }
@@ -36,7 +30,6 @@ kpxcEvent.showStatus = async function(tab, configured, internalPoll, forceShowDe
         error: errorMessage,
         iframeDetected: iframeDetected,
         features: keepass.features,
-        identifier: keyId,
         keypasteAvailable: keepass.isKeypasteAvailable,
         keypasteRunning: keepass.isKeypasteRunning,
         paired: Object.keys(keepass.keyRing ?? {}).length > 0,
@@ -44,12 +37,18 @@ kpxcEvent.showStatus = async function(tab, configured, internalPoll, forceShowDe
     };
 };
 
-kpxcEvent.onGetStatus = async function(tab, args = []) {
+// The status, with the code of a pairing keypaste asks about for the extension's own pages alone.
+kpxcEvent.onGetStatus = async function(tab, args = [], sender) {
+    const status = await kpxcEvent.lookUpStatus(tab, args);
+    return keepass.pairing?.started && isOwnPage(sender) ? { ...status, pairing: { code: keepass.pairing.code } } : status;
+};
+
+kpxcEvent.lookUpStatus = async function(tab, args) {
     // When internalPoll is true the event is triggered from content script in intervals -> don't poll keypaste
     try {
         const [ internalPoll = false, forceShowDefault ] = args;
-        // keypaste answers one request at a time, so a check sent while a request waits on an unlock would wait behind it.
-        if (!internalPoll && keepass.unlockWaits === 0) {
+        // keypaste answers one request at a time, so a check sent while a request waits on an unlock, or a pairing on the person, would wait behind it.
+        if (!internalPoll && keepass.unlockWaits === 0 && !keepass.pairing?.started) {
             const response = await keepass.testAssociation(tab, [ true ]);
             if (!response) {
                 return kpxcEvent.showStatus(tab, false);
@@ -93,22 +92,11 @@ kpxcEvent.onGetTabInformation = async function(tab) {
     return tabs.getTabFromId(id);
 };
 
-kpxcEvent.onGetConnectedDatabase = async function() {
-    return Promise.resolve({
-        count: Object.keys(keepass.keyRing).length,
-        identifier: (keepass.keyRing[keepass.associated.hash]) ? keepass.keyRing[keepass.associated.hash].id : null
-    });
-};
-
-kpxcEvent.onLoginPopup = async function(tab, logins) {
-    const popupData = {
-        iconType: 'normal',
-        popup: 'popup_login'
-    };
-
+// The page's list opened with this many logins, which the toolbar shows.
+kpxcEvent.onLoginCount = async function(tab, [ count ] = []) {
     if (tab?.id) {
-        tabs.updateTabValues(tab?.id, { loginList: logins });
-        await browserAction.show(tab, popupData);
+        tabs.updateTabValues(tab.id, { loginCount: count });
+        await browserAction.show(tab, 'normal');
     }
 };
 
@@ -124,9 +112,30 @@ kpxcEvent.passwordSetFilled = async function(tab, state) {
     page.passwordFilled = state;
 };
 
-// The pairing the extension holds, for the options page
+// The setup page's status, which reaches again for a keypaste that only now allowed this browser, or whose host exited.
+kpxcEvent.onGetSetupStatus = async function(tab) {
+    // A second connection opened beside one still being replaced would cut its key exchange short.
+    await keepass.endingWaits;
+    if (!keepass.isConnected) {
+        await keepass.reconnect(tab);
+    }
+
+    return kpxcEvent.onGetStatus(tab);
+};
+
+// The pairing the extension holds, without its key, which no page needs.
 kpxcEvent.onGetPairing = async function() {
-    return Object.values(keepass.keyRing)[0] ?? null;
+    const pairing = Object.values(keepass.keyRing)[0];
+    return pairing ? { id: pairing.id, created: pairing.created, lastUsed: pairing.lastUsed } : null;
+};
+
+kpxcEvent.onUnpair = async function(tab, [ asked ] = []) {
+    return keepass.unpair(tab, asked);
+};
+
+// Answers the extension's own pages alone, by the browser's word for the sender; a website's content script gets nothing.
+const forOwnPages = (handler) => async function(tab, args, sender) {
+    return isOwnPage(sender) ? handler(tab, args, sender) : undefined;
 };
 
 kpxcEvent.pageClearLogins = async function(tab, alreadyCalled) {
@@ -150,12 +159,12 @@ kpxcEvent.sendBackToTabs = async function(tab, args = []) {
 kpxcEvent.messageHandlers = {
     'associate': keepass.associate,
     'begin_pairing': keepass.beginPairing,
+    'cancel_waiting': page.cancelWaiting,
     'check_database_hash': keepass.checkDatabaseHash,
     'frame_message': kpxcEvent.sendBackToTabs,
-    'get_connected_database': kpxcEvent.onGetConnectedDatabase,
-    'get_login_list': page.getLoginList,
-    'get_pairing': kpxcEvent.onGetPairing,
+    'get_pairing': forOwnPages(kpxcEvent.onGetPairing),
     'color_scheme': browserAction.useScheme,
+    'get_setup_status': forOwnPages(kpxcEvent.onGetSetupStatus),
     'get_status': kpxcEvent.onGetStatus,
     'get_tab_information': kpxcEvent.onGetTabInformation,
     'iframe_detected': kpxcEvent.onIframeDetected,
@@ -172,6 +181,7 @@ kpxcEvent.messageHandlers = {
     'take_save_offer': page.takeSaveOffer,
     'answer_save_offer': page.answerSaveOffer,
     'undo_login': page.undoLogin,
+    'unpair': forOwnPages(kpxcEvent.onUnpair),
     'get_never_sites': page.getNeverSites,
     'remove_never_site': page.removeNeverSite,
     'continue_login': page.continueLogin,
@@ -180,6 +190,7 @@ kpxcEvent.messageHandlers = {
     'open_keypaste': page.openKeypaste,
     'open_options': () => browser.runtime.openOptionsPage(),
     'lock_database': kpxcEvent.lockDatabase,
+    'login_count': kpxcEvent.onLoginCount,
     'page_clear_logins': kpxcEvent.pageClearLogins,
     'page_get_autosubmit_performed': page.getAutoSubmitPerformed,
     'page_get_login_id': page.getLoginId,
@@ -189,7 +200,8 @@ kpxcEvent.messageHandlers = {
     'page_set_manual_fill': page.setManualFill,
     'password_get_filled': kpxcEvent.passwordGetFilled,
     'password_set_filled': kpxcEvent.passwordSetFilled,
-    'popup_login': kpxcEvent.onLoginPopup,
+    'popup_listed_for': page.popupListedFor,
+    'popup_logins': page.popupLogins,
     'reconnect': kpxcEvent.onReconnect,
     'show_default_browseraction': browserAction.showDefault
 };
