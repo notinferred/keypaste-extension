@@ -42,7 +42,9 @@
                 "common/browser-polyfill.min.js",
                 "common/global.js",
                 "common/sites.js",
+                "common/icons.js",
                 "content/ui.js",
+                "content/sight.js",
                 "content/autocomplete.js",
                 "content/credential-autocomplete.js",
                 "content/password-offer.js",
@@ -75,15 +77,9 @@
     "web_accessible_resources": [
         {
             "resources": [
-                "icons/keypaste.svg",
-                "icons/keypaste-inverse.svg",
-                "icons/keypaste-code.svg",
-                "icons/keypaste-code-inverse.svg",
-                "icons/keypaste-generate.svg",
-                "icons/keypaste-generate-inverse.svg",
                 "css/autocomplete.css",
                 "css/bar.css",
-                "css/colors.css",
+                "css/on-page.css",
                 "css/notification.css",
                 "css/username.css"
             ],

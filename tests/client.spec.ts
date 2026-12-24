@@ -99,7 +99,7 @@ test('A request waiting on the port when keypaste\'s host exits is answered at o
             onDisconnect: { addListener: (listener) => listeners.push(listener) } };
         Object.assign(window, { browser: { runtime: { connectNative: () => port, lastError: null } }, hostExits: () => listeners.forEach(listener => listener(port)) });
         Object.assign(keepass, { associated: {}, updatePopup: () => {}, updateDatabaseHashToContent: () => {} });
-        Object.assign(window, { page: { clearAllLogins: () => {} } });
+        Object.assign(window, { page: { clearAllLogins: () => {}, forgetSubmittedLogins: () => {} } });
         keepassClient.nativeConnect();
         send('login', 'get-login', false);
     });

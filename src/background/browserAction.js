@@ -3,47 +3,42 @@
 const browserActionWrapper = browser.action || browser.browserAction;
 const browserAction = {};
 
-// Chromium's toolbar takes no SVG, so it gets PNGs of the same marks
-const TOOLBAR_ICONS = {
-    normal: 'keypaste',
-    locked: 'keypaste-locked',
-    cross: 'keypaste-disconnected',
-    bang: 'keypaste-unpaired',
-};
+// Each state's badge on keypaste's symbol, by its name.
+const TOOLBAR_STATES = { normal: '', locked: '-locked', cross: '-disconnected', bang: '-unpaired' };
 
-browserAction.show = async function(tab, popupData) {
-    popupData ??= page.popupData;
-    page.popupData = popupData;
+// The symbol stands on the toolbar itself, whose colour no browser tells an extension: a page's report of the browser's light or dark
+// scheme picks its ink. Until the first one, the manifest's icon shows it on its own tile.
+browserAction.ink = '';
 
-    browserActionWrapper.setIcon({
-        path: await browserAction.generateIconName(popupData.iconType),
-        tabId: tab.id
-    });
-
-    if (popupData.popup && tab?.id) {
-        browserActionWrapper.setPopup({
-            popup: `popups/${popupData.popup}.html`,
-            tabId: tab.id
-        });
-
-        let badgeText = '';
-        const currentTab = tabs.getTabFromId(tab.id);
-        if (popupData.popup === 'popup_login') {
-            badgeText = currentTab?.loginList.length;
-        }
-
-        browserAction.setBadgeText(tab?.id, badgeText);
+browserAction.useScheme = async function(_tab, [ dark ] = []) {
+    const ink = dark ? 'light' : 'dark';
+    if (browserAction.ink !== ink) {
+        browserAction.ink = ink;
+        await browser.storage.local.set({ toolbarInk: ink });
+        await browserAction.showDefault();
     }
 };
 
+browserAction.restoreInk = async function() {
+    const { toolbarInk } = await browser.storage.local.get({ toolbarInk: '' });
+    browserAction.ink ||= toolbarInk;
+};
+
+// Shows a state's icon on the tab, with how many logins the page's last list held.
+browserAction.show = async function(tab, state) {
+    browserActionWrapper.setIcon({
+        path: browserAction.iconPaths(state),
+        tabId: tab.id
+    });
+
+    browserAction.setBadgeText(tab.id, tabs.getTabFromId(tab.id)?.loginCount || '');
+};
+
 browserAction.showDefault = async function(tab) {
-    const popupData = {
-        iconType: 'normal',
-        popup: 'popup'
-    };
+    let state = 'normal';
 
     const response = await keepass.isConfigured().catch((err) => {
-        logError('Cannot show default popup: ' + err);
+        logError('Cannot show the toolbar state: ' + err);
     });
 
     // This should not be possible. Database cannot be open without a hash.
@@ -52,11 +47,11 @@ browserAction.showDefault = async function(tab) {
     }
 
     if (!response && !keepass.isKeypasteAvailable) {
-        popupData.iconType = 'cross';
+        state = 'cross';
     } else if (!keepass.isAssociated() && !keepass.isDatabaseClosed) {
-        popupData.iconType = 'bang';
+        state = 'bang';
     } else if (keepass.isKeypasteAvailable && keepass.isDatabaseClosed) {
-        popupData.iconType = 'locked';
+        state = 'locked';
     }
 
     // Get the current tab if no tab given
@@ -65,14 +60,11 @@ browserAction.showDefault = async function(tab) {
         return;
     }
 
-    const currentTab = tabs.getTabFromId(tab?.id);
-    if (currentTab?.loginList.length > 0) {
-        popupData.iconType = 'normal';
-        popupData.popup = 'popup_login';
-        browserAction.setBadgeText(tab?.id, currentTab?.loginList.length);
+    if (tabs.getTabFromId(tab.id)?.loginCount > 0) {
+        state = 'normal';
     }
 
-    await browserAction.show(tab, popupData);
+    await browserAction.show(tab, state);
 };
 
 browserAction.setBadgeText = function(tabId, badgeText) {
@@ -80,15 +72,11 @@ browserAction.setBadgeText = function(tabId, badgeText) {
         return;
     }
 
-    browserActionWrapper.setBadgeBackgroundColor({ color: '#2A2C30' });
+    browserActionWrapper.setBadgeBackgroundColor({ color: '#2A6AD8' });
     browserActionWrapper.setBadgeText({ text: String(badgeText), tabId: tabId });
 };
 
-browserAction.generateIconName = async function(iconType) {
-    const name = TOOLBAR_ICONS[iconType] ?? TOOLBAR_ICONS.normal;
-    if (page.isFirefox) {
-        return `/icons/${name}.svg`;
-    }
-
+browserAction.iconPaths = function(state) {
+    const name = browserAction.ink ? `toolbar-${browserAction.ink}${TOOLBAR_STATES[state] ?? ''}` : 'keypaste';
     return { 16: `/icons/${name}-16.png`, 32: `/icons/${name}-32.png` };
 };

@@ -10,13 +10,19 @@ const formatTime = function(time, now = new Date()) {
     return date.toLocaleDateString(undefined, { dateStyle: 'medium' });
 };
 
+// The pairing on the page, and the one the open question is about.
+let shownPairing = null;
+let askedPairing = null;
+
 const showPairing = async function() {
     const pairing = await browser.runtime.sendMessage({ action: 'get_pairing' });
+    shownPairing = pairing;
     document.getElementById('paired').hidden = !pairing;
     document.getElementById('not-paired').hidden = Boolean(pairing);
-    document.getElementById('connect-actions').hidden = Boolean(pairing);
 
     if (pairing) {
+        // keypaste's own names, such as "Chrome on laptop", already say the browser.
+        document.getElementById('pairing-browser').textContent = pairing.id.startsWith(browserName()) ? '' : browserName();
         document.getElementById('pairing-name').textContent = pairing.id;
         document.getElementById('paired-at').textContent = formatTime(pairing.created);
         document.getElementById('last-used').textContent = formatTime(pairing.lastUsed);
@@ -32,42 +38,96 @@ const showNeverSites = async function() {
     if (sites.length === 0) {
         const none = document.createElement('li');
         none.className = 'row';
-        none.append(Object.assign(document.createElement('span'), { className: 'row-label', textContent: tr('optionsNeverNone') }));
+        none.textContent = tr('optionsNeverNone');
         list.append(none);
         return;
     }
 
     for (const entry of sites) {
         const row = document.createElement('li');
-        row.className = 'row';
-        const remove = Object.assign(document.createElement('button'), { className: 'button', type: 'button', textContent: tr('optionsNeverRemove') });
+        row.className = 'row acts';
+        const remove = Object.assign(document.createElement('button'), { className: 'button small', type: 'button', textContent: tr('optionsNeverRemove') });
         remove.setAttribute('aria-label', `${tr('optionsNeverRemove')} ${entry.site}`);
         remove.addEventListener('click', async () => {
             await browser.runtime.sendMessage({ action: 'remove_never_site', args: [ entry.site ] });
             await showNeverSites();
+            // The pressed button went with its row.
+            document.getElementById('never-heading').focus();
+            announce(tr('optionsNeverRemoved', [ entry.site ]));
         });
+        const act = Object.assign(document.createElement('span'), { className: 'act' });
+        act.append(remove);
         row.append(
-            Object.assign(document.createElement('span'), { className: 'row-label', textContent: entry.site }),
-            Object.assign(document.createElement('span'), { className: 'helper', textContent: tr('optionsNeverAdded', [ formatTime(entry.added) ]) }),
-            remove);
+            createIcon('globe'),
+            Object.assign(document.createElement('span'), { className: 'site', textContent: entry.site }),
+            Object.assign(document.createElement('span'), { className: 'added', textContent: tr('optionsNeverAdded', [ formatTime(entry.added) ]) }),
+            act);
         list.append(row);
     }
 };
 
+const pair = async function() {
+    const offer = document.getElementById('pair-offer');
+    offer.hidden = true;
+    const paired = await pairBrowser();
+    offer.hidden = false;
+    await showPairing();
+    if (paired) {
+        document.getElementById('unpair-button').focus();
+        announce(tr('statePaired'));
+    } else {
+        document.getElementById('connect-button').focus();
+    }
+};
+
+// The question names the pairing shown as it was asked, and only that one is unpaired.
+const askUnpair = function() {
+    askedPairing = shownPairing;
+    document.getElementById('unpair-title').textContent = tr('optionsUnpairTitle', [ askedPairing.id ]);
+    document.getElementById('unpair-problem').hidden = true;
+    document.getElementById('unpair-dialog').showModal();
+};
+
+const unpair = async function() {
+    const { id, created } = askedPairing;
+    let problem = '';
+    try {
+        if (!await browser.runtime.sendMessage({ action: 'unpair', args: [ { id, created } ] })) {
+            problem = 'optionsUnpairChanged';
+        }
+    } catch (err) {
+        logError(`Unpairing failed: ${err}`);
+        problem = 'optionsUnpairFailed';
+    }
+
+    await showPairing();
+    document.getElementById('unpair-problem').hidden = !problem;
+    if (problem) {
+        document.getElementById('unpair-problem-text').textContent = tr(problem);
+        return;
+    }
+
+    document.getElementById('unpair-dialog').close();
+    document.getElementById('connect-button').focus();
+    announce(tr('stateNotPaired'));
+};
+
 (async () => {
+    const name = browserName();
+    document.getElementById('title').textContent = tr('optionsTitle', [ name ]);
     document.getElementById('version').textContent = browser.runtime.getManifest().version;
+    document.getElementById('unpair-effect').textContent = tr('optionsUnpairEffect', [ name ]);
 
-    document.getElementById('connect-button').addEventListener('click', async () => {
-        const { code } = await browser.runtime.sendMessage({ action: 'begin_pairing' });
-        document.getElementById('pairing-code').textContent = code;
-        document.getElementById('pairing-check').hidden = false;
-        document.getElementById('connect-actions').hidden = true;
-        document.getElementById('connect-result').hidden = true;
+    document.getElementById('connect-button').addEventListener('click', pair);
+    document.getElementById('unpair-button').addEventListener('click', askUnpair);
+    document.getElementById('unpair-cancel').addEventListener('click', () => document.getElementById('unpair-dialog').close());
+    document.getElementById('unpair-confirm').addEventListener('click', unpair);
 
-        const result = await browser.runtime.sendMessage({ action: 'associate' });
-        document.getElementById('pairing-check').hidden = true;
-        document.getElementById('connect-result').hidden = result !== AssociatedAction.NOT_ASSOCIATED;
-        await showPairing();
+    // The pairing may have changed on the setup page or in the popup meanwhile.
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !pairingUnderway) {
+            showPairing();
+        }
     });
 
     await showPairing();

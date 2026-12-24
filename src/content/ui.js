@@ -100,13 +100,27 @@ kpxcUI.isRTL = function(field) {
 // person's system asks for a dark scheme.
 kpxcUI.isOnDarkBackground = function(element) {
     for (let node = element; node; node = node.parentElement ?? node.getRootNode().host) {
-        const channels = /^rgba?\(([^)]+)\)$/.exec(getComputedStyle(node).backgroundColor)?.[1].split(/[\s,/]+/).map(Number);
-        if (channels?.length === 3 || channels?.[3] === 1) {
+        const channels = channelsOf(getComputedStyle(node).backgroundColor);
+        if (channels[3] === 1) {
             return relativeLuminance(channels) < 0.5;
         }
     }
 
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
+};
+
+// A computed colour's 0-255 sRGB channels and its alpha; one written in another colour space, such as oklch, is read as it paints.
+const channelsOf = function(color) {
+    const written = /^rgba?\(([^)]+)\)$/.exec(color)?.[1].split(/[\s,/]+/).map(Number);
+    if (written) {
+        return [ ...written.slice(0, 3), written[3] ?? 1 ];
+    }
+
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    const [ red, green, blue, alpha ] = context.getImageData(0, 0, 1, 1).data;
+    return [ red, green, blue, alpha / 255 ];
 };
 
 // The relative luminance of 0-255 sRGB channels, as WCAG defines it.
@@ -118,72 +132,11 @@ const relativeLuminance = function([ red, green, blue ]) {
     return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 };
 
-// Lucide icons (ISC) the content scripts draw, as each SVG's child elements
-const LUCIDE_ICONS = {
-    'circle-check': [ [ 'circle', { cx: 12, cy: 12, r: 10 } ], [ 'path', { d: 'm9 12 2 2 4-4' } ] ],
-    'circle-alert': [
-        [ 'circle', { cx: 12, cy: 12, r: 10 } ],
-        [ 'line', { x1: 12, x2: 12, y1: 8, y2: 12 } ],
-        [ 'line', { x1: 12, x2: 12.01, y1: 16, y2: 16 } ]
-    ],
-    'triangle-alert': [
-        [ 'path', { d: 'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3' } ],
-        [ 'path', { d: 'M12 9v4' } ],
-        [ 'path', { d: 'M12 17h.01' } ]
-    ],
-    'info': [ [ 'circle', { cx: 12, cy: 12, r: 10 } ], [ 'path', { d: 'M12 16v-4' } ], [ 'path', { d: 'M12 8h.01' } ] ],
-    'x': [ [ 'path', { d: 'M18 6 6 18' } ], [ 'path', { d: 'm6 6 12 12' } ] ],
-    'lock': [ [ 'rect', { width: 18, height: 11, x: 3, y: 11, rx: 2, ry: 2 } ], [ 'path', { d: 'M7 11V7a5 5 0 0 1 10 0v4' } ] ],
-    'plus': [ [ 'path', { d: 'M5 12h14' } ], [ 'path', { d: 'M12 5v14' } ] ],
-    'external-link': [
-        [ 'path', { d: 'M15 3h6v6' } ],
-        [ 'path', { d: 'M10 14 21 3' } ],
-        [ 'path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' } ]
-    ],
-    'check': [ [ 'path', { d: 'M20 6 9 17l-5-5' } ] ],
-    'refresh-cw': [
-        [ 'path', { d: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8' } ],
-        [ 'path', { d: 'M21 3v5h-5' } ],
-        [ 'path', { d: 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16' } ],
-        [ 'path', { d: 'M8 16H3v5' } ]
-    ],
-    'key-round': [
-        [ 'path', { d: 'M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z' } ],
-        [ 'circle', { cx: 16.5, cy: 7.5, r: 0.5, fill: 'currentColor' } ]
-    ],
-    'timer': [
-        [ 'line', { x1: 10, x2: 14, y1: 2, y2: 2 } ],
-        [ 'line', { x1: 12, x2: 15, y1: 14, y2: 11 } ],
-        [ 'circle', { cx: 12, cy: 14, r: 8 } ]
-    ],
-    'globe': [
-        [ 'circle', { cx: 12, cy: 12, r: 10 } ],
-        [ 'path', { d: 'M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20' } ],
-        [ 'path', { d: 'M2 12h20' } ]
-    ],
-};
-
 const NOTIFICATION_ICONS = {
     success: 'circle-check',
     info: 'info',
-    warning: 'triangle-alert',
+    warning: 'alert-triangle',
     error: 'circle-alert',
-};
-
-kpxcUI.createIcon = function(name) {
-    const namespace = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(namespace, 'svg');
-    svg.setAttribute('class', 'kpxc-icon');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    for (const [ tag, attributes ] of LUCIDE_ICONS[name]) {
-        const child = document.createElementNS(namespace, tag);
-        for (const [ key, value ] of Object.entries(attributes)) {
-            child.setAttribute(key, value);
-        }
-        svg.append(child);
-    }
-    return svg;
 };
 
 /**
@@ -230,7 +183,7 @@ kpxcUI.createNotification = async function(type, message) {
     const urgent = type === 'error' || type === 'warning';
     const notification = kpxcUI.createElement('div', 'kpxc-notification kpxc-notification-' + type,
         { role: urgent ? 'alert' : 'status' });
-    const icon = kpxcUI.createIcon(NOTIFICATION_ICONS[type] ?? NOTIFICATION_ICONS.info);
+    const icon = createIcon(NOTIFICATION_ICONS[type] ?? NOTIFICATION_ICONS.info);
     const text = kpxcUI.createElement('div', 'kpxc-notification-text');
     text.append(
         kpxcUI.createElement('span', 'kpxc-notification-source', {}, tr('popupTitle')),
@@ -238,7 +191,7 @@ kpxcUI.createNotification = async function(type, message) {
     );
     const dismiss = kpxcUI.createElement('button', 'kpxc-notification-dismiss',
         { type: 'button', title: tr('notificationDismiss'), 'aria-label': tr('notificationDismiss') });
-    dismiss.append(kpxcUI.createIcon('x'));
+    dismiss.append(createIcon('x'));
 
     notification.addEventListener('click', function() {
         removeNotification();
@@ -246,7 +199,8 @@ kpxcUI.createNotification = async function(type, message) {
 
     notification.appendMultiple(icon, text, dismiss);
 
-    const colorStyleSheet = createStylesheet('css/colors.css');
+    notification.classList.toggle('kp-on-dark', kpxcUI.isOnDarkBackground(document.body));
+    const colorStyleSheet = createStylesheet('css/on-page.css');
     const styleSheet = createStylesheet('css/notification.css');
     notificationWrapper = notificationWrapper || document.createElement('div');
     notificationWrapper.style.all = 'unset';
@@ -270,13 +224,68 @@ kpxcUI.createNotification = async function(type, message) {
     }, 5000);
 };
 
+// The page's open modal dialogs, the last opened last.
+let modalDialogs = [];
+
+kpxcUI.noteDialog = function(dialog) {
+    modalDialogs = modalDialogs.filter(other => other !== dialog);
+    if (dialog.matches('dialog:modal')) {
+        modalDialogs.push(dialog);
+    }
+};
+
+/**
+ * Where keypaste's elements live: in the page's body, or, while a modal dialog is open, in the dialog, since the browser takes no
+ * click or key on anything outside it. A field's own elements go in the dialog around the field; the bar, which has no field, in the
+ * last one opened. A dialog in a page's shadow root is not one, as a hit test on the page could not tell what is drawn in it.
+ */
+kpxcUI.homeOf = function(field) {
+    let node = field;
+    while (node?.getRootNode() instanceof ShadowRoot) {
+        node = node.getRootNode().host;
+    }
+
+    return kpxcFields.popoverSupported && node?.closest('dialog:modal') || document.body;
+};
+
+kpxcUI.barHome = function() {
+    if (!kpxcFields.popoverSupported) {
+        return document.body;
+    }
+
+    const open = Array.from(document.querySelectorAll('dialog:modal'));
+    modalDialogs = [ ...modalDialogs.filter(dialog => open.includes(dialog)), ...open.filter(dialog => !modalDialogs.includes(dialog)) ];
+    return modalDialogs.at(-1) ?? document.body;
+};
+
+// Puts a host where it lives, which takes what it draws out of the top layer, and says whether it had to.
+kpxcUI.bringHome = function(host, home) {
+    if (host.parentElement === home) {
+        return false;
+    }
+
+    home.append(host);
+    host.style.cssText = hostStyle(host);
+    return true;
+};
+
+// As the browser writes a style back, which is not always as it was given.
+const writtenStyle = function(css) {
+    const { style } = document.createElement('div');
+    style.cssText = css;
+    return style.cssText;
+};
+const HOST_STYLE = writtenStyle('all: unset;');
+// Out of the flow in a dialog, whose layout may leave a gap for each of its children.
+const DIALOG_HOST_STYLE = writtenStyle('all: unset; position: absolute;');
+const hostStyle = (host) => (host.parentElement === document.body ? HOST_STYLE : DIALOG_HOST_STYLE);
+
 // Observe and prevent style changes to wrapper div elements
 kpxcUI.createWrapperObserver = function() {
     kpxcUI.wrapperObserver = new MutationObserver(function(mutations, obs) {
         for (const mut of mutations) {
-            if (mut?.target && mut.target.style?.cssText !== 'all: unset;') {
-                mut.target.removeAttribute('style');
-                mut.target.style.all = 'unset';
+            if (mut?.target && mut.target.style?.cssText !== hostStyle(mut.target)) {
+                mut.target.style.cssText = hostStyle(mut.target);
             }
         }
     });

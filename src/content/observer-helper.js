@@ -11,6 +11,7 @@ MutationObserver = window.MutationObserver || window.WebKitMutationObserver;
  * MutationObserver handler for dynamically added input fields.
  */
 const kpxcObserverHelper = {};
+kpxcObserverHelper.missedWhileHidden = false;
 kpxcObserverHelper.ignoredNodeNames = [
     'g',
     'path',
@@ -79,7 +80,12 @@ kpxcObserverHelper.observerConfig = {
 // Initializes MutationObserver
 kpxcObserverHelper.initObserver = async function() {
     kpxc.observer = new MutationObserver(function(mutations, obs) {
-        if (document.visibilityState === 'hidden' || kpxcUI.mouseDown) {
+        if (document.visibilityState === 'hidden') {
+            kpxcObserverHelper.missedWhileHidden = true;
+            return;
+        }
+
+        if (kpxcUI.mouseDown) {
             return;
         }
 
@@ -137,6 +143,15 @@ kpxcObserverHelper.initObserver = async function() {
     if (document.body) {
         kpxc.observer.observe(document.body, kpxcObserverHelper.observerConfig);
     }
+
+    // A page may draw its sign-in while its tab is in the background, so what changed there is looked for once the tab is shown.
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'hidden' && kpxcObserverHelper.missedWhileHidden) {
+            kpxcObserverHelper.missedWhileHidden = false;
+            kpxcFields.discoverOverlays();
+            kpxcObserverHelper.handleObserverAdd(document.body);
+        }
+    });
 };
 
 // Stores mutation style to an cache array

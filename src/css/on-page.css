@@ -1,0 +1,54 @@
+/* Written by render-styles.js from styles/. */
+/* The library's 1.6-unit stroke on its 24-unit grid, scaled with the icon. */
+.kp-icon {
+    fill: none;
+    flex: none;
+    height: 16px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+    width: 16px;
+}
+
+.kp-symbol {
+    fill: currentColor;
+    flex: none;
+}
+
+/* Every inherited property also passes from the host the page can style, so the shadow root's top elements start from none of
+   them; each element's own rules then set what it shows. */
+:host > * {
+    all: initial;
+    color: #111827;
+    color-scheme: light;
+    direction: ltr;
+    font: 400 13px/1.4 system-ui, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+:host > *:where(.kp-on-dark, .kp-on-dark *) {
+    color: #E6EBF3;
+}
+
+@media (prefers-contrast: more) {
+    :host > * {
+        color: #000000;
+    }
+
+    :host > *:where(.kp-on-dark, .kp-on-dark *) {
+        color: #FFFFFF;
+    }
+}
+
+/* The page's ::selection rule passes from the host too, and a page can select everything. */
+:host > *::selection,
+:host > * *::selection {
+    background-color: Highlight;
+    color: HighlightText;
+}
+
+:host > .kp-on-dark {
+    color-scheme: dark;
+}

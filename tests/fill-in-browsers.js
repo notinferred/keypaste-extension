@@ -37,7 +37,7 @@ const path = require('node:path');
 const readline = require('node:readline');
 const { chromium } = require('@playwright/test');
 const { WAIT_MS, ELEMENT, FIREFOX_ID, STATUS_ACTION, escape, pause, readOr, listOr, report, statusOr, withinWait, until, freePort,
-    HeldApp, pair, Gecko } = require('./browsers');
+    HeldApp, pair, closeSetupPage, Gecko } = require('./browsers');
 
 const settings = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const { root, driver, keypaste, vault, real, geckodriver } = settings;
@@ -1155,6 +1155,7 @@ const runChromiumFamily = async function(app, browser, ports, items, spki) {
         context.on('serviceworker', listen);
         context.serviceWorkers().forEach(listen);
 
+        await closeSetupPage(context, browser.id);
         page = await context.newPage();
         page.on('console', (message) => consoles.push(`page ${message.type()}: ${message.text()}`));
         page.on('pageerror', (error) => consoles.push(`page error: ${error.message}`));
@@ -1206,6 +1207,7 @@ const runFirefox = async function(app, browser, ports, items) {
         if (installed !== FIREFOX_ID) {
             throw new Error(`${browser.name} installed the add-on as ${installed}, not ${FIREFOX_ID}`);
         }
+        await gecko.closeSetupPage(uuid);
         await gecko.openExtensionPage(`moz-extension://${uuid}/options/options.html`);
         await gecko.waitDisplayed('#paired', false);
         const connect = await gecko.element('#connect-button');

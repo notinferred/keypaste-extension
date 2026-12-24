@@ -5,6 +5,10 @@ keepassClient.keySize = 24;
 keepassClient.messageTimeout = 500; // Milliseconds
 keepassClient.nativeHostName = 'com.keypaste.browser';
 keepassClient.nativePort = null;
+// Settles once every request of the connection last closed has ended.
+keepassClient.closing = null;
+// The ports the extension closed itself, whose answers no longer count.
+const closedPorts = new WeakSet();
 
 const kpErrors = {
     UNKNOWN_ERROR: 0,
@@ -175,6 +179,11 @@ keepassClient.handleNativeMessage = async function(response) {
     // Parse through the message buffer to find the corresponding Promise.
     await navigator.locks.request('messageBuffer', async (lock) => {
         const message = messageBuffer.getMessage(response);
+        // An answer that arrived just before the extension closed its port counts as lost with it; one from a host that exited counts.
+        if (message && closedPorts.has(message.port)) {
+            return;
+        }
+
         if (message) {
             message.resolve(response);
             messageBuffer.removeMessage(message);
@@ -221,13 +230,13 @@ keepassClient.buildRequest = function(action, encrypted, nonce, clientID, trigge
     return request;
 };
 
-keepassClient.sendMessage = async function(kpAction, tab, messageData, nonce, enableTimeout = false, triggerUnlock = false) {
+keepassClient.sendMessage = async function(kpAction, tab, messageData, nonce, enableTimeout = false, triggerUnlock = false, timeoutValue = undefined) {
     const request = keepassClient.buildRequest(kpAction, keepassClient.encrypt(messageData, nonce), nonce, keepass.clientID, triggerUnlock);
     if (messageData.requestID) {
         request['requestID'] = messageData.requestID;
     }
 
-    const response = await keepassClient.sendNativeMessage(request, enableTimeout);
+    const response = await keepassClient.sendNativeMessage(request, enableTimeout, timeoutValue);
     const incrementedNonce = keepassClient.incrementedNonce(nonce);
 
     return keepassClient.handleResponse(response, incrementedNonce, tab);
@@ -312,7 +321,8 @@ keepassClient.verifyResponse = function(response, nonce, id) {
     }
 
     keepass.associated.hash = (keepass.associated.value) ? keepass.databaseHash : null;
-    return keepass.isAssociated();
+    // The answer stands on its own: one keypaste held through an unlock comes before the vault's hash is known again.
+    return keepass.associated.value;
 };
 
 keepassClient.verifyDatabaseResponse = function(response, nonce) {
@@ -354,6 +364,11 @@ keepassClient.encrypt = function(input, nonce) {
 };
 
 keepassClient.decrypt = function(input, nonce) {
+    // An answer read as its connection closed has no key left to open it.
+    if (!keepass.serverPublicKey) {
+        return null;
+    }
+
     const m = nacl.util.decodeBase64(input);
     const n = nacl.util.decodeBase64(nonce);
     const res = nacl.box.open(m, n, keepass.serverPublicKey, keepass.keyPair.secretKey);
@@ -366,34 +381,89 @@ keepassClient.decrypt = function(input, nonce) {
 
 keepassClient.connectToNative = function() {
     const previous = keepassClient.nativePort;
+    // Each connection has keys of its own.
+    keepass.serverPublicKey = '';
     if (previous) {
+        closedPorts.add(previous);
         previous.disconnect();
         navigator.locks.request('messageBuffer', () => messageBuffer.dropPort(previous));
     }
     keepassClient.nativeConnect();
 };
 
+// Answers what waited on a closed port as not connected, and settles once each such request has finished, since it takes that answer to
+// mean keypaste is out of reach.
+const letGo = function(port) {
+    keepassClient.closing = (async () => {
+        await navigator.locks.request('messageBuffer', () => messageBuffer.dropPort(port));
+        await new Promise(resolve => setTimeout(resolve, 0));
+    })();
+    return keepassClient.closing;
+};
+
+// Closes the port, so keypaste lets go of what it asks the person there, and answers what waited on it as not connected.
+keepassClient.disconnectNative = function() {
+    const port = keepassClient.nativePort;
+    keepassClient.nativePort = null;
+    keepass.isConnected = false;
+    keepass.serverPublicKey = '';
+    if (port) {
+        closedPorts.add(port);
+        port.disconnect();
+    }
+
+    return letGo(port);
+};
+
+// Opens a new connection once the requests of every one before it have ended.
+keepassClient.replaceNative = async function() {
+    let closing;
+    do {
+        if (keepassClient.nativePort) {
+            keepassClient.disconnectNative();
+        }
+        closing = keepassClient.closing;
+        await closing;
+    } while (keepassClient.nativePort || closing !== keepassClient.closing);
+    keepassClient.connectToNative();
+};
+
 keepassClient.nativeConnect = function() {
     console.log(`${EXTENSION_NAME}: Connecting to native messaging host ${keepassClient.nativeHostName}`);
-    keepassClient.nativePort = browser.runtime.connectNative(keepassClient.nativeHostName);
-    keepassClient.nativePort.onMessage.addListener(keepassClient.onNativeMessage);
-    keepassClient.nativePort.onDisconnect.addListener(onDisconnected);
+    const port = keepassClient.nativePort = browser.runtime.connectNative(keepassClient.nativeHostName);
+    port.onMessage.addListener(keepassClient.onNativeMessage);
+    // The port itself, not the one the event hands over, so an exit is never taken for another port's.
+    port.onDisconnect.addListener(() => onDisconnected(port));
     keepass.isConnected = true;
-    return keepassClient.nativePort;
+    return port;
 };
 
 // The host exited: nothing can answer what waits on its port any more, so each request there is answered as not connected now.
 function onDisconnected(port) {
-    navigator.locks.request('messageBuffer', () => messageBuffer.dropPort(port));
+    if (port !== keepassClient.nativePort) {
+        return;
+    }
+
     keepassClient.nativePort = null;
     keepass.isConnected = false;
-    keepass.isDatabaseClosed = true;
-    keepass.isKeypasteAvailable = false;
-    keepass.associated.value = false;
-    keepass.associated.hash = null;
-    keepass.databaseHash = '';
+    const forgetState = () => {
+        keepass.isDatabaseClosed = true;
+        keepass.isKeypasteAvailable = false;
+        keepass.associated.value = false;
+        keepass.associated.hash = null;
+        keepass.databaseHash = '';
+    };
+    forgetState();
+    letGo(port).then(() => {
+        // The key opens an answer that came just before the exit, which can also set the state again, so both go after it.
+        if (!keepassClient.nativePort) {
+            keepass.serverPublicKey = '';
+            forgetState();
+        }
+    });
 
     page.clearAllLogins();
+    page.forgetSubmittedLogins();
     keepass.updatePopup('cross');
     keepass.updateDatabaseHashToContent();
     logError(`Failed to connect: ${(browser.runtime.lastError === null ? 'Unknown error' : browser.runtime.lastError?.message)}`);
@@ -404,9 +474,11 @@ keepassClient.onNativeMessage = function(response) {
     if (response.action === kpActions.DATABASE_LOCKED || response.action === kpActions.DATABASE_UNLOCKED) {
         // A login a form sent waits for its bar only while keypaste stays unlocked.
         if (response.action === kpActions.DATABASE_LOCKED) {
-            page.submittedLogins.clear();
+            page.forgetSubmittedLogins();
+        } else {
+            page.forgetSiteNames();
         }
-        keepass.updateDatabase();
+        keepass.updateDatabase({ locked: response.action === kpActions.DATABASE_LOCKED });
         return;
     }
 

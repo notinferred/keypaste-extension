@@ -1,6 +1,7 @@
 'use strict';
 
 import { test, expect } from '@playwright/test';
+import { readdirSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const DEST = 'src/tests';
@@ -40,3 +41,11 @@ const verifyResults = async(selector) => {
         await expect.soft(elem, id).toHaveClass('fa fa-check');
     }
 };
+
+test('Every text the extension names is in its messages', async () => {
+    const messages = JSON.parse(readFileSync('src/_locales/en/messages.json', 'utf8'));
+    const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter(file => /\.(js|html)$/.test(file));
+    const named = files.flatMap(file => [ ...readFileSync(`src/${file}`, 'utf8').matchAll(/\btr\('(\w+)'|data-i18n(?:-\w+)*="(\w+)"/g) ].map(([ , call, mark ]) => call ?? mark));
+    expect(named.length).toBeGreaterThan(100);
+    expect(named.filter(name => !messages[name])).toEqual([]);
+});

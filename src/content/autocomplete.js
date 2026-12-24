@@ -1,41 +1,5 @@
 'use strict';
 
-const MAX_AUTOCOMPLETE_NAME_LEN = 50;
-
-// A pick counts only once the list has been on screen this long, so a list slipped under a click already on its way fills nothing.
-const LIST_SETTLE_MS = 500;
-
-// The attribute a list's or bar's host carries once a person's act on it counts, which the page can read as it can the host itself.
-const READY_ATTRIBUTE = 'data-keypaste-ready';
-
-/**
- * Whether a list or bar has been on screen LIST_SETTLE_MS, so a person's act on it counts. Its host then carries READY_ATTRIBUTE,
- * naming when that showing began in milliseconds since the epoch, so whatever drives the page can wait until a pick counts on a
- * showing later than one it already answered, across pages too, rather than guess how long that takes.
- */
-class Settling {
-    constructor(attribute = READY_ATTRIBUTE) {
-        this.attribute = attribute;
-        this.settled = false;
-        this.timer = undefined;
-    }
-
-    start(host) {
-        this.stop(host);
-        const showing = String(performance.timeOrigin + performance.now());
-        this.timer = setTimeout(() => {
-            this.settled = true;
-            host.setAttribute(this.attribute, showing);
-        }, LIST_SETTLE_MS);
-    }
-
-    stop(host) {
-        clearTimeout(this.timer);
-        this.settled = false;
-        host?.removeAttribute(this.attribute);
-    }
-}
-
 // How far the list keeps inside the viewport's edges.
 const VIEWPORT_MARGIN = 8;
 
@@ -45,122 +9,24 @@ function cancelEvent(e) {
     e.stopImmediatePropagation();
 }
 
-// Whether the page has made an element or one of its ancestors see-through, hidden or filtered, as an overlay attack does.
-const isTampered = function(element) {
-    for (let node = element; node && node.nodeType === Node.ELEMENT_NODE; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        if (Number(style.opacity) < 1
-            || style.visibility !== 'visible' && node === element
-            || style.filter !== 'none'
-            || style.mixBlendMode !== 'normal'
-            || style.clipPath !== 'none'
-            || style.mask && style.mask !== 'none') {
-            return true;
+// Keeps an Enter the list answered from the page while it is still held down, since its repeats would send the form just filled.
+const keepHeldEnter = function() {
+    const held = new AbortController();
+    const { signal } = held;
+    window.addEventListener('keydown', e => {
+        // The fill sends the page key events of its own.
+        if (!e.isTrusted) {
+            return;
         }
-    }
 
-    return false;
+        if (e.key === 'Enter' && e.repeat) {
+            cancelEvent(e);
+        } else {
+            held.abort();
+        }
+    }, { capture: true, signal });
+    window.addEventListener('keyup', e => e.isTrusted && e.key === 'Enter' && held.abort(), { capture: true, signal });
 };
-
-// Whether the browser can say that nothing is drawn over an element (IntersectionObserver v2, in Chromium); Firefox cannot.
-const OCCLUSION_SUPPORTED = typeof IntersectionObserverEntry !== 'undefined' && 'isVisible' in IntersectionObserverEntry.prototype;
-
-// How often a sight looks again for what no event reports, such as a style rule the page adds through the CSSOM to hide it.
-const SIGHT_INTERVAL_MS = 100;
-
-/**
- * Whether one of keypaste's elements has been seen, whole and unchanged, for LIST_SETTLE_MS: its settling starts again whenever the
- * element is shown, moved, uncovered or drawn again after the page changed it, and stops while the element is hidden, faded or,
- * where the browser can tell, covered. A page that hides it while showing a decoy and reveals it just before the person acts gets
- * nothing, since the act comes before the element has been seen long enough.
- */
-class Sight {
-    constructor(element, host, attribute = READY_ATTRIBUTE) {
-        this.element = element;
-        this.host = host;
-        this.settling = new Settling(attribute);
-        this.watch = undefined;
-    }
-
-    start() {
-        this.stop();
-        this.watch = new AbortController();
-        const signal = this.watch.signal;
-        this.unobscured = !OCCLUSION_SUPPORTED;
-        this.look = undefined;
-
-        // Any change to the page, an ancestor's class or a new style rule among them, may change how the element is drawn.
-        let scheduled = false;
-        const soon = () => {
-            if (!scheduled) {
-                scheduled = true;
-                requestAnimationFrame(() => {
-                    scheduled = false;
-                    this.check();
-                });
-            }
-        };
-        const changes = new MutationObserver(soon);
-        changes.observe(document.documentElement, { attributes: true, childList: true, subtree: true, characterData: true });
-        changes.observe(this.element, { attributes: true });
-        signal.addEventListener('abort', () => changes.disconnect());
-        for (const event of [ 'scroll', 'resize' ]) {
-            window.addEventListener(event, soon, { capture: true, passive: true, signal });
-        }
-        const timer = setInterval(() => this.check(), SIGHT_INTERVAL_MS);
-        signal.addEventListener('abort', () => clearInterval(timer));
-
-        if (OCCLUSION_SUPPORTED) {
-            const occlusion = new IntersectionObserver(entries => {
-                this.unobscured = entries.at(-1).isVisible;
-                this.check({ restart: true });
-            }, { trackVisibility: true, delay: 100 });
-            occlusion.observe(this.element);
-            signal.addEventListener('abort', () => occlusion.disconnect());
-        }
-
-        this.check({ restart: true });
-    }
-
-    get watching() {
-        return this.watch !== undefined;
-    }
-
-    stop() {
-        this.watch?.abort();
-        this.watch = undefined;
-        this.look = undefined;
-        this.settling.stop(this.host);
-    }
-
-    // Looks at the element now: starts its settling again when it has changed since the last look, and stops it while it is unseen.
-    check({ restart = false } = {}) {
-        if (!this.watch) {
-            return;
-        }
-
-        const rect = this.element.getBoundingClientRect();
-        const seen = rect.width > 0 && rect.height > 0 && this.unobscured && !isTampered(this.host)
-            && (this.element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true);
-        if (!seen) {
-            this.look = undefined;
-            this.settling.stop(this.host);
-            return;
-        }
-
-        const look = [ rect.left, rect.top, rect.width, rect.height ].join();
-        if (restart || look !== this.look) {
-            this.look = look;
-            this.settling.start(this.host);
-        }
-    }
-
-    // Whether the element has been seen, whole and unchanged, for LIST_SETTLE_MS up to now.
-    get settled() {
-        this.check();
-        return this.settling.settled;
-    }
-}
 
 /**
  * keypaste's list of a field's logins: drawn in a closed shadow root in the browser's top layer, answering only trusted
@@ -169,7 +35,11 @@ class Sight {
 class Autocomplete {
     constructor() {
         this.elements = [];
+        // What the arrow keys go through, each { element, row }, and the one chosen, none at -1.
+        this.choices = [];
         this.index = -1;
+        this.minWidth = 260;
+        this.label = tr('autocompleteListLabel');
         this.input = undefined;
         this.wrapper = undefined;
         this.shadowRoot = undefined;
@@ -183,23 +53,24 @@ class Autocomplete {
         this.elements = [];
     }
 
-    async itemClick(e, item) {}
+    // Does what a chosen row says, once a genuine click or Enter chose it.
+    async act(row) {}
 
-    async itemEnter(item) {}
-
-    // The rows to draw, each { kind, ... }: what a pick does, the site and a warning head the list, logins, notes and states fill it,
-    // actions end it.
+    // The rows to draw, each { kind, ... }: a title and a warning head the list, choices, notes and states fill it, and a footer ends it.
+    // A row with an act can be chosen; the first that is ready is chosen as the list opens, so Enter takes it.
     rows() {
         return [];
     }
 
-    ensureContainer() {
+    ensureContainer(field) {
         if (this.wrapper) {
+            // A page that replaced its body took the host with it, and one that moved it elsewhere could clip the list there.
+            kpxcUI.bringHome(this.wrapper, kpxcUI.homeOf(field));
             return;
         }
 
         const styleSheet = createStylesheet('css/autocomplete.css');
-        const colorStyleSheet = createStylesheet('css/colors.css');
+        const colorStyleSheet = createStylesheet('css/on-page.css');
         this.wrapper = kpxcUI.createElement('div');
         this.wrapper.style.all = 'unset';
         this.wrapper.style.display = 'none';
@@ -223,7 +94,7 @@ class Autocomplete {
         this.list = kpxcUI.createElement('div', 'kpxcAutocomplete-items', {
             id: 'kpxcAutocomplete-list',
             role: 'listbox',
-            'aria-label': tr('autocompleteListLabel')
+            'aria-label': this.label
         });
         this.footer = kpxcUI.createElement('div', 'kpxcAutocomplete-footer');
         // Focus stays in the page's field, so the chosen login is announced through this line
@@ -231,9 +102,13 @@ class Autocomplete {
 
         this.container.append(this.header, this.list, this.footer, this.announcer);
         this.shadowRoot.append(this.container);
-        document.body.append(this.wrapper);
+        kpxcUI.homeOf(field).append(this.wrapper);
         kpxcUI.observeWrapper(this.wrapper);
-        this.sight = new Sight(this.container, this.wrapper);
+        this.sight = new Sight(this.container, this.wrapper, {
+            place: () => this.updatePosition(),
+            home: () => kpxcUI.homeOf(this.input),
+            scrolled: () => this.list.scrollTop,
+        });
     }
 
     /**
@@ -241,18 +116,19 @@ class Autocomplete {
      * settling again, so a pick counts only once the list has been seen on top for LIST_SETTLE_MS.
      */
     raise() {
-        if (!this.isOpen() || !kpxcFields.popoverSupported) {
+        if (!this.isOpen() || !kpxcFields.popoverSupported || !this.container.matches(':popover-open')) {
             return;
         }
 
         this.container.hidePopover();
+        kpxcUI.bringHome(this.wrapper, kpxcUI.homeOf(this.input));
         this.container.showPopover();
         this.sight.check({ restart: true });
     }
 
     async showList(inputField) {
         fieldMenus().forEach(menu => menu.closeList());
-        this.ensureContainer();
+        this.ensureContainer(inputField);
         this.input = inputField;
 
         if (!this.keyedInputs.has(this.input)) {
@@ -260,6 +136,7 @@ class Autocomplete {
             this.keyedInputs.add(this.input);
         }
 
+        this.container.classList.toggle('kp-on-dark', kpxcUI.isOnDarkBackground(inputField));
         this.draw();
         this.container.classList.add('kpxcAutocomplete-container--visible');
         if (kpxcFields.popoverSupported) {
@@ -276,33 +153,33 @@ class Autocomplete {
         }
 
         this.index = -1;
+        this.choices = [];
         for (const row of this.rows()) {
-            const place = [ 'heading', 'site', 'warning' ].includes(row.kind) ? this.header : row.kind === 'action' ? this.footer : this.list;
+            const place = [ 'title', 'warning' ].includes(row.kind) ? this.header : row.kind === 'footer' ? this.footer : this.list;
             place.append(this.drawRow(row));
         }
 
-        if (this.getAllItems().length > 0) {
-            this.index = 0;
-            this.selectItem();
+        if (this.choices[0]?.row.ready) {
+            this.choose(0);
         }
+
+        // What the open list now says must itself be seen before an act on it counts.
+        this.sight.check({ restart: true });
     }
 
     drawRow(row) {
-        if (row.kind === 'heading') {
-            const heading = kpxcUI.createElement('div', 'kpxcAutocomplete-heading', { role: 'heading', 'aria-level': '2' }, row.text);
-            heading.prepend(kpxcUI.createIcon(row.icon));
-            return heading;
-        }
-
-        if (row.kind === 'site') {
-            const site = kpxcUI.createElement('div', 'kpxcAutocomplete-site__name', {}, row.text);
-            site.prepend(kpxcUI.createIcon('globe'));
-            return site;
+        if (row.kind === 'title') {
+            const title = kpxcUI.createElement('div', 'kpxcAutocomplete-title', { role: 'heading', 'aria-level': '2' });
+            title.append(createSymbol(), kpxcUI.createElement('span', 'kpxcAutocomplete-title__text', {}, row.text));
+            if (row.count) {
+                title.append(kpxcUI.createElement('span', 'kpxcAutocomplete-title__count', {}, String(row.count)));
+            }
+            return title;
         }
 
         if (row.kind === 'warning') {
             const warning = kpxcUI.createElement('div', 'kpxcAutocomplete-warning', { role: 'alert' });
-            warning.append(kpxcUI.createIcon('triangle-alert'), kpxcUI.createElement('span', '', {}, row.text));
+            warning.append(createIcon('alert-triangle'), kpxcUI.createElement('span', '', {}, row.text));
             return warning;
         }
 
@@ -310,117 +187,119 @@ class Autocomplete {
             return kpxcUI.createElement('div', 'kpxcAutocomplete-note', { role: 'note' }, row.text);
         }
 
-        if (row.kind === 'login') {
-            return this.drawLogin(row);
+        if (row.kind === 'choice') {
+            return this.drawChoice(row);
         }
 
-        const action = kpxcUI.createElement('div', `kpxcAutocomplete-action${row.kind === 'status' ? ' kpxcAutocomplete-action--status' : ''}`);
-        const label = kpxcUI.createElement('span', 'kpxcAutocomplete-action__label', {}, row.text);
-        action.append(kpxcUI.createIcon(row.icon), label);
-
-        if (row.button) {
-            const button = kpxcUI.createElement('button', 'kpxcAutocomplete-button', { type: 'button' }, row.button);
-            button.addEventListener('click', e => this.actionClick(e, row));
-            action.append(button);
-        } else if (row.kind === 'action') {
-            action.setAttribute('role', 'button');
-            action.setAttribute('tabindex', '-1');
-            action.addEventListener('click', e => this.actionClick(e, row));
-        }
-
-        action.addEventListener('mousedown', e => e.stopPropagation());
-        return action;
+        return row.kind === 'footer' ? this.drawFooter(row) : this.drawStatus(row);
     }
 
-    drawLogin(row) {
-        const item = kpxcUI.createElement('div', 'kpxcAutocomplete-item', {
+    // One line: an icon, its words, what tells it from another of the same words, and what Enter does while it is the one chosen.
+    drawChoice(row) {
+        const choice = kpxcUI.createElement('div', `kpxcAutocomplete-item${row.primary ? ' kpxcAutocomplete-item--primary' : ''}`, {
             role: 'option',
             'aria-selected': 'false',
-            'aria-label': [ row.title, row.fills, row.vault ].filter(Boolean).join(', '),
+            'aria-label': row.label ?? row.text,
         });
-        item.dataset.uuid = row.uuid;
-
-        const monogram = kpxcUI.createElement('div', 'kpxcAutocomplete-item__monogram', { 'aria-hidden': 'true' }, tileLetter(row.title));
-        monogram.style.backgroundColor = `var(--kp-tile-${tileHue(row.uuid)})`;
-        const names = kpxcUI.createElement('div', 'kpxcAutocomplete-item__names');
-        const title = row.title.length < MAX_AUTOCOMPLETE_NAME_LEN ? row.title : row.title.substr(0, MAX_AUTOCOMPLETE_NAME_LEN) + '…';
-        names.append(
-            kpxcUI.createElement('div', 'kpxcAutocomplete-item__label', {}, title),
-            kpxcUI.createElement('div', 'kpxcAutocomplete-item__value', {}, row.fills));
-        item.append(monogram, names);
-
-        if (row.vault) {
-            item.append(kpxcUI.createElement('div', 'kpxcAutocomplete-item__vault', {}, row.vault));
+        choice.append(createIcon(row.icon), kpxcUI.createElement('span', 'kpxcAutocomplete-item__label', {}, row.text));
+        for (const detail of [ row.detail, row.vault ].filter(Boolean)) {
+            choice.append(kpxcUI.createElement('span', 'kpxcAutocomplete-item__detail', {}, detail));
         }
 
-        item.addEventListener('click', e => this.itemClick(e, row));
-        item.addEventListener('mousemove', e => this.mouseMove(e));
-        item.addEventListener('mousedown', e => e.stopPropagation());
-        item.addEventListener('mouseup', e => e.stopPropagation());
-        return item;
+        if (row.ready) {
+            const hint = kpxcUI.createElement('span', 'kpxcAutocomplete-item__hint', {}, row.hint ?? '');
+            hint.append(createIcon('return'));
+            choice.append(hint);
+        } else if (row.key) {
+            choice.append(kpxcUI.createElement('span', 'kpxcAutocomplete-item__key', {}, row.key));
+        }
+
+        return this.answering(choice, choice, row);
     }
 
-    async actionClick(e, row) {}
-
-    /**
-     * Whether a person's act on the list may count: a trusted event, on a list that has been on screen a moment, that is opaque,
-     * unfiltered and the topmost thing where the pointer is, or for a key, where the row or offer it answers is drawn.
-     */
-    isGenuine(e) {
-        if (!e.isTrusted || !this.input || !this.sight.settled) {
-            return false;
+    // What the list says instead of logins, with the one button that leads on.
+    drawStatus(row) {
+        const status = kpxcUI.createElement('div', 'kpxcAutocomplete-status');
+        const icon = createIcon(row.icon);
+        icon.classList.toggle('kpxcAutocomplete-status__warn', row.icon === 'alert-triangle');
+        status.append(icon, kpxcUI.createElement('span', 'kpxcAutocomplete-status__label', {}, row.text));
+        if (row.button) {
+            const button = kpxcUI.createElement('button', 'kpxcAutocomplete-button', { type: 'button' }, row.button);
+            status.append(this.answering(button, button, row));
         }
 
-        const rect = this.container.getBoundingClientRect();
-        if (isTampered(this.wrapper) || isTampered(this.container) || rect.width < 40 || rect.height < 20) {
-            return false;
-        }
-
-        // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
-        if (e.type === 'click' && e.detail > 0) {
-            return document.elementFromPoint(e.clientX, e.clientY) === this.wrapper;
-        }
-
-        // A key has no pointer, so it counts only where the person could see what it answers: a page that covers the list with its
-        // own element and asks for Enter is hit there instead.
-        if (e.type === 'keydown') {
-            const answered = (this.getAllItems()[this.index] ?? this.container).getBoundingClientRect();
-            return document.elementFromPoint(answered.left + answered.width / 2, answered.top + answered.height / 2) === this.wrapper;
-        }
-
-        return true;
+        status.addEventListener('mousedown', e => e.stopPropagation());
+        return status;
     }
 
-    mouseMove(e) {
-        if (e.movementX === 0 && e.movementY === 0) {
+    drawFooter(row) {
+        const footer = kpxcUI.createElement('div', 'kpxcAutocomplete-foot');
+        if (row.act) {
+            const action = kpxcUI.createElement('div', 'kpxcAutocomplete-action', { role: 'button', 'aria-label': row.text });
+            action.append(createIcon(row.icon), kpxcUI.createElement('span', '', {}, row.text));
+            footer.append(this.answering(action, action, row));
+        }
+        footer.append(kpxcUI.createElement('span', 'kpxcAutocomplete-foot__vault', {}, row.vaultName ?? ''));
+        return footer;
+    }
+
+    // Makes an element of the list one the arrow keys reach and a click or Enter answers.
+    answering(element, clicked, row) {
+        const choice = { element, row };
+        this.choices.push(choice);
+        clicked.addEventListener('click', e => this.respond(e, choice));
+        element.addEventListener('mousemove', e => {
+            if (e.movementX !== 0 || e.movementY !== 0) {
+                this.choose(this.choices.indexOf(choice));
+            }
+        });
+        element.addEventListener('mousedown', e => e.stopPropagation());
+        element.addEventListener('mouseup', e => e.stopPropagation());
+        return element;
+    }
+
+    async respond(e, { element, row }) {
+        // Enter on a button that has the focus comes as a click, and what the button does may give the field the focus while the key is down.
+        if (e.isTrusted && e.type === 'click' && e.detail === 0) {
+            keepHeldEnter();
+        }
+
+        if (!this.isGenuine(e, element)) {
             return;
         }
 
-        const items = Array.from(this.getAllItems());
-        this.index = items.indexOf(e.currentTarget);
-        this.selectItem();
+        e.stopPropagation();
+        await this.act(row);
     }
 
-    selectItem() {
-        this.deselectItem();
-        const item = this.getAllItems()[this.index];
-        if (item !== undefined) {
-            item.classList.add('kpxcAutocomplete-item--active');
-            item.setAttribute('aria-selected', 'true');
-            item.scrollIntoView({ block: 'nearest' });
-            this.announcer.textContent = item.getAttribute('aria-label');
+    // Whether a person's act on one of the open list's choices may count.
+    isGenuine(e, element) {
+        const rect = this.container.getBoundingClientRect();
+        return Boolean(this.input) && rect.width >= 40 && rect.height >= 20 && this.sight.counts(e, element);
+    }
+
+    choose(index) {
+        for (const [ i, { element } ] of this.choices.entries()) {
+            element.classList.toggle('kpxcAutocomplete--chosen', i === index);
+            if (element.getAttribute('role') === 'option') {
+                element.setAttribute('aria-selected', String(i === index));
+            }
         }
+
+        this.index = index;
+        const chosen = this.choices[index]?.element;
+        chosen?.scrollIntoView({ block: 'nearest' });
+        const row = this.choices[index]?.row;
+        this.announcer.textContent = row ? row.label ?? [ row.text, row.button ].filter(Boolean).join(', ') : '';
     }
 
-    deselectItem() {
-        this.list?.querySelectorAll('.kpxcAutocomplete-item--active').forEach(item => {
-            item.classList.remove('kpxcAutocomplete-item--active');
-            item.setAttribute('aria-selected', 'false');
-        });
-    }
-
-    closeList() {
+    // With byPerson, a click elsewhere, Escape or another list, a list still being asked for is called off too.
+    closeList({ byPerson = true } = {}) {
         this.input = undefined;
+        if (byPerson) {
+            this.opening = undefined;
+        }
+        this.unlockAsked = false;
         this.sight?.stop();
         if (!this.shadowRoot) {
             return;
@@ -437,32 +316,33 @@ class Autocomplete {
         return this.input !== undefined;
     }
 
-    getAllItems() {
-        return this.list?.getElementsByClassName('kpxcAutocomplete-item') ?? [];
-    }
-
     /**
-     * Keys while the list is open, focus staying in the page's field: ArrowDown and ArrowUp choose a login, Enter fills the one
-     * chosen, Escape closes. Nothing opens the list but the field icon.
+     * Keys while the list is open, focus staying in the page's field: ArrowDown and ArrowUp go through all it offers, Enter takes the
+     * one chosen, Escape closes. Nothing opens the list but the field icon.
      */
     async keyDown(e) {
         if (!e.isTrusted || !this.isOpen()) {
             return;
         }
 
-        const items = this.getAllItems();
-        if (e.key === 'ArrowDown' && items.length > 0) {
+        const { length } = this.choices;
+        if (e.key === 'ArrowDown' && length > 0) {
             cancelEvent(e);
-            this.index = (this.index + 1) % items.length;
-            this.selectItem();
-        } else if (e.key === 'ArrowUp' && items.length > 0) {
+            this.choose((this.index + 1) % length);
+        } else if (e.key === 'ArrowUp' && length > 0) {
             cancelEvent(e);
-            this.index = (this.index > 0 ? this.index : items.length) - 1;
-            this.selectItem();
-        } else if (e.key === 'Enter' && items[this.index] !== undefined) {
+            this.choose((this.index > 0 ? this.index : length) - 1);
+        } else if (e.key === 'Enter' && this.choices[this.index]) {
             cancelEvent(e);
-            await this.itemEnter(e, items[this.index].dataset.uuid);
-        } else if (e.key === 'Escape' || e.key === 'Tab') {
+            if (!e.repeat) {
+                keepHeldEnter();
+                await this.respond(e, this.choices[this.index]);
+            }
+        } else if (e.key === 'Escape') {
+            // The key closes the list and not also the page's dialog around it.
+            e.preventDefault();
+            this.closeList();
+        } else if (e.key === 'Tab') {
             this.closeList();
         }
     }
@@ -472,30 +352,35 @@ class Autocomplete {
             return;
         }
 
+        // The list is drawn at its own size whatever the page's zoom, so it is placed in the viewport's own pixels.
         const rect = this.input.getBoundingClientRect();
-        this.container.style.minWidth = `min(${Pixels(Math.max(this.input.offsetWidth, 260))}, calc(100vw - ${Pixels(2 * VIEWPORT_MARGIN)}))`;
-        this.list.style.maxWidth = `max(${Pixels(this.input.offsetWidth)}, 420px)`;
+        setStyles(this.container, { minWidth: `min(${Pixels(Math.max(rect.width, this.minWidth))}, calc(100vw - ${Pixels(2 * VIEWPORT_MARGIN)}))` });
+        setStyles(this.list, { maxWidth: `max(${Pixels(rect.width)}, 420px)` });
 
-        const zoom = kpxcUI.bodyStyle?.zoom || 1;
         const menuRect = this.container.getBoundingClientRect();
         const viewport = window.self.visualViewport;
         // Below the field when it fits there, or when there is more room below than above.
-        const below = (rect.bottom + menuRect.height) / zoom <= viewport.height || rect.top / zoom < viewport.height - rect.bottom / zoom;
-        const top = (below ? rect.bottom + 4 : rect.top - menuRect.height - 4) / zoom;
-        const left = Math.max(VIEWPORT_MARGIN, Math.min(rect.left / zoom, viewport.width - menuRect.width / zoom - VIEWPORT_MARGIN));
+        const below = rect.bottom + menuRect.height <= viewport.height || rect.top < viewport.height - rect.bottom;
+        const beside = below ? rect.bottom + 4 : rect.top - menuRect.height - 4;
+        // Whole inside the window wherever the page puts the field, so its site and warning can always be read.
+        const top = Math.max(VIEWPORT_MARGIN, Math.min(beside, viewport.height - menuRect.height - VIEWPORT_MARGIN));
+        const left = Math.max(VIEWPORT_MARGIN, Math.min(rect.left, viewport.width - menuRect.width - VIEWPORT_MARGIN));
 
-        // In the top layer the list is placed against the viewport, beside the field.
-        if (kpxcFields.popoverSupported) {
-            this.container.style.top = Pixels(top);
-            this.container.style.left = Pixels(left);
-            return;
-        }
-
-        this.container.style.top = Pixels(top + kpxcUI.getScrollTop() / zoom);
-        this.container.style.left = Pixels(left + kpxcUI.getScrollLeft() / zoom);
+        // In the top layer the list is placed against the viewport, beside the field; without one, against the page.
+        const scrolled = kpxcFields.popoverSupported ? { top: 0, left: 0 } : { top: kpxcUI.getScrollTop(), left: kpxcUI.getScrollLeft() };
+        setStyles(this.container, { top: Pixels(top + scrolled.top), left: Pixels(left + scrolled.left) });
     }
 }
 
+// Sets only the styles that changed, since writing one, the same or not, is a change a Sight hears.
+const setStyles = function(element, styles) {
+    for (const [ name, value ] of Object.entries(styles)) {
+        if (element.dataset[name] !== value) {
+            element.dataset[name] = value;
+            element.style[name] = value;
+        }
+    }
+};
 
 // Global handlers
 const handleOutsideClick = function(e, autocompleteMenu) {
@@ -510,16 +395,29 @@ const handleOutsideClick = function(e, autocompleteMenu) {
 const fieldMenus = () => [ kpxcUserAutocomplete, kpxcPasswordOffer, kpxcCodeAutocomplete ];
 
 // The page's popovers, dialogs and fullscreen elements enter the top layer above whatever is already there, keypaste's key icons
-// and list among them; Firefox cannot tell that they cover those, so each one the page opens puts the icons and the list back on top.
+// list and bar among them; Firefox cannot tell that they cover those, so each one the page opens puts keypaste's back on top.
 const raiseKeypaste = function() {
     kpxcUsernameIcons.icons.forEach(icon => icon.raise());
     fieldMenus().forEach(menu => menu.raise());
+    kpxcSaveBar.raise();
 };
 document.addEventListener('toggle', e => e.newState === 'open' && raiseKeypaste(), true);
 document.addEventListener('fullscreenchange', raiseKeypaste, true);
+// A dialog that opens as a modal takes keypaste's elements for it in and gives them back as it closes, and a sign-in in it, unseen until
+// then, gets its icon.
 new MutationObserver(records => {
-    if (records.some(record => record.target instanceof HTMLDialogElement && record.target.open)) {
-        raiseKeypaste();
+    const dialogs = records.map(record => record.target).filter(target => target instanceof HTMLDialogElement);
+    if (dialogs.length === 0) {
+        return;
+    }
+
+    dialogs.forEach(kpxcUI.noteDialog);
+    fieldMenus().filter(menu => menu.isOpen() && dialogs.some(dialog => !dialog.open && dialog.contains(menu.wrapper))).forEach(menu => menu.closeList());
+    raiseKeypaste();
+    if (kpxc.settings.useObserver) {
+        for (const dialog of new Set(dialogs)) {
+            dialog.open ? kpxcObserverHelper.handleObserverAdd(dialog) : kpxcObserverHelper.handleObserverRemove(dialog);
+        }
     }
 }).observe(document.documentElement, { attributes: true, attributeFilter: [ 'open' ], subtree: true });
 
@@ -529,6 +427,9 @@ document.addEventListener('click', function(e) {
         return;
     }
 
+    if (kpxcIcons.asked?.field !== e.composedPath()[0]) {
+        kpxcIcons.asked = undefined;
+    }
     for (const menu of fieldMenus()) {
         handleOutsideClick(e, menu);
     }

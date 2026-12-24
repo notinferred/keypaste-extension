@@ -3,10 +3,6 @@
 const EXTENSION_NAME = 'keypaste';
 
 // Credential sorting options
-const SORT_BY_TITLE = 'sortByTitle';
-const SORT_BY_USERNAME = 'sortByUsername';
-const SORT_BY_GROUP_AND_TITLE = 'sortByGroupAndTitle';
-const SORT_BY_GROUP_AND_USERNAME = 'sortByGroupAndUsername';
 const SORT_BY_MATCHING_CREDENTIALS_SETTING = 'sortByMatchingCredentials';
 const SORT_BY_RELEVANT_ENTRY = 'sortByRelevantEntry';
 
@@ -24,22 +20,12 @@ const ManualFill = {
     BOTH: 2
 };
 
-const TILE_HUES = 7;
-
-// The desktop folds a UUID's bytes in .NET's Guid order, whose first three fields are little-endian, so a login takes the same hue in both.
-const GUID_BYTE_ORDER = [ 3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15 ];
-
-// Which of DESIGN's seven tile hues, from 1, a login takes from its UUID's 32 hex digits.
-const tileHue = function(uuid = '') {
-    const bytes = (uuid.match(/[0-9a-f]{2}/gi) ?? []).map(pair => parseInt(pair, 16));
-    const ordered = bytes.length === 16 ? GUID_BYTE_ORDER.map(i => bytes[i]) : bytes;
-    const folded = ordered.reduce((sum, byte) => (Math.imul(sum, 31) + byte) >>> 0, 0);
-    return (folded % TILE_HUES) + 1;
-};
-
-// The first letter or digit of a title, as the tile shows it.
-const tileLetter = function(title = '') {
-    return (title.match(/[\p{L}\p{N}]/u)?.[0] ?? '?').toUpperCase();
+// Tells the background the browser's light or dark scheme now and whenever it changes, for the toolbar's ink.
+const reportColorScheme = function() {
+    const dark = window.matchMedia('(prefers-color-scheme: dark)');
+    const report = () => browser.runtime.sendMessage({ action: 'color_scheme', args: [ dark.matches ] }).catch(() => undefined);
+    dark.addEventListener('change', report);
+    return report();
 };
 
 const isFirefox = function() {
@@ -225,6 +211,14 @@ const continuesOn = function(host, site) {
     return lowered === site || lowered.endsWith(`.${site}`);
 };
 
+// How many letters of a username the narrowest list has room for, and whether two may read the same once cut short.
+const SURE_TO_SHOW = 20;
+const beginAlike = (name, other) => name.slice(0, SURE_TO_SHOW) === other.slice(0, SURE_TO_SHOW);
+
+// A website's content script reaches the extension's pages too: its sender has a tab, or the website's address where the site's page is in none. A browser
+// may give the background's own messages no address.
+const isFromBackground = ({ id, tab, url } = {}) => id === browser.runtime.id && !tab && (!url || url.startsWith(browser.runtime.getURL('')));
+
 // Exports for tests
 if (typeof module === 'object') {
     module.exports = {
@@ -234,7 +228,5 @@ if (typeof module === 'object') {
         frameRequest,
         matchesWithNodeName,
         siteMatch,
-        tileHue,
-        tileLetter,
     };
 }

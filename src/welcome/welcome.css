@@ -1,0 +1,98 @@
+.steps {
+    list-style: none;
+    margin: 18px 0 0;
+    padding: 0;
+}
+
+.step {
+    border-top: 1px solid var(--kp-line);
+    display: flex;
+    gap: 12px;
+    padding: 12px 0;
+}
+
+.step-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.step-head {
+    align-items: baseline;
+    display: flex;
+    gap: 12px;
+}
+
+.step h2 {
+    border-radius: 3px;
+    color: var(--kp-text2);
+    font-size: 13px;
+    font-weight: 500;
+    margin-inline-end: auto;
+}
+
+.step.done h2,
+.step.current h2 {
+    color: var(--kp-ink);
+}
+
+.step-state {
+    color: var(--kp-success);
+    font-size: 12px;
+}
+
+.step:not(.done) .step-state,
+.step:not(.current) .step-detail {
+    display: none;
+}
+
+.step-detail {
+    color: var(--kp-text2);
+    font-size: 12.5px;
+    margin-top: 4px;
+}
+
+.step-detail .button,
+.step-detail .problem {
+    margin-top: 10px;
+}
+
+/* Each dot's tint lies on the solid ground, so its number reads over the backdrop's brightest part. */
+.dot {
+    background: linear-gradient(var(--tint) 0 0), var(--kp-ground);
+    border-radius: 50%;
+    color: var(--kp-dim);
+    display: grid;
+    flex: none;
+    font-size: 11px;
+    height: 20px;
+    place-items: center;
+    width: 20px;
+    --tint: var(--kp-fill-control);
+}
+
+.current .dot {
+    color: var(--kp-accent-text);
+    --tint: rgb(75 147 255 / 0.18);
+}
+
+.done .dot {
+    color: var(--kp-success);
+    --tint: rgb(159 216 176 / 0.14);
+}
+
+.dot .tick {
+    height: 12px;
+    stroke-width: 2;
+    width: 12px;
+}
+
+.done .number,
+.step:not(.done) .tick {
+    display: none;
+}
+
+@media (forced-colors: active) {
+    .dot {
+        border: 1px solid;
+    }
+}

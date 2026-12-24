@@ -29,45 +29,41 @@ kpxc.submitUrl = null;
 kpxc.url = null;
 
 // Clears all from the content and background scripts, including autocomplete
-kpxc.clearAllFromPage = function() {
-    kpxc.credentials = [];
+kpxc.clearAllFromPage = function({ news } = {}) {
     kpxc.inputs = [];
-    kpxcUserAutocomplete.clear();
-    kpxcUserAutocomplete.closeList();
+    for (const list of [ kpxcUserAutocomplete, kpxcCodeAutocomplete ]) {
+        if (!list.outlives(news)) {
+            list.clear();
+            list.closeList({ byPerson: false });
+        }
+    }
+    if (!kpxcUserAutocomplete.isOpen()) {
+        kpxc.credentials = [];
+    }
 
     // Clear logins from background and switch back to default popup
     sendMessage('page_clear_logins');
-    sendMessage('get_status', [ true, false, true ]); // This is an internal function call, forceShowDefault
+    sendMessage('get_status', [ true, true ]); // This is an internal function call, forceShowDefault
 };
 
-// Creates a new combination manually from active element
-kpxc.createCombination = async function(activeElement) {
-    const combination = {
-        username: null,
-        password: null,
-        passwordInputs: [],
-        form: null
-    };
-
-    if (!activeElement) {
-        return combination;
+/**
+ * What a pick fills in a field no login was recognised in, where the person asked with the shortcut or the menu: that field alone,
+ * with the username if it takes text and the password if it is a password's and not a new one's. undefined for any other field.
+ */
+kpxc.combinationAskedAt = function(field) {
+    const type = field.getLowerCaseAttribute('type');
+    const isPassword = type === 'password';
+    if (type === 'number' || !kpxcObserverHelper.inputTypes.includes(type) || kpxcCodeFields.isCodeField(field) || kpxcNewPassword.isNewPasswordField(field)) {
+        return undefined;
     }
 
-    combination.form = activeElement.form;
-
-    if (activeElement.getLowerCaseAttribute('type') === 'password') {
-        combination.password = activeElement;
-    } else {
-        combination.username = activeElement;
-    }
-
-    return combination;
+    return { username: isPassword ? null : field, password: isPassword ? field : null, passwordInputs: isPassword ? [ field ] : [], form: kpxc.getForm(field), asked: true };
 };
 
 // Switch credentials if database is changed or closed
 kpxc.detectDatabaseChange = async function(response) {
     kpxc.databaseState = DatabaseState.LOCKED;
-    kpxc.clearAllFromPage();
+    kpxc.clearAllFromPage({ news: response.hash.new !== '' ? DatabaseNews.UNLOCKED : DatabaseNews.UNKNOWN });
     kpxcIcons.switchIcons();
 
     if (document.visibilityState !== 'hidden') {
@@ -86,12 +82,6 @@ kpxc.detectDatabaseChange = async function(response) {
     }
 };
 
-kpxc.getUniqueGroupCount = function(creds) {
-    const groups = creds.map(c => c.group || '');
-    const uniqueGroups = new Set(groups);
-    return uniqueGroups.size;
-};
-
 // Returns the form that includes the inputField
 kpxc.getForm = function(inputField) {
     if (inputField.form) {
@@ -107,24 +97,37 @@ kpxc.getForm = function(inputField) {
     }
 };
 
-// Returns form action URL or document origin if it's not found
+// How many labels two hosts share from the end: a site's own addresses share all of its domain, another site fewer.
+const sharedLabels = function(host, other) {
+    const [ labels, others ] = [ host, other ].map(name => name.split('.').reverse());
+    const differs = labels.findIndex((label, i) => label !== others[i]);
+    return differs === -1 ? labels.length : differs;
+};
+
+/**
+ * Where a login's form can send it, for keypaste to warn of another site: its action or, over it, one of its submit buttons' own. Of
+ * several the one furthest from the page's address is named, whichever button the person will press. Read from the attributes, since a
+ * field named action hides the form's, and from the forms its fields are in now. One that is no web address, as where a script sends the form, counts as the page's own.
+ */
 kpxc.getFormActionUrl = function(combination) {
     if (!combination || (combination.username === null && combination.password === null)) {
         return null;
     }
 
-    let action = null;
-    if (combination.form?.length > 0) {
-        action = combination.form.action;
-    }
-
-    if (typeof(action) !== 'string' || action === '') {
-        // Firefox can report location.origin as 'null' with localHost files
-        const origin = document.location.origin === 'null' ? 'file://' : document.location.origin;
-        action = origin + document.location.pathname;
-    }
-
-    return action;
+    // Firefox can report location.origin as 'null' with localHost files
+    const origin = document.location.origin === 'null' ? 'file://' : document.location.origin;
+    const fields = [ combination.username, combination.password ].filter(Boolean);
+    const forms = new Set(fields.map(field => field.form).filter(Boolean));
+    const buttons = fields.flatMap(field => [ ...field.getRootNode().querySelectorAll('button[formaction], input[formaction]') ])
+        .filter(button => forms.has(button.form) && [ 'submit', 'image' ].includes(button.type));
+    // An element named baseURI hides the document's
+    const base = Reflect.get(Node.prototype, 'baseURI', document);
+    const targets = [ ...[ ...forms ].map(form => Element.prototype.getAttribute.call(form, 'action')), ...buttons.map(button => button.getAttribute('formaction')) ]
+        .filter(target => target?.trim() && URL.canParse(target, base)).map(target => new URL(target, base))
+        .filter(({ protocol }) => [ 'https:', 'http:' ].includes(protocol));
+    const nearness = ({ hostname, protocol }) => 2 * sharedLabels(document.location.hostname, hostname) + (protocol === 'https:' ? 1 : 0);
+    targets.sort((a, b) => nearness(a) - nearness(b));
+    return targets[0]?.href ?? origin + document.location.pathname;
 };
 
 // Identifies all forms in the page
@@ -220,78 +223,11 @@ kpxc.initCredentialFields = async function() {
     await kpxcIcons.initIcons(kpxc.combinations);
 };
 
-// Gives the toolbar's login popup the names the list showed
-kpxc.initLoginPopup = function() {
-    if (kpxc.credentials.length === 0) {
-        return;
+// Tells the toolbar how many logins the list showed, never which.
+kpxc.reportLoginCount = function() {
+    if (kpxc.credentials.length > 0) {
+        sendMessage('login_count', [ kpxc.credentials.length ]);
     }
-
-    // Returns a login item with additional information for sorting
-    const getLoginItem = function(credential, withGroup, loginId) {
-        const title = credential.name.length < MAX_AUTOCOMPLETE_NAME_LEN
-            ? credential.name
-            : credential.name.substr(0, MAX_AUTOCOMPLETE_NAME_LEN) + '…';
-        const group = (withGroup && credential.group) ? `[${credential.group}] ` : '';
-        const visibleLogin = (credential.login.length > 0) ? credential.login : tr('credentialsNoUsername');
-        let text = `${group}${title} (${visibleLogin})`;
-
-        if (credential.expired && credential.expired === 'true') {
-            text = `${text} [${tr('credentialExpired')}]`;
-        }
-
-        return {
-            title: title,
-            group: credential.group || '',
-            visibleLogin: visibleLogin,
-            login: credential.login,
-            loginId: loginId,
-            uuid: credential.uuid,
-            vault: credential.vault ?? '',
-            expired: credential.expired === 'true',
-            text: text
-        };
-    };
-
-    // Sorting with or without group name included
-    const sortLoginItemBy = function(a, b, name, withGroup = false) {
-        const firstGroup = a.group?.toLowerCase();
-        const secondGroup = b.group?.toLowerCase();
-        const first = a[name]?.toLowerCase();
-        const second = b[name]?.toLowerCase();
-
-        return withGroup
-            ? firstGroup.localeCompare(secondGroup) || first.localeCompare(second)
-            : first.localeCompare(second);
-    };
-
-    const showGroupNameInAutocomplete = kpxc.showGroupNameInAutocomplete();
-
-    // Initialize login items
-    const loginItems = [];
-    for (const [ i, login ] of kpxc.credentials.entries()) {
-        const loginItem = getLoginItem(login, showGroupNameInAutocomplete, i);
-
-        loginItems.push(loginItem);
-    }
-
-    // Sort login items
-    if (kpxc.settings.credentialSorting === SORT_BY_TITLE) {
-        loginItems.sort((a, b) => sortLoginItemBy(a, b, 'title'));
-    } else if (kpxc.settings.credentialSorting === SORT_BY_USERNAME) {
-        loginItems.sort((a, b) => sortLoginItemBy(a, b, 'visibleLogin'));
-    } else if (kpxc.settings.credentialSorting === SORT_BY_GROUP_AND_TITLE) {
-        loginItems.sort((a, b) => sortLoginItemBy(a, b, 'title', true));
-    } else if (kpxc.settings.credentialSorting === SORT_BY_GROUP_AND_USERNAME) {
-        loginItems.sort((a, b) => sortLoginItemBy(a, b, 'visibleLogin', true));
-    }
-
-    const popupLoginItems = [];
-    for (const l of loginItems) {
-        popupLoginItems.push({ text: l.text, title: l.title, username: l.visibleLogin, expired: l.expired, uuid: l.uuid, vault: l.vault });
-    }
-
-    // Activate Popup Login list of usernames + descriptions
-    sendMessage('popup_login', popupLoginItems);
 };
 
 /**
@@ -310,25 +246,20 @@ kpxc.passwordFilledWithExceptions = async function(currentForm) {
 };
 
 // Asks keypaste for the names of this page's logins, which a click on the field icon shows; a frame keypaste is not asked about gets
-// none, and without askTrust keypaste asks the person nothing about a frame of another site.
-kpxc.listLogins = async function({ askTrust = true } = {}) {
+// none, and without askTrust keypaste asks the person nothing about a frame of another site. unlock is the person's press on Unlock.
+kpxc.listLogins = async function({ askTrust = true, unlock = false } = {}) {
     if (!await isIframeAllowed()) {
         return { state: 'frame', entries: [] };
     }
 
-    const answer = await sendMessage('list_logins', [ kpxc.submitUrl, { askTrust } ]) ?? { state: 'disconnected' };
+    const answer = await sendMessage('list_logins', [ kpxc.submitUrl, { askTrust, ...(unlock ? { unlock } : {}) } ]) ?? { state: 'disconnected' };
     kpxc.credentials = answer.entries ?? [];
-    kpxc.initLoginPopup();
+    kpxc.reportLoginCount();
     return answer;
 };
 
 kpxc.setPasswordFilled = async function(state) {
     await sendMessage('password_set_filled', state);
-};
-
-kpxc.showGroupNameInAutocomplete = function() {
-    return !kpxc.settings.useCompactMode
-        || (kpxc.settings.showGroupNameInAutocomplete && kpxc.getUniqueGroupCount(kpxc.credentials) > 1);
 };
 
 // Updates database status and icons when tab is activated again
@@ -452,6 +383,8 @@ const initContentScript = async function() {
         kpxcIcons.switchIcons();
         kpxcForm.watchSubmits();
         if (window.self === window.top) {
+            // A frame's scheme can be its parent page's choice, so only the top document reports.
+            reportColorScheme();
             // A form that led to this page may have left a login for keypaste's bar to offer.
             await kpxcSaveBar.offerSubmitted();
         }
@@ -474,7 +407,7 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
         } else if (req.action === 'check_database_hash' && 'hash' in req) {
             kpxc.detectDatabaseChange(req);
         } else if (req.action === 'clear_credentials') {
-            kpxc.clearAllFromPage();
+            kpxc.clearAllFromPage({ news: databaseNewsOf(req.locked) });
         } else if (req.action === 'continuation_changed') {
             kpxcUsernameIcons.watchContinuation({ again: true });
         } else if (req.action === 'fill_user_pass_with_specific_login') {
@@ -482,7 +415,7 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
                 kpxcUI.createNotification('error', tr('errorNotConnected'));
                 return;
             }
-            kpxcFill.fillFromPopup(req.uuid);
+            kpxcFill.fillFromPopup(req.uuid, req.listedFor);
         } else if (req.action === 'fill_username_password') {
             return await kpxc.openFromShortcut(req.reaching === true);
         } else if (req.action === 'frame_message') {
@@ -494,6 +427,8 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
             if (window.self === window.top) {
                 await kpxcSaveBar.offerSubmitted();
             }
+        } else if (req.action === 'get_submit_url') {
+            return kpxcFill.popupForm().submitUrl;
         } else if (req.action === 'redetect_fields') {
             const response = await sendMessage('load_settings');
             kpxc.settings = response;

@@ -1,18 +1,37 @@
-body {
-    width: 22.5rem;
+html {
+    background: var(--kp-window);
 }
 
-.bar {
-    align-items: center;
-    border-bottom: 1px solid var(--kp-line-subtle);
+body {
+    width: 360px;
+}
+
+.popup {
+    background: var(--kp-pane-list);
     display: flex;
-    gap: 8px;
-    height: 44px;
+    flex-direction: column;
+}
+
+.icon,
+.button .icon {
+    stroke-width: 1.6;
+}
+
+.top {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    min-height: 44px;
     padding: 0 8px 0 16px;
 }
 
-.bar h1 {
-    flex: 1;
+.top .button.quiet {
+    flex: none;
+    height: 30px;
+    width: 30px;
+}
+
+h1 {
     font-size: 13px;
     font-weight: 600;
     min-width: 0;
@@ -21,41 +40,310 @@ body {
     white-space: nowrap;
 }
 
-#state-detail {
-    color: var(--kp-text-secondary);
-    font-weight: 400;
+#count {
+    color: var(--kp-dim);
+    flex: 1;
 }
 
-.content {
-    padding: 16px;
-}
-
-.content section {
+.search-field {
+    align-items: center;
+    box-shadow: inset 0 -1.5px 0 var(--kp-focus);
+    color: var(--kp-muted);
     display: flex;
-    flex-direction: column;
-    gap: 12px;
+    flex: 1;
+    gap: 8px;
+    min-height: 30px;
+    min-width: 0;
 }
 
-#redetect-result {
-    text-align: end;
+.search-field input {
+    background: transparent;
+    border: 0;
+    color: var(--kp-ink);
+    flex: 1;
+    font: inherit;
+    min-width: 0;
+    outline: none;
+    padding: 0;
 }
 
-#redetect-result:empty {
+.search-field input:focus-visible {
+    box-shadow: none;
+}
+
+.search-field input::placeholder {
+    color: var(--kp-dim);
+    opacity: 1;
+}
+
+#logins {
+    list-style: none;
+    margin: 0;
+    max-height: calc(8.5 * 30px);
+    outline: none;
+    overflow-y: auto;
+    padding: 0 6px 8px;
+}
+
+#logins:focus-visible {
+    box-shadow: none;
+}
+
+.login,
+.locked-vault {
+    align-items: center;
+    border-radius: 7px;
+    display: flex;
+    gap: 10px;
+    height: auto;
+    min-height: 30px;
+    padding: 0 2px 0 10px;
+}
+
+.login .kp-icon,
+.locked-vault .kp-icon {
+    color: var(--kp-muted);
+}
+
+.login:hover,
+.login[aria-selected="true"] {
+    background: var(--kp-hover);
+}
+
+#logins:focus-visible .login[aria-selected="true"] {
+    box-shadow: inset 0 0 0 1px var(--kp-focus);
+}
+
+.login-names {
+    align-items: baseline;
+    display: flex;
+    flex: 1;
+    gap: 8px;
+    min-width: 0;
+}
+
+.login-name,
+.login-title,
+.login-vault,
+.strip p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.login-name,
+.login-title {
+    flex: 0 1 auto;
+    min-width: 3em;
+}
+
+.login-name {
+    color: var(--kp-text2);
+}
+
+.login-title {
+    color: var(--kp-muted);
+    font-size: 12px;
+}
+
+.login[aria-selected="true"] .login-name {
+    color: var(--kp-ink);
+}
+
+.login-vault {
+    color: var(--kp-muted);
+    flex: none;
+    font-size: 12px;
+    max-width: 30%;
+    padding-right: 8px;
+}
+
+.login mark {
+    background: transparent;
+    color: var(--kp-accent-text);
+}
+
+.fill {
+    align-items: center;
+    background: var(--kp-fill-control);
+    border-radius: 6px;
+    color: var(--kp-accent-text);
+    display: none;
+    flex: none;
+    font-size: 12px;
+    gap: 6px;
+    min-height: 26px;
+    padding: 0 8px;
+}
+
+.fill .kp-icon {
+    color: var(--kp-dim);
+    height: 12px;
+    width: 12px;
+}
+
+.login[aria-selected="true"] .fill {
+    display: flex;
+}
+
+.message {
+    color: var(--kp-muted);
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+    padding: 0 16px;
+}
+
+.message p:not(:empty) {
+    margin: 4px 0 18px;
+}
+
+.message p:not(:empty) ~ p:not(:empty) {
+    margin-top: -10px;
+}
+
+.danger {
+    color: var(--kp-danger);
+}
+
+#pairing-code {
+    color: var(--kp-ink);
+    font: 600 28px/1.2 var(--kp-mono);
+    letter-spacing: 0.08em;
+}
+
+.note {
+    align-items: flex-start;
+    color: var(--kp-text2);
+    display: flex;
+    font-size: 12.5px;
+    gap: 10px;
+    padding: 0 16px 8px;
+}
+
+.note .icon {
+    margin-top: 1px;
+}
+
+.warn {
+    color: var(--kp-warn);
+}
+
+#locked-vaults:not(:empty) {
+    padding: 0 6px 8px;
+}
+
+.locked-vault {
+    color: var(--kp-text2);
+    padding-right: 10px;
+}
+
+.locked-vault span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.strip {
+    align-items: center;
+    background: linear-gradient(var(--kp-pane-side) 0 0), var(--kp-window);
+    border-top: 1px solid var(--kp-line);
+    bottom: 0;
+    color: var(--kp-ink);
+    display: flex;
+    font-size: 12.5px;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 8px 0 16px;
+    position: sticky;
+}
+
+.strip p {
+    flex: 1;
+    min-width: 0;
+}
+
+.strip.ready {
+    color: var(--kp-text2);
+}
+
+.strip.waiting-strip {
+    color: var(--kp-muted);
+}
+
+.strip.warn {
+    color: var(--kp-warn);
+}
+
+#strip-icon {
+    color: var(--kp-muted);
+    display: flex;
+}
+
+#strip-icon:empty {
     display: none;
 }
 
-.site {
-    color: var(--kp-text-secondary);
-    font-weight: 600;
+.warn #strip-icon {
+    color: inherit;
 }
 
-.logins {
-    max-height: calc(6.5 * 45px);
-    overflow-y: auto;
+#strip-icon .kp-icon {
+    height: 14px;
+    width: 14px;
 }
 
-.empty {
-    color: var(--kp-text-muted);
-    padding: 8px;
-    text-align: center;
+.link {
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--kp-accent-text);
+    flex: none;
+    font: inherit;
+    min-height: 24px;
+    padding: 0 8px;
+}
+
+.link:hover {
+    text-decoration: underline;
+}
+
+.waiting-strip .link {
+    color: var(--kp-text2);
+}
+
+.unseen {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+}
+
+/* Forced colours drop shadows and fills, so focus and the highlighted row are drawn as outlines. */
+@media (forced-colors: active) {
+    .popup .kp-icon {
+        color: inherit;
+    }
+
+    :focus-visible,
+    .button:focus-visible {
+        outline: 2px solid Highlight;
+    }
+
+    .login[aria-selected="true"] {
+        outline: 1px solid Highlight;
+        outline-offset: -1px;
+    }
+
+    #logins:focus-visible .login[aria-selected="true"] {
+        outline-width: 2px;
+        outline-offset: -2px;
+    }
+
+    .search-field {
+        border-bottom: 2px solid Highlight;
+    }
 }

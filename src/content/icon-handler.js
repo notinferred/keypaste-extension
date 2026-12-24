@@ -1,5 +1,8 @@
 'use strict';
 
+// How far in from its field's edge the icon stands, in pixels.
+const ICON_INSET = 8;
+
 /**
  * @Object kpxcIcons
  * Icon handling.
@@ -60,17 +63,34 @@ kpxcIcons.iconTypeOf = function(field) {
     return group.length > 1 && kpxcIcons.icons.some(i => i.field === group.at(-1)) ? kpxcIcons.iconTypes.ONE_TIME_CODE : undefined;
 };
 
+// What a field keypaste drew no icon in offers when the person asks there by the shortcut or the menu.
+kpxcIcons.offerOf = async function(field) {
+    if (await kpxcFields.getCombination(field)) {
+        return kpxcIcons.iconTypes.DEFAULT;
+    } else if (kpxcCodeFields.isCodeField(field)) {
+        return kpxcIcons.iconTypes.ONE_TIME_CODE;
+    }
+
+    return kpxcNewPassword.isNewPasswordField(field) ? kpxcIcons.iconTypes.NEW_PASSWORD : kpxcIcons.iconTypes.DEFAULT;
+};
+
 /**
  * Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes. Continuing,
  * the person clicked keypaste's own key icon or pressed the fill shortcut, and a click that continues the tab's last fill, such as
  * the password page after the username's or the code page after the password's, fills with no list; a click in the field itself,
  * which a page can disguise, only opens the list. Reaching, the fill shortcut chose this frame's first login field, which the
  * person never pointed at, so only the login list may open there and only when keypaste already serves the frame. Says whether it
- * filled or showed anything.
+ * filled or showed anything, or the person called it off.
  */
 kpxcIcons.activate = async function(field, { continuing = false, reaching = false } = {}) {
-    const iconType = kpxcIcons.iconTypeOf(field);
+    const asked = kpxcIcons.asked = { field };
+    const iconType = kpxcIcons.iconTypeOf(field) ?? await kpxcIcons.offerOf(field);
     await kpxc.reconnect();
+    // Connecting can wait behind an unlock, and the person may have clicked elsewhere meanwhile. That settles the request: the fill
+    // shortcut must not go on to another field.
+    if (kpxcIcons.asked !== asked) {
+        return true;
+    }
 
     if (continuing && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field)) {
         field.focus();
@@ -138,7 +158,7 @@ kpxcIcons.deleteAllHiddenIcons = function() {
 // Delete hidden icons from the list
 kpxcIcons.deleteIcons = function(iconList) {
     const deletedIcons = [];
-    for (const icon of iconList) {
+    for (const icon of [ ...iconList ]) {
         if (icon.inputField && (!icon.inputField.isConnected || !kpxcFields.isVisible(icon.inputField) || icon.inputField?.disabled)) {
             const index = iconList.indexOf(icon);
             icon.removeIcon();
@@ -184,7 +204,7 @@ kpxcIcons.monitorIconPosition = function(iconClass) {
     // Handle icon position on scroll
     window.addEventListener('scroll', function(e) {
         kpxcIcons.updateIconPosition(iconClass);
-    });
+    }, true);
 
     window.addEventListener('transitionend', function(e) {
         if (matchesWithNodeName(e.target, 'INPUT') || matchesWithNodeName(e.target, 'TEXTAREA')) {
@@ -216,9 +236,37 @@ kpxcIcons.setIconPosition = function(icon, field, rtl = false) {
         return;
     }
 
+    // As far in from the field's edge as from its top, and past whatever the site has put there.
+    const inset = Math.min(offset, ICON_INSET) + kpxcIcons.siteIconInset(field, rtl) / zoom;
+    icon.style.visibility = inset + size > field.offsetWidth / 2 ? 'hidden' : 'visible';
     icon.style.left = rtl
-        ? Pixels(left + scrollLeft + offset)
-        : Pixels(left + scrollLeft + field.offsetWidth - size - offset);
+        ? Pixels(left + scrollLeft + inset)
+        : Pixels(left + scrollLeft + field.offsetWidth - size - inset);
+};
+
+// How far a field's own icons, such as show password, reach in from the edge keypaste's icon stands at.
+kpxcIcons.siteIconInset = function(field, rtl) {
+    const rect = field.getBoundingClientRect();
+    const style = getComputedStyle(field);
+    const padding = parseFloat(rtl ? style.paddingLeft : style.paddingRight);
+    let inset = style.backgroundImage.includes('url(') && padding >= MIN_ICON_SIZE ? padding : 0;
+
+    // Each step looks a little further in than what was found so far; what covers half the field, as a label can, is no icon.
+    for (let probe = 4; probe < Math.min(rect.width / 2, inset + MAX_ICON_SIZE + ICON_INSET); probe += 6) {
+        const x = rtl ? rect.left + probe : rect.right - probe;
+        const stack = field.getRootNode().elementsFromPoint?.(x, rect.top + rect.height / 2) ?? [];
+        const over = stack.slice(0, Math.max(stack.indexOf(field), 0))
+            .filter(element => !kpxcUsernameIcons.icons.some(({ shadowRoot }) => shadowRoot?.host === element) && !fieldMenus().some(({ wrapper }) => wrapper === element));
+        for (const element of over) {
+            const box = element.getBoundingClientRect();
+            const reach = rtl ? box.right - rect.left : rect.right - box.left;
+            if (box.width > 0 && box.width < rect.width / 2 && reach < rect.width / 2) {
+                inset = Math.max(inset, reach);
+            }
+        }
+    }
+
+    return inset;
 };
 
 // Sets the icons to corresponding database lock status

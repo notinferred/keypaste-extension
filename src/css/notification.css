@@ -1,13 +1,14 @@
+/* Written by render-styles.js from styles/. */
 .kpxc-notification {
     align-items: flex-start;
-    background: var(--kp-card);
-    border: 1px solid var(--kp-line);
+    background: #FFFFFF;
+    border: 1px solid rgb(15 23 42 / 0.12);
     border-radius: 10px;
-    box-shadow: var(--kp-shadow-popover);
+    box-shadow: 0 14px 36px rgb(15 23 42 / 0.18);
     box-sizing: border-box;
-    color: var(--kp-text);
+    color: #111827;
     display: flex;
-    font: 400 13px/1.5 var(--kp-sans);
+    font: 400 13px/1.5 system-ui, sans-serif;
     font-style: normal;
     gap: 12px;
     left: 50%;
@@ -24,7 +25,26 @@
     z-index: 2147483646;
 }
 
-.kpxc-icon {
+.kpxc-notification:where(.kp-on-dark, .kp-on-dark *) {
+    background: #0B111C;
+    border: 1px solid rgb(255 255 255 / 0.09);
+    box-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
+    color: #E6EBF3;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-notification {
+        border: 1px solid rgb(15 23 42 / 0.6);
+        color: #000000;
+    }
+
+    .kpxc-notification:where(.kp-on-dark, .kp-on-dark *) {
+        border: 1px solid rgb(255 255 255 / 0.45);
+        color: #FFFFFF;
+    }
+}
+
+.kp-icon {
     fill: none;
     flex: none;
     height: 16px;
@@ -35,24 +55,80 @@
     width: 16px;
 }
 
-.kpxc-notification > .kpxc-icon {
+.kpxc-notification > .kp-icon {
     margin-top: 2px;
 }
 
-.kpxc-notification-success > .kpxc-icon {
-    color: var(--kp-ok);
+.kpxc-notification-success > .kp-icon {
+    color: #15803D;
 }
 
-.kpxc-notification-info > .kpxc-icon {
-    color: var(--kp-info);
+.kpxc-notification-success > .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
+    color: #9FD8B0;
 }
 
-.kpxc-notification-warning > .kpxc-icon {
-    color: var(--kp-warn);
+@media (prefers-contrast: more) {
+    .kpxc-notification-success > .kp-icon {
+        color: #14532D;
+    }
+
+    .kpxc-notification-success > .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
+        color: #C4ECD0;
+    }
 }
 
-.kpxc-notification-error > .kpxc-icon {
-    color: var(--kp-danger);
+.kpxc-notification-info > .kp-icon {
+    color: #5B6472;
+}
+
+.kpxc-notification-info > .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
+    color: #8A96A8;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-notification-info > .kp-icon {
+        color: #374151;
+    }
+
+    .kpxc-notification-info > .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
+        color: #C3CBD7;
+    }
+}
+
+.kpxc-notification-warning > .kp-icon {
+    color: #B45309;
+}
+
+.kpxc-notification-warning > .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
+    color: #E8C37A;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-notification-warning > .kp-icon {
+        color: #7A3806;
+    }
+
+    .kpxc-notification-warning > .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
+        color: #F5DCA8;
+    }
+}
+
+.kpxc-notification-error > .kp-icon {
+    color: #B42318;
+}
+
+.kpxc-notification-error > .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
+    color: #FF9B9B;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-notification-error > .kp-icon {
+        color: #8C1A12;
+    }
+
+    .kpxc-notification-error > .kp-icon:where(.kp-on-dark, .kp-on-dark *) {
+        color: #FFC2C2;
+    }
 }
 
 .kpxc-notification-text {
@@ -63,9 +139,23 @@
 }
 
 .kpxc-notification-source {
-    color: var(--kp-text-secondary);
+    color: #374151;
     font-size: 12px;
     font-weight: 500;
+}
+
+.kpxc-notification-source:where(.kp-on-dark, .kp-on-dark *) {
+    color: #C3CBD7;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-notification-source {
+        color: #111827;
+    }
+
+    .kpxc-notification-source:where(.kp-on-dark, .kp-on-dark *) {
+        color: #E6EBF3;
+    }
 }
 
 .kpxc-notification-message {
@@ -77,7 +167,7 @@
     background: transparent;
     border: 0;
     border-radius: 7px;
-    color: var(--kp-text-muted);
+    color: #5B6472;
     display: flex;
     flex: none;
     height: 28px;
@@ -87,11 +177,53 @@
     width: 28px;
 }
 
+.kpxc-notification-dismiss:where(.kp-on-dark, .kp-on-dark *) {
+    color: #8A96A8;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-notification-dismiss {
+        color: #374151;
+    }
+
+    .kpxc-notification-dismiss:where(.kp-on-dark, .kp-on-dark *) {
+        color: #C3CBD7;
+    }
+}
+
 .kpxc-notification-dismiss:hover {
-    background: var(--kp-hover);
+    background: rgb(15 23 42 / 0.04);
+}
+
+.kpxc-notification-dismiss:hover:where(.kp-on-dark, .kp-on-dark *) {
+    background: rgb(255 255 255 / 0.035);
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-notification-dismiss:hover {
+        background: rgb(15 23 42 / 0.08);
+    }
+
+    .kpxc-notification-dismiss:hover:where(.kp-on-dark, .kp-on-dark *) {
+        background: rgb(255 255 255 / 0.08);
+    }
 }
 
 .kpxc-notification-dismiss:focus-visible {
-    box-shadow: 0 0 0 2px var(--kp-card), 0 0 0 4px var(--kp-ring);
+    box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #1F6FE5;
     outline: none;
+}
+
+.kpxc-notification-dismiss:focus-visible:where(.kp-on-dark, .kp-on-dark *) {
+    box-shadow: 0 0 0 2px #0B111C, 0 0 0 4px #4B93FF;
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-notification-dismiss:focus-visible {
+        box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #1747A0;
+    }
+
+    .kpxc-notification-dismiss:focus-visible:where(.kp-on-dark, .kp-on-dark *) {
+        box-shadow: 0 0 0 2px #0B111C, 0 0 0 4px #8FB8FF;
+    }
 }

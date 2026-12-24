@@ -81,6 +81,7 @@ const initialized = (async () => {
     try {
         await keepass.migrateKeyRing();
         await page.initBrowser();
+        await browserAction.restoreInk();
         await tabs.initOpenedTabs();
         await tabs.initListeners();
         await initListeners();
@@ -90,9 +91,24 @@ const initialized = (async () => {
     }
 })();
 
+// Opens the setup page once, on the first install; an update of the extension or the browser opens nothing.
+browser.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === 'install') {
+        browser.tabs.create({ url: browser.runtime.getURL('welcome/welcome.html') }).catch(err => logError(`Setup page not opened: ${err}`));
+    }
+});
+
 // Registered at once, since the browser delivers the message that starts this worker only to listeners added in its first turn.
 // With no listener, Chrome applies a downloaded update only once the worker stops, which the open native port can put off for days.
 browser.runtime.onUpdateAvailable?.addListener(() => keepass.reloadWhenIdle());
+
+// Kept for the popup to say once; a browser also reports a reload of the same version as an update.
+browser.runtime.onInstalled?.addListener(({ reason, previousVersion }) => {
+    const { version } = browser.runtime.getManifest();
+    if (reason === 'update' && previousVersion !== version) {
+        browser.storage.local.set({ updatedTo: version });
+    }
+});
 
 browser.runtime.onMessage.addListener(async (request, sender) => {
     await initialized;
