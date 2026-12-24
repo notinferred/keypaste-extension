@@ -249,7 +249,7 @@ test('Names from keypaste are shown as text, and long ones shorten with nothing 
 test('Each state that lists no logins says what is so in the strip, with its one action, and asks for none', async ({ page }) => {
     for (const [ status, text, label, detail ] of [
         [ { databaseClosed: true, associated: false }, 'loginListKeypasteLocked', 'popupUnlock', 'popupLoginsOnceUnlocked' ],
-        [ { databaseClosed: true, keypasteRunning: false }, 'popupNotRunning', 'popupReloadButton', 'popupLoginsOnceRunning' ],
+        [ { databaseClosed: true, keypasteRunning: false }, 'popupNotRunning', 'loginListOpenKeypaste', 'popupLoginsOnceRunning' ],
         [ { keypasteAvailable: false }, 'errorNotConnected', 'popupReloadButton', 'popupGettingStartedText' ],
         [ { error: message('errorMessageTimeout') }, 'errorNotConnected', 'popupReloadButton', 'popupGettingStartedText' ],
         [ { error: message('errorMessageDatabaseHash') }, 'loginListRefused', 'popupReloadButton', 'popupErrorRetry' ],
@@ -403,6 +403,14 @@ test('Unlock asks for the tab the popup opened over and keeps it open, and Lock 
     await page.getByRole('button', { name: message('lockDatabase') }).click();
     await expect(strip(page)).toHaveText(message('loginListKeypasteLocked'));
     await expect(rows(page)).toHaveCount(0);
+});
+
+test('Open keypaste in the popup asks for a closed keypaste once, then leaves opening it to the person', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS({ associated: false, databaseClosed: true, keypasteRunning: false }), unlock_keypaste: 'locked' });
+    await action(page).click();
+    await expect(action(page)).toHaveText(message('popupReloadButton'));
+    await expect(strip(page)).toHaveText(message('popupNotRunning'));
+    expect(await page.evaluate(() => window.sent.filter(sent => sent === 'unlock_keypaste').length)).toBe(1);
 });
 
 test('An unlock keypaste refused or ended says so, and one the popup cancelled says nothing', async ({ page }) => {
@@ -954,7 +962,7 @@ test('Each state of the page\'s list says what is so and offers the way forward'
         [ 'unpaired', 'loginListNotPaired', 'loginListPair' ],
         [ 'disconnected', 'errorNotConnected', 'popupReloadButton' ],
         [ 'refused', 'loginListNotFilled', 'loginListTryAgain' ],
-        [ 'not-running', 'loginListNotRunning', 'loginListTryAgain' ],
+        [ 'not-running', 'popupNotRunning', 'loginListOpenKeypaste' ],
         [ 'not-answering', 'loginListNotAnswering', 'loginListTryAgain' ],
         [ 'locked', 'loginListKeypasteLocked', 'loginListUnlock' ],
     ]) {

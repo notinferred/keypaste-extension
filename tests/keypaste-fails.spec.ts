@@ -70,6 +70,19 @@ test('A one-time code keypaste refuses is said in the list, with Try again', asy
     await expect(popup(page).getByRole('option')).toHaveCount(1);
 });
 
+test('A closed keypaste that Open keypaste could not open is left to the person, with Try again', async ({ page }) => {
+    const closed = { state: 'not-running', site: 'site.test' };
+    for (const [ body, field, action, args ] of [ [ SIGN_IN, '#user', 'list_logins', { askTrust: true, unlock: true } ], [ SIGN_UP, '#new', 'generate_password', { unlock: true } ] ] as const) {
+        await loadSite(page, body, { [action]: closed });
+        await page.locator(field).click();
+        await expect(popup(page)).toContainText(message('popupNotRunning'));
+        await press(page, message('loginListOpenKeypaste'));
+        await expect(popup(page)).toContainText(message('loginListNotRunning'));
+        await expect(popup(page).getByRole('button', { name: message('loginListTryAgain') })).toBeVisible();
+        expect((await sentWith(page, action)).map(sent => sent.at(-1))).toContainEqual(args);
+    }
+});
+
 test('An unlock the person called off fills nothing and says so, and Try again asks for it again', async ({ page }) => {
     await loadSite(page, SIGN_IN, { list_logins: { state: 'locked', site: 'site.test' } });
     await page.locator('#user').click();

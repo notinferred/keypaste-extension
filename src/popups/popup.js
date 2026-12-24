@@ -87,7 +87,8 @@ const showStatus = async function(status, problem = '') {
     } else if (!status.keypasteAvailable || status.error === tr('errorMessageTimeout')) {
         show({ detail: tr('popupGettingStartedText'), text: tr('errorNotConnected'), action: tryAgain });
     } else if (status.keypasteRunning === false) {
-        show({ detail: tr('popupLoginsOnceRunning'), text: tr('popupNotRunning'), action: tryAgain });
+        // One keypaste could not open is opened by hand.
+        show({ detail: tr('popupLoginsOnceRunning'), text: tr('popupNotRunning'), action: problem ? tryAgain : [ tr('loginListOpenKeypaste'), unlock ] });
     } else if (status.databaseClosed && status.paired !== false) {
         show({ problem, detail: tr('popupLoginsOnceUnlocked'), text: tr('loginListKeypasteLocked'), icon: 'lock', action: [ tr('popupUnlock'), unlock ] });
     } else if (status.databaseClosed || !status.configured) {

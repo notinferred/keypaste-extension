@@ -16,7 +16,8 @@ const STATE_ROWS = {
     unpaired: { kind: 'status', icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
     disconnected: { kind: 'status', icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('loginListTryAgain'), act: 'retry' },
     'not-answering': { kind: 'status', icon: 'alert-triangle', text: tr('loginListNotAnswering'), button: tr('loginListTryAgain'), act: 'retry' },
-    'not-running': { kind: 'status', icon: 'alert-triangle', text: tr('loginListNotRunning'), button: tr('loginListTryAgain'), act: 'retry' },
+    'not-running': { kind: 'status', icon: 'alert-triangle', text: tr('popupNotRunning'), button: tr('loginListOpenKeypaste'), act: 'unlock-keypaste' },
+    'still-closed': { kind: 'status', icon: 'alert-triangle', text: tr('loginListNotRunning'), button: tr('loginListTryAgain'), act: 'retry' },
     waiting: { kind: 'status', icon: 'info', text: tr('unlockingInKeypaste') },
     refused: { kind: 'status', icon: 'info', text: tr('loginListNotFilled'), button: tr('loginListTryAgain'), act: 'retry' },
     'not-unlocked': { kind: 'status', icon: 'info', text: tr('loginListNotFilled'), button: tr('loginListTryAgain'), act: 'unlock-keypaste' },
@@ -174,11 +175,11 @@ class CredentialAutocomplete extends Autocomplete {
         kpxc.credentials = this.elements;
     }
 
-    // Asks for the page's logins again, naming this browser's pairing, so a locked keypaste unlocks for it and the open list then shows
-    // them; a list closed meanwhile stays closed.
+    // Asks for the page's logins again, naming this browser's pairing, so a locked keypaste unlocks for it, and a closed one first opens,
+    // and the open list then shows them; a list closed meanwhile stays closed.
     async unlock() {
         const field = this.input;
-        const asked = this.answer = { ...this.answer, state: 'unlocking' };
+        const asked = this.answer = { ...this.answer, state: this.answer.state === 'not-running' ? 'opening' : 'unlocking' };
         this.unlockAsked = true;
         this.draw();
         this.updatePosition();
@@ -190,7 +191,7 @@ class CredentialAutocomplete extends Autocomplete {
             return;
         }
 
-        await this.take(answer.state === 'locked' ? { ...answer, state: 'not-unlocked' } : answer);
+        await this.take({ ...answer, state: { locked: 'not-unlocked', 'not-running': 'still-closed' }[answer.state] ?? answer.state });
         this.draw();
         this.updatePosition();
     }
@@ -199,7 +200,7 @@ class CredentialAutocomplete extends Autocomplete {
     // a check that could not tell. A lock closes it.
     outlives(news) {
         return this.isOpen() && this.unlockAsked === true
-            && (news === DatabaseNews.UNLOCKED || news === DatabaseNews.UNKNOWN && this.answer.state === 'unlocking');
+            && (news === DatabaseNews.UNLOCKED || news === DatabaseNews.UNKNOWN && [ 'unlocking', 'opening' ].includes(this.answer.state));
     }
 
     rows() {
@@ -213,6 +214,8 @@ class CredentialAutocomplete extends Autocomplete {
 
         if (answer.state === 'unlocking') {
             rows.push({ kind: 'status', icon: 'lock', text: tr('unlockingInKeypaste') });
+        } else if (answer.state === 'opening') {
+            rows.push({ kind: 'status', icon: 'lock', text: tr('openingKeypaste') });
             return rows;
         }
 
