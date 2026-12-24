@@ -267,3 +267,23 @@ test('A code that continues the last fill and that the site cleared is said, and
     await expect(page.locator('#code')).toHaveValue('482913');
     expect((await sentWith(page, 'fill_totp')).map(([ uuid ]) => uuid)).toEqual([ LOGIN.uuid ]);
 });
+
+test('A password alone that the page hid before it went in fills nothing, which is said with no Try again', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="return false"><input id="pass" type="password" autocomplete="current-password" ${FIELD}></form>`,
+        { ...ANSWERS, continue_login: { ...LOGIN, login: '', password: 's3cret' } });
+    await page.evaluate(() => document.getElementById('pass')!.addEventListener('focus', () => ((document.getElementById('pass') as HTMLInputElement).type = 'text')));
+    await fillByIcon(page);
+    await expect(page.locator(POPUP)).toContainText(message('loginListCannotFill'));
+    await expect(page.locator(POPUP).getByRole('button')).toHaveCount(0);
+    await expect(page.locator('#pass')).toHaveValue('');
+});
+
+test('A double click on the icon fills a code once and opens no list', async ({ page }) => {
+    await loadSite(page, `<input id="code" autocomplete="one-time-code" ${FIELD}>`, { ...ANSWERS, continue_login: { state: 'done', uuid: LOGIN.uuid, totp: '482913' } });
+    await iconSettled(page);
+    await icon(page).dblclick();
+    await expect(page.locator('#code')).toHaveValue('482913');
+    await looked(page);
+    expect(await sentWith(page, 'continue_login')).toHaveLength(1);
+    await expect(page.locator(POPUP)).toHaveCount(0);
+});

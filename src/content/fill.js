@@ -20,7 +20,7 @@ kpxcFill.partFor = function(combination) {
 // How long a page has to take, clear or change what was filled before keypaste looks at its fields.
 const TAKING_MS = 500;
 
-// The last fill being asked for, put in or looked at, by the field and the icon it was asked at.
+// The last fill being asked for or put in, by the field and the icon it was asked at; once it is in, a click there asks anew.
 kpxcFill.underWay = undefined;
 kpxcFill.during = async function(field, iconType, fill) {
     const underWay = kpxcFill.underWay = { field, iconType };
@@ -53,9 +53,11 @@ kpxcFill.fillPicked = async function(combination, uuid, { listedFor } = {}) {
 
     await sendMessage('page_set_login_id', uuid);
     const given = await kpxcFill.fillLogin(combination, login, part);
-    // The field may have stopped taking what was asked, or the login may have nothing for it.
-    return given.length === 0 && combination.asked ? { refused: 'cannot-fill' } : { given, address };
+    return isNothingIn(given) ? { refused: 'cannot-fill' } : { given, address };
 };
+
+// Whether a fill put nothing in: its fields may have stopped taking what was asked, or the login may have nothing for them.
+const isNothingIn = (given) => given.every(({ withheld }) => withheld);
 
 // The field that stands where one was filled: itself, or, where the page drew its form again, the one drawn in its place.
 kpxcFill.standInFor = function(field) {
@@ -116,6 +118,8 @@ const holdsFilled = function(filled) {
  * send changes the fields: one that types says no more, as they are filling the field themselves.
  */
 kpxcFill.notTaken = async function(given) {
+    // It is in, so the look at it holds back no click.
+    kpxcFill.underWay = undefined;
     let typed = false;
     const waited = new Promise(resolve => setTimeout(resolve, TAKING_MS));
     const looking = new AbortController();
@@ -183,6 +187,12 @@ kpxcFill.fillContinued = async function(field, { iconType, chosen, isCalledOff }
 
             // What Try again fills.
             menu.codeFields = codeFields;
+        }
+
+        if (isNothingIn(given)) {
+            menu.chosen = chosen;
+            await menu.tellRefused(field, 'cannot-fill', location.hostname);
+            return true;
         }
 
         field.focus();

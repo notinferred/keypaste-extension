@@ -149,6 +149,11 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
         }
 
         e.stopPropagation();
+        // The second click of a double click is a repeat, also of a fill that is in by then.
+        if (e.detail > 1) {
+            return;
+        }
+
         iconClicked(field, icon, iconClass.iconType, iconClass.mayFill(e));
     });
 
