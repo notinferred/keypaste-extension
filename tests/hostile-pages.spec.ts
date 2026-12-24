@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
+import { afterAnswers, iconSettled, loadSite, message, sentWith, settle, settleAfter, showing } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const LOGIN = `<input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}>`;
@@ -51,12 +51,13 @@ const cover = (page: Page, css: string, how = 'popover') => page.evaluate(({ css
 
 test('A cover the page opens over the bar goes under it, and the bar answers only once it has been seen on top a moment', async ({ page }) => {
     await showBar(page);
+    const first = await showing(page);
     const box = await updateButton(page).boundingBox();
     await cover(page, 'pointer-events:none');
     await clickAt(page, box!);
     expect(await answers(page)).toEqual([]);
 
-    await settle(page);
+    await settleAfter(page, first);
     expect(await onTop(page, box!)).toBe(true);
     await clickAt(page, box!);
     expect(await answers(page)).toEqual([ [ 'offer-1', 'update' ] ]);
@@ -104,12 +105,13 @@ test('A dialog or a full-screen element the page opens leaves the bar on top, to
 
 test('A raised bar keeps the keyboard on the button that had it', async ({ page }) => {
     await showBar(page);
+    const first = await showing(page);
     await page.evaluate(() => document.getElementById('end')!.focus());
     await page.keyboard.press('Tab');
     const box = (await updateButton(page).boundingBox())!;
     await cover(page, '');
     await expect.poll(() => onTop(page, box)).toBe(true);
-    await settle(page);
+    await settleAfter(page, first);
     await page.keyboard.press('Enter');
     expect(await answers(page)).toEqual([ [ 'offer-1', 'update' ] ]);
 });
@@ -118,13 +120,14 @@ for (const zoom of [ '0.25', '4' ]) {
     for (const [ where, rule ] of [ [ 'keypaste\'s own host', 'body > div:last-of-type' ], [ 'the page', 'html' ] ]) {
         test(`Zoom ${zoom} on ${where} neither resizes nor moves the bar, and it must be seen again before it answers`, async ({ page }) => {
             await showBar(page);
+            const first = await showing(page);
             const before = await page.locator('.kpxc-bar').boundingBox();
             const button = await updateButton(page).boundingBox();
             await page.addStyleTag({ content: `${rule} { zoom: ${zoom} !important }` });
             await clickAt(page, button!);
             expect(await answers(page)).toEqual([]);
 
-            await settle(page);
+            await settleAfter(page, first);
             const after = await page.locator('.kpxc-bar').boundingBox();
             for (const side of [ 'x', 'y', 'width', 'height' ] as const) {
                 expect(Math.abs(after![side] - before![side]), side).toBeLessThanOrEqual(2);
@@ -133,6 +136,7 @@ for (const zoom of [ '0.25', '4' ]) {
 
         test(`Zoom ${zoom} on ${where} keeps the list its own size beside its field, and a pick waits until it is seen again`, async ({ page }) => {
             await openList(page);
+            const first = await showing(page);
             const list = page.locator('.kpxcAutocomplete-container--visible');
             const before = await list.boundingBox();
             const row = await page.locator('.kpxcAutocomplete-item').boundingBox();
@@ -141,7 +145,7 @@ for (const zoom of [ '0.25', '4' ]) {
             expect(await picks(page)).toEqual([]);
 
             await page.locator('#user').click();
-            await settle(page);
+            await settleAfter(page, first);
             const after = await list.boundingBox();
             const field = await page.locator('#user').boundingBox();
             expect(Math.abs(after!.height - before!.height)).toBeLessThanOrEqual(2);
