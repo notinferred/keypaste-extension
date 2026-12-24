@@ -263,6 +263,59 @@ test('An unanswered offer is given to five pages at most, and then its login is 
     expect(result).toEqual({ given: [ true, true, true, true, true, false ], held: false });
 });
 
+test('A login is kept only on https addresses of its own site, and on its exact origin where the site can\'t be told', async ({ page }) => {
+    const kept = (from: string, to: string) => page.evaluate(async ({ from, to, TAB }) => {
+        const tab = { ...TAB, url: from };
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [] });
+        await page.rememberSubmittedLogin(tab, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], { url: from, frameId: 0 });
+        // The offer itself refuses the address, whether or not the browser told of the move first.
+        const offered = Boolean(await page.takeSaveOffer({ ...tab, url: to }, [], { url: to, frameId: 0 }));
+        await page.rememberSubmittedLogin(tab, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], { url: from, frameId: 0 });
+        await tabs.onUpdated(tab.id, { url: to }, { ...tab, url: to });
+        const held = page.submittedLogins.has(tab.id);
+        page.forgetTab(tab.id);
+        page.lookups.clear();
+        return [ offered, held ];
+    }, { from, to, TAB });
+
+    for (const [ from, to ] of [
+        [ 'https://accounts.example.com/', 'https://example.com/' ],
+        [ 'https://example.com/', 'https://a.b.example.com:8443/' ],
+        [ 'https://login.shop.co.uk/', 'https://www.shop.co.uk/' ],
+        [ 'https://a.alice.github.io/', 'https://alice.github.io/' ],
+        [ 'http://localhost:3000/', 'http://localhost:3000/next' ],
+        [ 'https://192.0.2.1/', 'https://192.0.2.1/next' ],
+        [ 'https://alice.me.uk/', 'https://alice.me.uk/next' ],
+    ]) {
+        expect(await kept(from, to), `${from} to ${to}`).toEqual([ true, true ]);
+    }
+
+    for (const [ from, to ] of [
+        [ 'https://accounts.example.com/', 'https://example.org/' ],
+        [ 'https://accounts.example.com/', 'https://example.com.evil.test/' ],
+        [ 'https://accounts.example.com/', 'https://notexample.com/' ],
+        [ 'https://accounts.example.com/', 'http://example.com/' ],
+        [ 'https://example.com/', 'http://example.com/' ],
+        [ 'http://example.com/', 'https://example.com/' ],
+        [ 'http://accounts.example.com/', 'http://example.com/' ],
+        [ 'http://localhost:3000/', 'http://localhost:4000/' ],
+        [ 'https://localhost:3000/', 'https://localhost:4000/' ],
+        [ 'https://192.0.2.1/', 'https://192.0.2.1:8443/' ],
+        [ 'https://192.0.2.1/', 'https://198.51.2.1/' ],
+        [ 'https://[2001:db8::1]/', 'https://[2001:db8::1]:8443/' ],
+        [ 'https://alice.github.io/', 'https://sam.github.io/' ],
+        [ 'https://alice.github.io/', 'https://github.io/' ],
+        [ 'https://alice.s3.amazonaws.com/', 'https://sam.s3.amazonaws.com/' ],
+        [ 'https://alice.s3.eu-west-1.amazonaws.com/', 'https://sam.s3.eu-west-1.amazonaws.com/' ],
+        [ 'https://alice.blogspot.co.uk/', 'https://sam.blogspot.co.uk/' ],
+        [ 'https://alice.me.uk/', 'https://sam.me.uk/' ],
+        [ 'https://alice.co.uk/', 'https://sam.co.uk/' ],
+        [ 'https://accounts.example.com/', 'about:blank' ],
+    ]) {
+        expect(await kept(from, to), `${from} to ${to}`).toEqual([ false, false ]);
+    }
+});
+
 test('Offering a login again never lengthens its two minutes', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
         const written = [];
