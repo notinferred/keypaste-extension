@@ -412,6 +412,8 @@ test('A page that takes its body away for a moment does not stop the bar from be
             resolve();
         }, 250);
     }));
+    // The bar comes back on top of all the page had, so the cover goes up only once it is back.
+    await page.waitForTimeout(300);
     await hiddenCover(page);
     await page.evaluate(() => (window.hiddenCover.style.visibility = 'visible'));
     await page.waitForTimeout(900);
