@@ -91,10 +91,6 @@
         "message": "Fill username and password",
         "description": "Context menu item for filling both username and password."
     },
-    "credentialExpired": {
-        "message": "Expired",
-        "description": "If a credential is expired, this is appended to the title label."
-    },
     "credentialsBlockedInIframe": {
         "message": "keypaste doesn't fill this frame.",
         "description": "The page's list in a frame keypaste is never asked about: a sandboxed or http frame, or one from another site while keypaste can't decide frames."
@@ -244,7 +240,7 @@
     },
     "loginListNoLogins": {
         "message": "No logins",
-        "description": "The page's list and the login popup when no login matches the site."
+        "description": "The page's list when no login matches the site."
     },
     "loginListNotFilled": {
         "message": "Not filled. Denied or locked in keypaste.",
@@ -368,7 +364,7 @@
     },
     "popupFilterText": {
         "message": "Search",
-        "description": "Placeholder and accessible name of the login popup's search field."
+        "description": "Placeholder and accessible name of the popup's search field."
     },
     "popupFound": {
         "message": "$1 logins match"

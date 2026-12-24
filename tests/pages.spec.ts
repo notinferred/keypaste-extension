@@ -30,12 +30,13 @@ const waitChanged = (page: Page, waiting: boolean) => page.evaluate((waiting) =>
     window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting }));
 }, waiting);
 
-test('The popup heads the site\'s logins with their count, lists each by title and username, and says keypaste is unlocked', async ({ page }) => {
+test('The popup heads the site\'s logins with their count, lists each by username, and says keypaste is unlocked', async ({ page }) => {
     await openPopup(page, { get_status: STATUS() });
     await expect(page.locator('h1')).toHaveText('github.com');
     await expect(page.locator('#count')).toHaveText('2');
     await expect(rows(page)).toHaveCount(2);
-    await expect(page.getByRole('option', { name: 'GitHub work admin@example.com' })).toBeVisible();
+    await expect(page.locator('.login-names')).toHaveText([ 'dana', 'admin@example.com' ]);
+    await expect(page.getByRole('option', { name: 'admin@example.com, GitHub work', exact: true })).toBeVisible();
     await expect(page.locator('.fill:visible')).toHaveCount(1);
     await expect(strip(page)).toHaveText(message('popupUnlocked'));
     await expect(page.getByRole('button', { name: message('lockDatabase') })).toBeVisible();
@@ -122,10 +123,32 @@ test('A site with no logins says so and offers New login for the tab the popup o
     await expect.poll(() => page.evaluate(() => window.closed_)).toBe(true);
 });
 
-test('With several vaults the popup names each login\'s and offers to unlock a locked one, and a warning comes before the logins', async ({ page }) => {
+test('A row adds the title only to tell logins of one username apart, and leads with it where there is no username', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS(), popup_logins: LOGINS([ 'Home', 'dana' ], [ 'Work', 'dana' ], [ 'Shop', 'sam' ], [ 'Recovery', '' ]) });
+    await expect(page.locator('.login-name')).toHaveText([ 'dana', 'dana', 'sam', 'Recovery' ]);
+    await expect(page.locator('.login-title')).toHaveText([ 'Home', 'Work' ]);
+    await expect(page.getByRole('option', { name: 'Recovery', exact: true })).toBeVisible();
+    // A search that leaves one of them, by a title not shown on every row, still tells which it is.
+    await page.keyboard.press('/');
+    await page.keyboard.type('work');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(page.locator('.login-names')).toHaveText('danaWork');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('shop');
+    await expect(rows(page)).toHaveText(/^sam/);
+});
+
+test('Logins of one vault leave its name to the strip', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS(), popup_logins: LOGINS([ 'Home', 'dana', 'Personal' ], [ 'Shop', 'sam', 'Personal' ]) });
+    await expect(strip(page)).toHaveText('Personal');
+    await expect(page.locator('.login-vault')).toHaveCount(0);
+});
+
+test('With logins in several vaults the popup names each one\'s and offers to unlock a locked one, and a warning comes before the logins', async ({ page }) => {
     await openPopup(page, { get_status: STATUS({ iframeDetected: true }), open_keypaste: true,
-        popup_logins: { ...LOGINS([ 'GitHub', 'dana', 'Personal' ]), lockedVaults: [ 'Acme' ], warning: 'This page\'s connection is not secure.' } });
-    await expect(rows(page)).toContainText('Personal');
+        popup_logins: { ...LOGINS([ 'GitHub', 'dana', 'Personal' ], [ 'Shop', 'sam', 'Family' ]), lockedVaults: [ 'Acme' ], warning: 'This page\'s connection is not secure.' } });
+    await expect(page.locator('.login-vault')).toHaveText([ 'Personal', 'Family' ]);
+    await expect(strip(page)).toHaveText(message('popupUnlocked'));
     await expect(page.locator('#warning')).toHaveText('This page\'s connection is not secure.');
     await expect(page.locator('#frame-note')).toBeVisible();
     await expect(page.locator('#locked-vaults')).toContainText(message('loginListVaultLocked', [ 'Acme' ]));
@@ -135,12 +158,13 @@ test('With several vaults the popup names each login\'s and offers to unlock a l
 
 test('Names from keypaste are shown as text, and long ones shorten with nothing pushed out of the popup', async ({ page }) => {
     const long = '<img src=x onerror=alert(1)> ' + 'a very long title '.repeat(10);
-    await openPopup(page, { get_status: STATUS(), popup_logins: LOGINS([ long, 'someone.with.a.long.address@subdomain.example.com', 'A vault with quite a long name' ]) });
-    await expect(page.locator('.login-title')).toHaveText(long.trim());
+    await openPopup(page, { get_status: STATUS(), popup_logins: LOGINS(
+        [ long, 'someone.with.a.long.address@subdomain.example.com', 'A vault with quite a long name' ], [ 'Work', 'someone.with.a.long.address@subdomain.example.com', 'Work' ]) });
+    await expect(page.locator('.login-title').first()).toHaveText(long.trim());
     await expect(page.locator('main img')).toHaveCount(0);
-    await expect(page.locator('.fill')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.fill').first()).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
-    expect((await rows(page).boundingBox()).height).toBe(30);
+    expect((await rows(page).first().boundingBox()).height).toBe(30);
 });
 
 test('Each state that lists no logins says what is so in the strip, with its one action, and asks for none', async ({ page }) => {
@@ -538,6 +562,13 @@ test('The page\'s list draws a warning as a row, no logins without the site agai
 
     const empty = await openList(page, { state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [], entries: [] });
     expect(empty.rows).toContainEqual([ message('loginListNoLogins'), null ]);
+});
+
+test('The page\'s list gives the toolbar its count of logins and no name', async ({ page }) => {
+    await openList(page, { state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [], entries: TWO.entries });
+    const messages = await page.evaluate(() => window.sentMessages);
+    expect(messages.filter(m => m.action === 'login_count')).toEqual([ { action: 'login_count', args: [ 2 ] } ]);
+    expect(JSON.stringify(messages)).not.toContain('dana');
 });
 
 test('The page\'s list stays inside the viewport beside a field at its right edge', async ({ page }) => {

@@ -115,35 +115,38 @@ h1 {
 }
 
 .login-names {
+    align-items: baseline;
     display: flex;
     flex: 1;
     gap: 8px;
     min-width: 0;
 }
 
+.login-name,
 .login-title,
-.login-username,
-.login-vault {
+.login-vault,
+.strip p {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.login-title,
-.login-username {
+.login-name,
+.login-title {
     flex: 0 1 auto;
     min-width: 3em;
 }
 
-.login-title {
-    font-weight: 500;
-}
-
-.login-username {
+.login-name {
     color: var(--kp-text2);
 }
 
-.login[aria-selected="true"] .login-username {
+.login-title {
+    color: var(--kp-muted);
+    font-size: 12px;
+}
+
+.login[aria-selected="true"] .login-name {
     color: var(--kp-ink);
 }
 

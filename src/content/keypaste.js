@@ -92,12 +92,6 @@ kpxc.detectDatabaseChange = async function(response) {
     }
 };
 
-kpxc.getUniqueGroupCount = function(creds) {
-    const groups = creds.map(c => c.group || '');
-    const uniqueGroups = new Set(groups);
-    return uniqueGroups.size;
-};
-
 // Returns the form that includes the inputField
 kpxc.getForm = function(inputField) {
     if (inputField.form) {
@@ -226,78 +220,11 @@ kpxc.initCredentialFields = async function() {
     await kpxcIcons.initIcons(kpxc.combinations);
 };
 
-// Gives the toolbar's login popup the names the list showed
-kpxc.initLoginPopup = function() {
-    if (kpxc.credentials.length === 0) {
-        return;
+// Tells the toolbar how many logins the list showed, never which.
+kpxc.reportLoginCount = function() {
+    if (kpxc.credentials.length > 0) {
+        sendMessage('login_count', [ kpxc.credentials.length ]);
     }
-
-    // Returns a login item with additional information for sorting
-    const getLoginItem = function(credential, withGroup, loginId) {
-        const title = credential.name.length < MAX_AUTOCOMPLETE_NAME_LEN
-            ? credential.name
-            : credential.name.substr(0, MAX_AUTOCOMPLETE_NAME_LEN) + '…';
-        const group = (withGroup && credential.group) ? `[${credential.group}] ` : '';
-        const visibleLogin = (credential.login.length > 0) ? credential.login : tr('credentialsNoUsername');
-        let text = `${group}${title} (${visibleLogin})`;
-
-        if (credential.expired && credential.expired === 'true') {
-            text = `${text} [${tr('credentialExpired')}]`;
-        }
-
-        return {
-            title: title,
-            group: credential.group || '',
-            visibleLogin: visibleLogin,
-            login: credential.login,
-            loginId: loginId,
-            uuid: credential.uuid,
-            vault: credential.vault ?? '',
-            expired: credential.expired === 'true',
-            text: text
-        };
-    };
-
-    // Sorting with or without group name included
-    const sortLoginItemBy = function(a, b, name, withGroup = false) {
-        const firstGroup = a.group?.toLowerCase();
-        const secondGroup = b.group?.toLowerCase();
-        const first = a[name]?.toLowerCase();
-        const second = b[name]?.toLowerCase();
-
-        return withGroup
-            ? firstGroup.localeCompare(secondGroup) || first.localeCompare(second)
-            : first.localeCompare(second);
-    };
-
-    const showGroupNameInAutocomplete = kpxc.showGroupNameInAutocomplete();
-
-    // Initialize login items
-    const loginItems = [];
-    for (const [ i, login ] of kpxc.credentials.entries()) {
-        const loginItem = getLoginItem(login, showGroupNameInAutocomplete, i);
-
-        loginItems.push(loginItem);
-    }
-
-    // Sort login items
-    if (kpxc.settings.credentialSorting === SORT_BY_TITLE) {
-        loginItems.sort((a, b) => sortLoginItemBy(a, b, 'title'));
-    } else if (kpxc.settings.credentialSorting === SORT_BY_USERNAME) {
-        loginItems.sort((a, b) => sortLoginItemBy(a, b, 'visibleLogin'));
-    } else if (kpxc.settings.credentialSorting === SORT_BY_GROUP_AND_TITLE) {
-        loginItems.sort((a, b) => sortLoginItemBy(a, b, 'title', true));
-    } else if (kpxc.settings.credentialSorting === SORT_BY_GROUP_AND_USERNAME) {
-        loginItems.sort((a, b) => sortLoginItemBy(a, b, 'visibleLogin', true));
-    }
-
-    const popupLoginItems = [];
-    for (const l of loginItems) {
-        popupLoginItems.push({ text: l.text, title: l.title, username: l.visibleLogin, expired: l.expired, uuid: l.uuid, vault: l.vault });
-    }
-
-    // Activate Popup Login list of usernames + descriptions
-    sendMessage('popup_login', popupLoginItems);
 };
 
 /**
@@ -324,17 +251,12 @@ kpxc.listLogins = async function({ askTrust = true, unlock = false } = {}) {
 
     const answer = await sendMessage('list_logins', [ kpxc.submitUrl, { askTrust, ...(unlock ? { unlock } : {}) } ]) ?? { state: 'disconnected' };
     kpxc.credentials = answer.entries ?? [];
-    kpxc.initLoginPopup();
+    kpxc.reportLoginCount();
     return answer;
 };
 
 kpxc.setPasswordFilled = async function(state) {
     await sendMessage('password_set_filled', state);
-};
-
-kpxc.showGroupNameInAutocomplete = function() {
-    return !kpxc.settings.useCompactMode
-        || (kpxc.settings.showGroupNameInAutocomplete && kpxc.getUniqueGroupCount(kpxc.credentials) > 1);
 };
 
 // Updates database status and icons when tab is activated again

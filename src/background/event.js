@@ -100,10 +100,10 @@ kpxcEvent.onGetConnectedDatabase = async function() {
     });
 };
 
-// The page's list opened with these logins, of which the toolbar shows how many.
-kpxcEvent.onLoginPopup = async function(tab, logins = []) {
+// The page's list opened with this many logins, which the toolbar shows.
+kpxcEvent.onLoginCount = async function(tab, [ count ] = []) {
     if (tab?.id) {
-        tabs.updateTabValues(tab.id, { loginCount: logins.length });
+        tabs.updateTabValues(tab.id, { loginCount: count });
         await browserAction.show(tab, 'normal');
     }
 };
@@ -176,6 +176,7 @@ kpxcEvent.messageHandlers = {
     'open_keypaste': page.openKeypaste,
     'open_options': () => browser.runtime.openOptionsPage(),
     'lock_database': kpxcEvent.lockDatabase,
+    'login_count': kpxcEvent.onLoginCount,
     'page_clear_logins': kpxcEvent.pageClearLogins,
     'page_get_autosubmit_performed': page.getAutoSubmitPerformed,
     'page_get_login_id': page.getLoginId,
@@ -186,7 +187,6 @@ kpxcEvent.messageHandlers = {
     'password_get_filled': kpxcEvent.passwordGetFilled,
     'password_set_filled': kpxcEvent.passwordSetFilled,
     'popup_logins': page.popupLogins,
-    'popup_login': kpxcEvent.onLoginPopup,
     'reconnect': kpxcEvent.onReconnect,
     'show_default_browseraction': browserAction.showDefault
 };

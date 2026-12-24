@@ -3,10 +3,6 @@
 const EXTENSION_NAME = 'keypaste';
 
 // Credential sorting options
-const SORT_BY_TITLE = 'sortByTitle';
-const SORT_BY_USERNAME = 'sortByUsername';
-const SORT_BY_GROUP_AND_TITLE = 'sortByGroupAndTitle';
-const SORT_BY_GROUP_AND_USERNAME = 'sortByGroupAndUsername';
 const SORT_BY_MATCHING_CREDENTIALS_SETTING = 'sortByMatchingCredentials';
 const SORT_BY_RELEVANT_ENTRY = 'sortByRelevantEntry';
 

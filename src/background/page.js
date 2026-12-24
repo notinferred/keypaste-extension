@@ -8,12 +8,9 @@ const defaultSettings = {
     autoFillRelevantCredential: false,
     autoSubmit: false,
     clearCredentialsTimeout: 10,
-    credentialSorting: SORT_BY_GROUP_AND_TITLE,
     debugLogging: false,
-    showGroupNameInAutocomplete: true,
     showLoginFormIcon: true,
     showNotifications: true,
-    useCompactMode: false,
     useObserver: true,
     usePredefinedSites: true,
 };

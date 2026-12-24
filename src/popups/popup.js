@@ -159,7 +159,8 @@ const showReadyStrip = async function(status) {
         return;
     }
 
-    showStrip({ text: tr('popupUnlocked'), tone: 'ready', ready: true });
+    const vaults = vaultsOf(popup.logins);
+    showStrip({ text: vaults.length === 1 ? vaults[0] : tr('popupUnlocked'), tone: 'ready', ready: true });
 };
 
 //--------------------------------------------------------------------------
@@ -192,6 +193,10 @@ const marked = function(text, query) {
     return [ ...parts, text.slice(from) ];
 };
 
+// The vaults the site's logins are in, which keypaste names only while several are open.
+const vaultsOf = (logins) => [ ...new Set(logins.map(login => login.vault).filter(Boolean)) ];
+
+// A login by its username, or its title where it has none, with the title added only to tell two of one username apart.
 const createLogin = function(login, index, query) {
     const row = document.createElement('li');
     row.id = `login-${index}`;
@@ -199,13 +204,18 @@ const createLogin = function(login, index, query) {
     row.setAttribute('role', 'option');
     row.dataset.uuid = login.uuid;
 
-    const title = span('login-title', ...marked(login.name, query));
-    title.title = login.name;
-    const username = span('login-username', ...(login.login ? marked(login.login, query) : [ tr('credentialsNoUsername') ]));
-    username.title = login.login;
+    const name = login.login || login.name;
+    const isShared = popup.logins.some(other => other !== login && (other.login || other.name) === name);
+    const vault = vaultsOf(popup.logins).length > 1 ? login.vault : '';
+    const names = [ [ 'login-name', name ], ...(login.login && isShared ? [ [ 'login-title', login.name ] ] : []) ].map(([ className, text ]) => {
+        const shown = span(className, ...marked(text, query));
+        shown.title = text;
+        return shown;
+    });
+    row.setAttribute('aria-label', [ name, login.login && login.name, vault ].filter(Boolean).join(', '));
     const hint = span('fill', tr('popupFill'), createIcon('return'));
     hint.setAttribute('aria-hidden', 'true');
-    row.append(createIcon('user'), span('login-names', title, ' ', username), ...(login.vault ? [ span('login-vault', login.vault) ] : []), hint);
+    row.append(createIcon('user'), span('login-names', ...names), ...(vault ? [ span('login-vault', vault) ] : []), hint);
 
     row.addEventListener('pointermove', () => highlight(row));
     row.addEventListener('click', (e) => e.isTrusted && fill(row));

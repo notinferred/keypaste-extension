@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
             },
         });
     });
-    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js' ]) {
+    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js' ]) {
         await page.addScriptTag({ path: `src/background/${script}` });
     }
 });
@@ -742,4 +742,14 @@ test('An update to another version is kept for the popup to say; an install or a
         return results;
     });
     expect(said).toEqual([ null, null, null, '1.0.0' ]);
+});
+
+test('The page\'s list tells the toolbar how many logins it showed and nothing of which', async ({ page }) => {
+    const { shown, kept } = await page.evaluate(async () => {
+        const shown = [];
+        browserAction.show = async (tab, state) => shown.push([ tab.id, state ]);
+        await tabs.createTabEntry(7);
+        return { shown, kept: (await kpxcEvent.onMessage({ action: 'login_count', args: [ 2 ] }, { tab: { id: 7 } }), tabs.getTabFromId(7).loginCount) };
+    });
+    expect({ shown, kept }).toEqual({ shown: [ [ 7, 'normal' ] ], kept: 2 });
 });
