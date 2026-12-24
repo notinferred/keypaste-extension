@@ -249,6 +249,26 @@ kpxc.passwordFilledWithExceptions = async function(currentForm) {
     return await sendMessage('password_get_filled');
 };
 
+// How long keypaste has to answer what a click asked.
+const ANSWER_MS = 5000;
+
+// What keypaste answers, or, once it has taken too long, word that it doesn't answer or that it waits for the person: on an unlock, or on
+// whether to serve another site's frame. That wait goes on, or with tellWaiting is said.
+kpxc.answerInTime = async function(asking, { mayAsk = false, tellWaiting = false } = {}) {
+    const late = {};
+    const answer = await Promise.race([ asking, new Promise(resolve => setTimeout(resolve, ANSWER_MS, late)) ]);
+    if (answer !== late) {
+        return answer;
+    }
+
+    const waits = mayAsk || (await sendMessage('get_status', [ true ]).catch(() => undefined))?.unlockWaiting;
+    if (!waits) {
+        return { state: 'not-answering' };
+    }
+
+    return tellWaiting ? { state: 'waiting' } : await asking;
+};
+
 // Asks keypaste for the names of this page's logins, which a click on the field icon shows; a frame keypaste is not asked about gets
 // none, and without askTrust keypaste asks the person nothing about a frame of another site. unlock is the person's press on Unlock.
 kpxc.listLogins = async function({ askTrust = true, unlock = false } = {}) {

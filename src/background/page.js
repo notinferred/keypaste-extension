@@ -119,6 +119,16 @@ const freshRequestOf = async function(tab, sender) {
     return await requestOf(tab, sender);
 };
 
+// What a page is told of a keypaste that gave nothing: that it isn't running, which its host says as it does that it is locked, or that it
+// is there and doesn't answer.
+const withReach = function(answer) {
+    if (answer.state === 'locked' && !keepass.isKeypasteRunning) {
+        return { ...answer, state: 'not-running' };
+    }
+
+    return answer.state === 'disconnected' && keepassClient.nativePort ? { ...answer, state: 'not-answering' } : answer;
+};
+
 // The names of the page's logins, the site taken from the browser's tab and never from the page.
 page.listLogins = async function(tab, args = [], sender) {
     const request = await freshRequestOf(tab, sender);
@@ -128,7 +138,7 @@ page.listLogins = async function(tab, args = [], sender) {
 
     const [ submitUrl, options ] = args;
     const answer = await keepass.listLogins(tab, [ request.url, submitUrl, request.topUrl, options ]);
-    return { ...answer, site: answer.site || new URL(request.url).hostname, otherSite: Boolean(request.topUrl) };
+    return { ...withReach(answer), site: answer.site || new URL(request.url).hostname, otherSite: Boolean(request.topUrl) };
 };
 
 // Whether a message came from the toolbar popup, by the browser's word for its sender, which no page or content script can give.
@@ -317,8 +327,8 @@ page.generatePassword = async function(tab, args = [], sender) {
         return { state: 'frame' };
     }
 
-    const [ rules, settings ] = args;
-    return await keepass.generatePassword(tab, [ url, rules, settings ]);
+    const [ rules, settings, options ] = args;
+    return withReach(await keepass.generatePassword(tab, [ url, rules, settings, options ]));
 };
 
 // The person applied or copied a password keypaste holds for the page, so keypaste keeps it before it goes anywhere.
@@ -660,7 +670,7 @@ page.fillTotp = async function(tab, args = [], sender) {
     if (code.state === 'done') {
         page.keepContinuation(tab, code, [ FillPart.TOTP ]);
     }
-    return code;
+    return withReach(code);
 };
 
 // The sites where the person chose Never for this site, each with when, kept in the extension and listed on its settings page.

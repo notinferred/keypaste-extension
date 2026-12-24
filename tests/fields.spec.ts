@@ -712,7 +712,7 @@ test('A login scrolled into view must be seen before a click on it counts', asyn
 test('A click on a login the window cuts to a strip fills nothing', async ({ page }) => {
     await loadSite(page, SIGN_IN, { fill_login: null,
         list_logins: { ...LOGINS, warning: 'This address looks like another site of yours. Check it before you fill anything in here.' } });
-    await page.setViewportSize({ width: 300, height: 160 });
+    await page.setViewportSize({ width: 300, height: 128 });
     await page.locator('#username').click();
     await settle(page);
     const list = (await page.locator('.kpxcAutocomplete-items').boundingBox())!;

@@ -437,7 +437,7 @@ test('A request that may unlock names the pairing and asks to unlock, and the po
             asked.push({ action, data, triggerUnlock, waits: keepass.unlockWaits });
             return { message: { password: 'generated-1', generated: 'history-1' } };
         };
-        const answer = await keepass.generatePassword(TAB, [ TAB.url, { passwordrules: 'minlength: 20;', minlength: 12, ignored: 'x' } ]);
+        const answer = await keepass.generatePassword(TAB, [ TAB.url, { passwordrules: 'minlength: 20;', minlength: 12, ignored: 'x' }, undefined, { unlock: true } ]);
         return { answer, asked, waits: keepass.unlockWaits, heard: broadcast.filter(m => m.action === 'unlock_wait_changed').map(m => m.waiting) };
     }, { TAB });
 
@@ -1175,7 +1175,7 @@ const generating = (page: Page, { locked = false, features = [ 'generator' ], re
             keepass.features = features;
             return refusesSettings && message.settings ? { errorCode: '6' } : { message: { password: 'made-up-1', generated: 'g', ...gives } };
         };
-        const answer = await page.generatePassword(TAB, [ {}, 'password length=20 lower' ], SENDER);
+        const answer = await page.generatePassword(TAB, [ {}, 'password length=20 lower', { unlock: locked } ], SENDER);
         return { asked, answer };
     }, { TAB, SENDER, locked, features, refusesSettings, gives });
 
@@ -1192,6 +1192,24 @@ test('The person\'s settings go only to a keypaste that follows them, or to a lo
     expect(await generating(page, { locked: true, features: [ 'fill' ] })).toEqual({ asked: [ chosen ], answer: kept });
     expect(await generating(page, { locked: true, features: [ 'fill' ], refusesSettings: true })).toEqual({ asked: [ chosen, plain ], answer: kept });
     expect((await generating(page, { refusesSettings: true })).answer).toEqual({ state: 'refused' });
+});
+
+test('A page is told whether keypaste is locked, not running or not answering, and a password unlocks none unasked', async ({ page }) => {
+    const told = await page.evaluate(async ({ TAB, SENDER }) => {
+        const asked = [];
+        const states = [];
+        keepass.features = [ 'generator' ];
+        keepass.testAssociation = async () => false;
+        keepass.askUnlocking = async (action) => (asked.push(action), { errorCode: '1' });
+        for (const [ running, available, port ] of [ [ true, true, {} ], [ false, true, {} ], [ true, false, {} ], [ true, false, null ] ]) {
+            Object.assign(keepass, { isDatabaseClosed: true, isKeypasteRunning: running, isKeypasteAvailable: available, isConnected: available });
+            keepassClient.nativePort = port;
+            states.push([ (await page.listLogins(TAB, [ '', {} ], SENDER)).state, (await page.generatePassword(TAB, [ {}, 'password length=20' ], SENDER)).state ]);
+        }
+        return { asked, states };
+    }, { TAB, SENDER });
+    expect(told.states).toEqual([ 'locked', 'not-running', 'not-answering', 'disconnected' ].map(state => [ state, state ]));
+    expect(told.asked).toEqual([]);
 });
 
 test('A password applied or copied is named to keypaste by its id alone, and a keypaste that locked since is not asked to unlock for it', async ({ page }) => {

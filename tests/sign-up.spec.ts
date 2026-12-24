@@ -356,10 +356,12 @@ test('Copy keeps the password once and says it was copied, and Apply then keeps 
     await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
 });
 
-test('While keypaste is locked the popup says it is waiting for keypaste until the password comes', async ({ page }) => {
-    await loadSite(page, SIGN_UP, { generate_password: 'pending' });
-    await page.evaluate(() => (kpxc.databaseState = DatabaseState.LOCKED));
+test('Once Unlock is pressed the popup says it is waiting for keypaste until the password comes', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { generate_password: { state: 'locked' } });
     await page.locator('#password').click();
+    await settle(page);
+    await answer(page, 'generate_password', 'pending');
+    await press(page, 'loginListUnlock');
     await expect(page.locator('.kpxcAutocomplete-container')).toContainText(message('unlockingInKeypaste'));
 });
 
@@ -562,6 +564,7 @@ test('Of the two icons in a field that could be either, each does its one job, a
     await expect(list.getByRole('option')).toHaveCount(2);
     await icon('wand').click();
     await expect(popup(page)).toBeVisible();
+    await page.keyboard.press('Escape');
     await page.locator('#lone').click({ position: { x: 20, y: 10 } });
     await expect(list.getByRole('option')).toHaveCount(2);
     await expect(popup(page)).toBeHidden();

@@ -245,6 +245,11 @@ const iconClicked = async function(field, icon, iconType, direct) {
         return;
     }
 
+    if (isCutOff()) {
+        await kpxcUserAutocomplete.tellCutOff(field);
+        return;
+    }
+
     // The person's click is the only thing that asks keypaste for this page's logins; the list says if keypaste is locked.
     await kpxcIcons.activate(field, { iconType, direct });
 };

@@ -472,7 +472,7 @@ document.addEventListener('click', function(e) {
         return;
     }
 
-    if (field.getRootNode().elementFromPoint?.(e.clientX, e.clientY) !== field || !kpxcFields.isVisible(field)) {
+    if (isCutOff() || field.getRootNode().elementFromPoint?.(e.clientX, e.clientY) !== field || !kpxcFields.isVisible(field)) {
         return;
     }
 

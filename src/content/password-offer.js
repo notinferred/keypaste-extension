@@ -53,7 +53,7 @@ class PasswordOffer extends Autocomplete {
         this.settings = { ...START };
         this.level = 'ready';
         this.told = '';
-        this.offer = { state: kpxc.databaseState === DatabaseState.LOCKED ? 'unlocking' : 'asking' };
+        this.offer = { state: 'asking' };
         if (!this.canFill && !navigator.clipboard) {
             this.offer = { state: 'no-way-out' };
         } else if (this.canFill && this.type !== 'password') {
@@ -137,9 +137,9 @@ class PasswordOffer extends Autocomplete {
         return [ 'password', `length=${length}`, ...Object.keys(KINDS).filter(kind => this.settings[kind]), noLookalikes && 'no-lookalikes' ].filter(Boolean).join(' ');
     }
 
-    // Asks keypaste for a password to the field's rules and the settings; a locked keypaste asks the person to unlock and then answers.
-    // Only the last one asked for is shown.
-    async generate() {
+    // Asks keypaste for a password to the field's rules and the settings; a locked keypaste asks the person to unlock only once they
+    // pressed Unlock, and then answers. Only the last one asked for is shown.
+    async generate({ unlock = false } = {}) {
         clearTimeout(this.adjusting);
         // Taking a typed number out of a closing popup still reports it changed.
         if (!this.isOpen()) {
@@ -149,14 +149,9 @@ class PasswordOffer extends Autocomplete {
         const field = this.input;
         const asked = this.asked = Symbol('asked');
         this.waiting = true;
-        if (kpxc.databaseState === DatabaseState.LOCKED && this.offer.state === 'done') {
-            this.told = tr('unlockingInKeypaste');
-            this.draw();
-            this.updatePosition();
-        }
-
-        const answer = await sendMessage('generate_password', [ kpxcNewPassword.rulesOf(this.form.newField), this.settingsText() ]).catch(() => undefined)
-            ?? { state: 'refused' };
+        const asking = sendMessage('generate_password', [ kpxcNewPassword.rulesOf(this.form.newField), this.settingsText(), ...(unlock ? [ { unlock } ] : []) ])
+            .catch(() => undefined);
+        const answer = await (unlock ? asking : kpxc.answerInTime(asking)) ?? { state: 'refused' };
         await this.pressed;
         if (this.input !== field || this.asked !== asked) {
             return;
@@ -299,12 +294,14 @@ class PasswordOffer extends Autocomplete {
         return {
             asking: { icon: 'key', text: tr('generatorAsking') },
             unlocking: { icon: 'lock', text: tr('unlockingInKeypaste') },
-            locked: { icon: 'lock', text: tr('loginListKeypasteLocked'), button: tr('popupReloadButton'), act: 'another' },
-            disconnected: { icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'another' },
+            locked: { icon: 'lock', text: tr('loginListKeypasteLocked') },
+            disconnected: { icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('loginListTryAgain'), act: 'another' },
+            'not-answering': { icon: 'alert-triangle', text: tr('loginListNotAnswering'), button: tr('loginListTryAgain'), act: 'another' },
+            'not-running': { icon: 'alert-triangle', text: tr('loginListNotRunning'), button: tr('loginListTryAgain'), act: 'another' },
             unpaired: { icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
             readable: { icon: 'alert-triangle', text: tr('generatorReadable') },
             'no-way-out': { icon: 'info', text: tr('generatorNoWayOut'), button: tr('loginListOpenKeypaste'), act: 'open' },
-        }[state] ?? { icon: 'alert-triangle', text: tr('generatorNoneMade'), button: tr('popupReloadButton'), act: 'another' };
+        }[state] ?? { icon: 'alert-triangle', text: tr('generatorNoneMade'), button: tr('loginListTryAgain'), act: 'another' };
     }
 
     drawValue() {
@@ -386,6 +383,8 @@ class PasswordOffer extends Autocomplete {
         actions.append(kpxcUI.createElement('span', 'kpxcPopup-actions__space'), this.button({ part: 'close', text: tr('generatorClose'), act: 'close' }));
         if (this.offer.state === 'readable') {
             actions.append(this.button({ part: 'make', text: tr('contextMenuMakePassword'), act: 'another', primary: true }));
+        } else if (this.offer.state === 'locked') {
+            actions.append(this.button({ part: 'unlock', text: tr('loginListUnlock'), act: 'unlock', primary: true }));
         } else if (showsSettings && !this.canFill) {
             actions.append(this.button({ part: 'copy', text: tr('generatorCopyShort'), label: tr('generatorCopy'), act: 'copy', primary: true }));
         } else if (showsSettings) {
@@ -571,6 +570,11 @@ class PasswordOffer extends Autocomplete {
             this.waiting = true;
             this.followOffer();
             await this.generate();
+        } else if (act === 'unlock') {
+            this.offer = { state: 'unlocking' };
+            this.draw();
+            this.updatePosition();
+            await this.generate({ unlock: true });
         } else if (act === 'apply' && this.canApply) {
             await this.use();
         } else if (act === 'copy' && this.canApply) {

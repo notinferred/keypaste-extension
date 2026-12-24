@@ -503,7 +503,7 @@ test('A list whose frame the page around it cuts to a strip takes no pick', asyn
 
 test('Enter fills no login that a small window leaves no room to show', async ({ page }) => {
     await openList(page);
-    await page.setViewportSize({ width: 320, height: 90 });
+    await page.setViewportSize({ width: 320, height: 80 });
     await page.waitForTimeout(900);
     await page.keyboard.press('Enter');
     expect(await picks(page)).toEqual([]);

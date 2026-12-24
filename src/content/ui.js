@@ -314,10 +314,23 @@ kpxcUI.createPageObserver = function() {
     }
 };
 
+// Kept from the first icon drawn, since an update leaves the scripts of the open pages cut off from the extension.
+let extensionUrl;
+
+// Whether the extension was updated or removed since this page loaded, so that every message to it fails.
+const isCutOff = function() {
+    try {
+        return !browser.runtime?.id;
+    } catch {
+        return true;
+    }
+};
+
 const createStylesheet = function(file) {
+    extensionUrl ??= browser.runtime.getURL('');
     const stylesheet = document.createElement('link');
     stylesheet.setAttribute('rel', 'stylesheet');
-    stylesheet.setAttribute('href', browser.runtime.getURL(file));
+    stylesheet.setAttribute('href', extensionUrl + file);
     return stylesheet;
 };
 

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { CONTENT_SCRIPTS, loadSite, message, sentWith, stubExtension } from './extension-stub';
 
-const FEATURES = [ 'fill', 'continued', 'frames', 'generator' ];
+const FEATURES = [ 'fill', 'continued', 'frames', 'generator', 'saves' ];
 const STATUS = (status = {}) => ({
     keypasteAvailable: true, keypasteRunning: true, configured: true, associated: true, databaseClosed: false, encryptionKeyUnrecognized: false,
     error: undefined, iframeDetected: false, paired: true, features: FEATURES, ...status,
@@ -922,7 +922,9 @@ test('Each state of the page\'s list says what is so and offers the way forward'
     for (const [ state, text, button ] of [
         [ 'unpaired', 'loginListNotPaired', 'loginListPair' ],
         [ 'disconnected', 'errorNotConnected', 'popupReloadButton' ],
-        [ 'refused', 'loginListRefused', 'popupReloadButton' ],
+        [ 'refused', 'loginListNotFilled', 'loginListTryAgain' ],
+        [ 'not-running', 'loginListNotRunning', 'loginListTryAgain' ],
+        [ 'not-answering', 'loginListNotAnswering', 'loginListTryAgain' ],
         [ 'locked', 'loginListKeypasteLocked', 'loginListUnlock' ],
     ]) {
         const { rows } = await openList(page, { state });
@@ -930,14 +932,10 @@ test('Each state of the page\'s list says what is so and offers the way forward'
     }
 });
 
-test('A frame keypaste is never asked about, and one it refused, each say so with no way forward', async ({ page }) => {
-    for (const [ state, text ] of [
-        [ 'frame', 'credentialsBlockedInIframe' ],
-        [ 'frame-refused', 'loginListFrameRefused' ],
-    ]) {
-        const { rows } = await openList(page, { state });
-        expect(rows).toEqual([ [ message(text), null ] ]);
-    }
+test('A frame keypaste is never asked about says so with no way forward, and one it refused can ask again', async ({ page }) => {
+    expect((await openList(page, { state: 'frame' })).rows).toEqual([ [ message('credentialsBlockedInIframe'), null ] ]);
+    const again = message('loginListTryAgain');
+    expect((await openList(page, { state: 'frame-refused' })).rows).toEqual([ [ message('loginListFrameRefused') + again, again ] ]);
 });
 
 test('The page\'s list draws a warning as a row, no logins without the site again', async ({ page }) => {

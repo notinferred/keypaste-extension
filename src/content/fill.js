@@ -33,9 +33,9 @@ kpxcFill.fillPicked = async function(combination, uuid, { listedFor } = {}) {
     }
 
     kpxc.submitUrl = kpxc.getFormActionUrl(combination);
-    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, part, ...(listedFor ? [ listedFor ] : []) ]);
+    const login = await kpxc.answerInTime(sendMessage('fill_login', [ uuid, kpxc.submitUrl, part, ...(listedFor ? [ listedFor ] : []) ]));
     if (login?.uuid !== uuid) {
-        return { refused: login?.locked ? 'locked' : 'not-filled' };
+        return { refused: login?.state ?? (login?.locked ? 'locked' : 'not-filled') };
     }
 
     await sendMessage('page_set_login_id', uuid);

@@ -243,8 +243,8 @@
         "message": "No login saved here yet. Sign in, and keypaste saves it."
     },
     "loginListNotFilled": {
-        "message": "Not filled. Denied or locked in keypaste.",
-        "description": "A pick keypaste refused, or the person denied in keypaste."
+        "message": "Nothing was filled",
+        "description": "The page's list: keypaste released nothing, as when the person denied or cancelled there."
     },
     "loginListCannotFill": {
         "message": "Nothing was filled. Right-click the field for your username or password, then choose Fill login.",
@@ -280,6 +280,12 @@
     },
     "loginListNoCodeField": {
         "message": "Nothing was filled. Right-click the field for the code, then choose Fill one-time code."
+    },
+    "loginListNotAnswering": {
+        "message": "keypaste isn't answering"
+    },
+    "loginListNotRunning": {
+        "message": "keypaste isn't running. Open it, then try again."
     },
     "newPasswordDisconnectedFieldText": {
         "message": "Generate a password with keypaste. Can't reach keypaste."
@@ -738,5 +744,17 @@
     },
     "contextMenuSaveLogin": {
         "message": "Save this login"
+    },
+    "cutOffTitle": {
+        "message": "Reload this page to use keypaste"
+    },
+    "cutOffDetail": {
+        "message": "The extension was updated."
+    },
+    "cutOffReload": {
+        "message": "Reload"
+    },
+    "cutOffLater": {
+        "message": "Later"
     }
 }
