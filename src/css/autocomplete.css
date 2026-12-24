@@ -201,6 +201,10 @@
     }
 }
 
+.kpxcAutocomplete-private::before {
+    content: attr(data-text);
+}
+
 .kpxcAutocomplete-item__label {
     flex: 1;
     min-width: 0;

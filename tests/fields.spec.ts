@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
+import { afterAnswers, iconSettled, loadSite, message, sentWith, settle, wordsIn } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const BOX = 'style="width:32px;height:40px;margin:0 4px"';
@@ -571,7 +571,7 @@ test('Each kind of field carries its own mark, named by what it offers: a login,
 // The list's title, and each login's words, hint and accessible label, as drawn.
 const listWords = (page: Page) => page.evaluate(() => {
     const root = [ ...document.body.children ].map(host => host.shadowRoot).find(r => r?.querySelector('.kpxcAutocomplete-container--visible'));
-    const words = (row: Element, selector: string) => [ ...row.querySelectorAll(selector) ].map(element => element.textContent);
+    const words = (row: Element, selector: string) => [ ...row.querySelectorAll(selector) ].map(element => element.getAttribute('data-text') ?? element.textContent);
     return {
         title: root.querySelector('.kpxcAutocomplete-title').textContent,
         rows: [ ...root.querySelectorAll('.kpxcAutocomplete-item') ].map(row => [
@@ -661,7 +661,7 @@ test('A pick keypaste refuses says so in the list, and Try again asks for the lo
     await expect(page.locator('#username')).toHaveValue('');
     await settle(page);
     await list.getByRole('button').click();
-    await expect(list).toContainText('dana');
+    await expect.poll(() => wordsIn(list)).toContain('dana');
 });
 
 const PAGE = 'https://site.test/';
@@ -758,7 +758,7 @@ test('A refusal that comes after the person went on to another field leaves them
 
 test('Two long usernames that begin the same are told apart by title', async ({ page }) => {
     await openAt(page, { list_logins: { ...LOGINS, entries: logins(2, i => `the.administrator.of.the.whole.company+${i}@example.com`) } });
-    await expect(page.locator('.kpxcAutocomplete-item__detail')).toHaveText([ 'Site 0', 'Site 1' ]);
+    expect(await page.locator('.kpxcAutocomplete-item__detail').evaluateAll(details => details.map(detail => detail.getAttribute('data-text')))).toEqual([ 'Site 0', 'Site 1' ]);
 });
 
 test('An Enter held down fills once and never sends the form', async ({ page }) => {
@@ -815,7 +815,7 @@ test('Unlock in the list waits in place, then shows the logins, which must be se
         window.unlock(logins);
         await new Promise(resolve => setTimeout(resolve, 0));
     }, LOGINS);
-    await expect(list).toContainText('dana');
+    await expect.poll(() => wordsIn(list)).toContain('dana');
     await page.locator('#username').press('Enter');
     await afterAnswers(page);
     expect(await sentWith(page, 'fill_login')).toEqual([]);

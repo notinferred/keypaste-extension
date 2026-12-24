@@ -369,7 +369,7 @@ test('A font the page defines under a system font\'s name draws none of keypaste
     await openList(page);
     const width = () => page.evaluate(() => {
         const text = document.createRange();
-        text.selectNodeContents(kpxcUserAutocomplete.shadowRoot.querySelector('.kpxcAutocomplete-item__label'));
+        text.selectNodeContents(kpxcUserAutocomplete.shadowRoot.querySelector('.kpxcAutocomplete-item__hint'));
         return text.getBoundingClientRect().width;
     });
     const before = await width();
@@ -742,4 +742,22 @@ test('A list takes no pick while the page draws a view transition over it', asyn
     await page.keyboard.press('Enter');
     await clickAt(page, (await page.locator('.kpxcAutocomplete-item').boundingBox())!);
     expect(await picks(page)).toEqual([]);
+});
+
+test('A page\'s text search finds no name in the open list: not a username, a title, a vault, nor the login chosen', async ({ page }) => {
+    const entry = LOGINS.entries[0];
+    await loadSite(page, LOGIN, { list_logins: { ...LOGINS, lockedVaults: [ 'Attic' ], entries: [ { ...entry, login: 'zelda@site.test', name: 'Harbour', vault: 'Cellar' },
+        { ...entry, login: 'zelda@site.test', name: 'Lantern', vault: 'Cellar', uuid: 'f123456789abcdef0123456789abcdef' } ] } });
+    await page.locator('#user').click();
+    await settle(page);
+    await page.keyboard.press('ArrowDown');
+    // The site's own name, which the page knows, shows that the search looks inside the list.
+    const found = await page.evaluate(words => words.filter(word => {
+        getSelection().removeAllRanges();
+        return window.find(word, false, false, true);
+    }), [ 'zelda', 'Harbour', 'Lantern', 'Cellar', 'Attic', 'site.test' ]);
+    expect(found).toEqual([ 'site.test' ]);
+    // Said to the person all the same.
+    await expect(page.getByRole('option', { selected: true })).toHaveAccessibleName(/zelda@site\.test, Lantern$/);
+    await expect(page.locator('.kpxcAutocomplete-announcer').getByRole('img')).toHaveAccessibleName(/zelda@site\.test, Lantern$/);
 });

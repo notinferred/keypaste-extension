@@ -1,4 +1,4 @@
-import { Page } from '@playwright/test';
+import { Locator, Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 
@@ -133,6 +133,11 @@ export const settleAfter = (page: Page, before: string | null) => page.waitForFu
 // A click on the key icon continues a fill only once the icon has been on screen, in one place and uncovered, half a second, which
 // its host then says.
 export const iconSettled = (page: Page) => page.locator('body > [data-keypaste-icon-ready]').first().waitFor({ state: 'attached' });
+
+// The words in part of the list, those it draws from attributes, which no page can search, among them.
+export const wordsIn = (part: Locator) => part.evaluateAll(parts => parts.flatMap(part => [ ...part.querySelectorAll('*'), part ])
+    .flatMap(element => [ element.getAttribute('data-text'), ...[ ...element.childNodes ].filter(node => node.nodeType === 3).map(node => node.nodeValue) ])
+    .filter(Boolean).join(' '));
 
 declare global {
     interface Window {
