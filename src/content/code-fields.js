@@ -107,6 +107,12 @@ kpxcCodeFields.groupOf = function(input) {
     return isSingleCodeField(input) ? [ input ] : [];
 };
 
+// The fields a code goes in from where the person asked: a code's own, or the one field they chose Fill one-time code for in the menu.
+kpxcCodeFields.fieldsFor = function(input, { chosen = false } = {}) {
+    const group = kpxcCodeFields.groupOf(input);
+    return group.length === 0 && chosen && input instanceof HTMLInputElement ? [ input ] : group;
+};
+
 kpxcCodeFields.isCodeField = function(input) {
     return kpxcCodeFields.groupOf(input).length > 0;
 };
@@ -131,8 +137,8 @@ kpxcCodeFields.find = function(root = document) {
  * Fills a code into the fields it was found in, one character per box for a split code, after checking again that they are a
  * code field; a code that does not fit the boxes fills nothing.
  */
-kpxcCodeFields.fill = async function(fields, code) {
-    const group = kpxcCodeFields.groupOf(fields[0]);
+kpxcCodeFields.fill = async function(fields, code, { chosen = false } = {}) {
+    const group = kpxcCodeFields.fieldsFor(fields[0], { chosen });
     if (group.length === 0 || group.length !== fields.length || group.some((field, i) => field !== fields[i]) || !/^[0-9A-Za-z]{4,10}$/.test(code)) {
         return false;
     }

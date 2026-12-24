@@ -47,18 +47,19 @@ kpxcFill.fillPicked = async function(combination, uuid, { listedFor } = {}) {
  * Fills the next part of the tab's last fill into the field the person clicked, with no list and no pick, when keypaste continues
  * it here: the password into a password field, or the current one-time code into a code field.
  * @param {HTMLElement} field   The field the person clicked, or the fill shortcut chose
+ * @param {Object} offer        What the field offers, and whether the person chose that in the menu
  * @returns {boolean}           Whether it filled; otherwise the list opens as usual
  */
-kpxcFill.fillContinued = async function(field) {
+kpxcFill.fillContinued = async function(field, { iconType, chosen }) {
     if (!kpxc.features.includes(Feature.CONTINUED)) {
         return false;
     }
 
-    const codeFields = kpxcCodeFields.groupOf(field);
-    if (codeFields.length > 0) {
+    if (iconType === kpxcIcons.iconTypes.ONE_TIME_CODE) {
+        const codeFields = kpxcCodeFields.fieldsFor(field, { chosen });
         const submitUrl = kpxc.getFormActionUrl({ form: kpxc.getForm(field), username: field, password: null });
         const answer = await sendMessage('continue_login', [ FillPart.TOTP, submitUrl ]);
-        return answer?.state === 'done' && await kpxcCodeFields.fill(codeFields, answer.totp);
+        return answer?.state === 'done' && await kpxcCodeFields.fill(codeFields, answer.totp, { chosen });
     }
 
     const combination = await kpxcFields.getCombination(field);

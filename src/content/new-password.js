@@ -276,8 +276,12 @@ kpxcNewPassword.isOneLogin = function(scope, form, name, { signsIn = false } = {
 };
 
 // Whether a login's password may go into a field: a password's as it is now, the only one of its form, or the one its form says takes
-// the password in use, never one named as new or repeating it, and none when the form does not say, unless the person asked in that very field.
-kpxcNewPassword.takesLogin = function(field, { asked = false } = {}) {
+// the password in use, never one named as new or repeating it, and none when the form does not say, unless the person asked in that very field. Chosen, they picked Fill login for it in the menu, and any password field takes it.
+kpxcNewPassword.takesLogin = function(field, { asked = false, chosen = false } = {}) {
+    if (chosen) {
+        return field.getLowerCaseAttribute('type') === 'password';
+    }
+
     const fields = kpxcNewPassword.passwordFields(field);
     if (field.getLowerCaseAttribute('type') !== 'password' || !fields.includes(field)) {
         return false;

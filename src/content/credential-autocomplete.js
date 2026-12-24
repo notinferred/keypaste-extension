@@ -18,6 +18,7 @@ const STATE_ROWS = {
     refused: { kind: 'status', icon: 'alert-triangle', text: tr('loginListRefused'), button: tr('popupReloadButton'), act: 'retry' },
     'not-filled': { kind: 'status', icon: 'alert-triangle', text: tr('loginListNotFilled'), button: tr('loginListTryAgain'), act: 'pick-again' },
     'cannot-fill': { kind: 'status', icon: 'info', text: tr('loginListCannotFill') },
+    'no-code-field': { kind: 'status', icon: 'info', text: tr('loginListNoCodeField') },
     frame: { kind: 'status', icon: 'info', text: tr('credentialsBlockedInIframe') },
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
@@ -73,15 +74,24 @@ class CredentialAutocomplete extends Autocomplete {
 
     // What a pick in a field fills: the login keypaste recognised it in, or, where it recognised none, the field alone.
     async combinationFor(field) {
-        return await kpxcFields.getCombination(field) ?? kpxc.combinationAskedAt(field);
+        const known = await kpxcFields.getCombination(field);
+        const { chosen } = this;
+        if (!chosen) {
+            return known ?? kpxc.combinationAskedAt(field);
+        }
+
+        // The person chose this very field, so a form known by its other fields is not what they mean.
+        const takesIt = known?.username === field || known?.password === field && kpxcNewPassword.takesLogin(field, known);
+        return takesIt ? known : field instanceof HTMLInputElement ? kpxc.combinationAskedAt(field, { chosen }) : undefined;
     }
 
     // Asks keypaste for the field's logins by name and shows the list beside it, whatever the answer, so its state is always said.
     // Reaching, the fill shortcut chose this frame, which the person never pointed at: keypaste asks no trust, and unless it served
     // the frame, as it does no frame it refuses and none while it is locked or out of reach, nothing shows. With openSince, the change of
     // keypaste's vaults the person's click on the icon came after, the page's one login is filled at once. Says whether it did anything.
-    async open(field, { reaching = false, openSince } = {}) {
+    async open(field, { reaching = false, openSince, chosen = false } = {}) {
         const opening = this.opening = {};
+        this.chosen = chosen;
         const combination = await this.combinationFor(field);
         if (!combination) {
             await this.take({ state: 'cannot-fill' });
@@ -200,14 +210,14 @@ class CredentialAutocomplete extends Autocomplete {
             return;
         }
 
-        const field = this.input;
+        const { input: field, chosen } = this;
         this.closeList();
 
         if (row.act === 'pick-again') {
-            await this.open(field);
+            await this.open(field, { chosen });
         } else if (row.act === 'retry') {
             await kpxc.reconnect();
-            await this.open(field);
+            await this.open(field, { chosen });
         } else if (row.act === 'pair') {
             await sendMessage('open_options');
         } else {
@@ -228,7 +238,7 @@ class CredentialAutocomplete extends Autocomplete {
         const picked = this.opening = {};
         const combination = await this.combinationFor(field);
         if (combination && this.sendsElsewhere(combination)) {
-            await this.open(field);
+            await this.open(field, { chosen: this.chosen });
             return;
         }
 
@@ -263,9 +273,12 @@ class CodeAutocomplete extends CredentialAutocomplete {
         return { form: kpxc.getForm(field), username: field, password: null };
     }
 
-    async open(field) {
-        this.codeFields = kpxcCodeFields.groupOf(field);
+    async open(field, { chosen = false } = {}) {
+        this.chosen = chosen;
+        this.codeFields = kpxcCodeFields.fieldsFor(field, { chosen });
         if (this.codeFields.length === 0) {
+            await this.take({ state: 'no-code-field' });
+            await this.showList(field);
             return;
         }
 
@@ -293,16 +306,16 @@ class CodeAutocomplete extends CredentialAutocomplete {
     }
 
     async pick(uuid) {
-        const [ field, fields ] = [ this.input, this.codeFields ];
+        const { input: field, codeFields: fields, chosen } = this;
         this.closeList();
         const combination = this.combinationOf(field);
         if (this.sendsElsewhere(combination)) {
-            await this.open(field);
+            await this.open(field, { chosen });
             return;
         }
 
         const answer = await sendMessage('fill_totp', [ uuid, kpxc.getFormActionUrl(combination) ]);
-        if (answer?.state !== 'done' || !await kpxcCodeFields.fill(fields, answer.totp)) {
+        if (answer?.state !== 'done' || !await kpxcCodeFields.fill(fields, answer.totp, { chosen })) {
             const words = { locked: 'loginListKeypasteLocked', disconnected: 'errorNotConnected' }[answer?.state] ?? 'codeNotFilled';
             kpxcUI.createNotification('warning', tr(words));
             return;

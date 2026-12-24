@@ -80,11 +80,12 @@ kpxcIcons.offerOf = async function(field) {
  * continues the tab's last fill, such as the password page after the username's or the code page after the password's, or the page's
  * one login. A click in the field itself, which a page can disguise, only opens the list. Reaching, the fill shortcut chose this
  * frame's first login field, which the person never pointed at, so only the login list may open there and only when keypaste already
- * serves the frame. Says whether it filled or showed anything, or the person called it off.
+ * serves the frame. Chosen, the person named the offer in the menu for that very field, whatever keypaste makes of it. Says whether it
+ * filled or showed anything, or the person called it off.
  */
-kpxcIcons.activate = async function(field, { direct = false, reaching = false } = {}) {
+kpxcIcons.activate = async function(field, { iconType, direct = false, reaching = false, chosen = false } = {}) {
     const asked = kpxcIcons.asked = { field };
-    const iconType = kpxcIcons.iconTypeOf(field) ?? await kpxcIcons.offerOf(field);
+    iconType ??= kpxcIcons.iconTypeOf(field) ?? await kpxcIcons.offerOf(field);
     const openSince = direct && kpxc.databaseState === DatabaseState.UNLOCKED ? kpxc.databaseChanges : undefined;
     await kpxc.reconnect();
     // Connecting can wait behind an unlock, and the person may have clicked elsewhere meanwhile. That settles the request: the fill
@@ -93,7 +94,7 @@ kpxcIcons.activate = async function(field, { direct = false, reaching = false } 
         return true;
     }
 
-    if (direct && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field)) {
+    if (direct && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field, { iconType, chosen })) {
         field.focus();
         return true;
     }
@@ -103,13 +104,50 @@ kpxcIcons.activate = async function(field, { direct = false, reaching = false } 
     }
 
     if (iconType === kpxcIcons.iconTypes.NEW_PASSWORD) {
-        await kpxcPasswordOffer.open(field);
+        await kpxcPasswordOffer.open(field, { chosen });
     } else if (iconType === kpxcIcons.iconTypes.ONE_TIME_CODE) {
-        await kpxcCodeAutocomplete.open(field);
+        await kpxcCodeAutocomplete.open(field, { chosen });
     } else {
-        await kpxcUserAutocomplete.open(field, { openSince });
+        await kpxcUserAutocomplete.open(field, { openSince, chosen });
     }
     return true;
+};
+
+// What the person last opened the browser's menu on, since the menu does not say which field a choice in it was for.
+let menuTarget;
+window.addEventListener('contextmenu', e => {
+    if (!e.isTrusted) {
+        return;
+    }
+
+    menuTarget = e.composedPath()[0];
+    // A closed shadow root of the page's shows only its host.
+    for (let root; (root = menuTarget instanceof Element && openOrClosedShadowRoot(menuTarget));) {
+        const inner = root.elementFromPoint(e.clientX, e.clientY);
+        if (!inner || inner === menuTarget) {
+            break;
+        }
+        menuTarget = inner;
+    }
+}, true);
+
+const isInput = (element) => element instanceof HTMLInputElement;
+
+// Does what the person chose in the menu for the field it was opened on. In what is no input, such as a comment box, a login or a code goes
+// to the page's own field for it, where there is one.
+kpxcIcons.actFromMenu = async function(act) {
+    const target = menuTarget?.isConnected ? menuTarget : document.activeElement;
+    if (act === 'save-login') {
+        await kpxcSaveBar.offerFrom?.(target);
+    } else if (act === 'make-password') {
+        await kpxcIcons.activate(target, { iconType: kpxcIcons.iconTypes.NEW_PASSWORD, chosen: true });
+    } else if (act === 'fill-code') {
+        const field = isInput(target) ? target : kpxcCodeFields.find()[0]?.at(-1) ?? target;
+        await kpxcIcons.activate(field, { iconType: kpxcIcons.iconTypes.ONE_TIME_CODE, direct: true, chosen: true });
+    } else if (act === 'fill-login') {
+        const field = isInput(target) ? target : kpxc.firstLoginField() ?? target;
+        await kpxcIcons.activate(field, { iconType: kpxcIcons.iconTypes.DEFAULT, direct: true, chosen: true });
+    }
 };
 
 // Whether keypaste's list or offer is already open beside a field.

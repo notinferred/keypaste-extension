@@ -28,7 +28,8 @@ const clamp = (value, { min, max }) => Math.min(max, Math.max(min, value));
 /**
  * What a new-password field's icon opens: a password keypaste made to the field's rules, with Apply and Close. Its length and characters
  * open in the same popup, and More adds its strength and passphrases. Apply fills the password and its confirmation and has keypaste keep
- * a draft login with it. keypaste keeps a password only once it is applied or copied; the popup drops it when it closes.
+ * a draft login with it. keypaste keeps a password only once it is applied or copied; the popup drops it when it closes. Chosen in the
+ * menu, it opens on any field: one that shows what is typed asks first, and where nothing can be filled Copy takes Apply's place.
  */
 class PasswordOffer extends Autocomplete {
     constructor() {
@@ -39,16 +40,26 @@ class PasswordOffer extends Autocomplete {
         this.label = tr('generatorTitle');
     }
 
-    async open(field) {
+    async open(field, { chosen = false } = {}) {
         // Before what this opening starts with, since showing a list closes the one that is open.
         this.closeList();
+        this.chosen = chosen;
         this.form = this.formFor(field);
+        this.type = field.type;
+        this.canFill = field instanceof HTMLInputElement && !field.readOnly && !field.disabled;
         this.settings = { ...START };
         this.level = 'ready';
         this.told = '';
         this.offer = { state: kpxc.databaseState === DatabaseState.LOCKED ? 'unlocking' : 'asking' };
+        if (!this.canFill && !navigator.clipboard) {
+            this.offer = { state: 'no-way-out' };
+        } else if (this.canFill && this.type !== 'password') {
+            this.offer = { state: 'readable' };
+        }
         await this.showList(field);
-        await this.generate();
+        if (![ 'no-way-out', 'readable' ].includes(this.offer.state)) {
+            await this.generate();
+        }
     }
 
     ensureContainer(field) {
@@ -103,6 +114,10 @@ class PasswordOffer extends Autocomplete {
     // and the other holds nothing of its own, since sites mark unrelated secrets as new passwords too.
     formFor(field) {
         const { newField, confirmField } = kpxcNewPassword.formOf(field);
+        if (field !== newField && field !== confirmField) {
+            return { newField: field };
+        }
+
         const other = field === newField ? confirmField : newField;
         const takesBoth = [ newField, confirmField ].every(input => input?.getLowerCaseAttribute('type') === 'password')
             && kpxcNewPassword.sharesPassword(other, field) && [ '', field.value ].includes(other.value);
@@ -272,6 +287,8 @@ class PasswordOffer extends Autocomplete {
             locked: { icon: 'lock', text: tr('loginListKeypasteLocked'), button: tr('popupReloadButton'), act: 'another' },
             disconnected: { icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'another' },
             unpaired: { icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
+            readable: { icon: 'alert-triangle', text: tr('generatorReadable') },
+            'no-way-out': { icon: 'info', text: tr('generatorNoWayOut'), button: tr('loginListOpenKeypaste'), act: 'open' },
         }[state] ?? { icon: 'alert-triangle', text: tr('generatorNoneMade'), button: tr('popupReloadButton'), act: 'another' };
     }
 
@@ -290,7 +307,7 @@ class PasswordOffer extends Autocomplete {
 
         box.append(text, this.button({ part: 'another', icon: 'refresh-cw', label: tr('generatorAnother'), act: 'another' }));
         // A page that isn't secure has no clipboard to write to.
-        if (navigator.clipboard) {
+        if (navigator.clipboard && this.canFill) {
             box.append(this.button({ part: 'copy', icon: 'copy', label: tr('generatorCopy'), act: 'copy' }));
         }
         return box;
@@ -352,7 +369,11 @@ class PasswordOffer extends Autocomplete {
             actions.append(this.link('more', tr('generatorMore'), () => this.goTo('more')));
         }
         actions.append(kpxcUI.createElement('span', 'kpxcPopup-actions__space'), this.button({ part: 'close', text: tr('generatorClose'), act: 'close' }));
-        if (showsSettings) {
+        if (this.offer.state === 'readable') {
+            actions.append(this.button({ part: 'make', text: tr('contextMenuMakePassword'), act: 'another', primary: true }));
+        } else if (showsSettings && !this.canFill) {
+            actions.append(this.button({ part: 'copy', text: tr('generatorCopyShort'), label: tr('generatorCopy'), act: 'copy', primary: true }));
+        } else if (showsSettings) {
             const fills = tr(this.form.confirmField ? 'generatorFillsBoth' : 'generatorFillsOne');
             actions.append(this.button({ part: 'apply', text: tr('generatorApply'), label: `${tr('generatorApply')}, ${fills}`, act: 'apply', primary: true }));
         }
@@ -380,7 +401,7 @@ class PasswordOffer extends Autocomplete {
                 this.shadowRoot.activeElement?.blur();
             }
         });
-        return this.answering(button, button, { kind: 'button', text, label, act });
+        return this.answering(button, button, { kind: 'button', text, label, act, primary });
     }
 
     link(part, text, go) {
@@ -472,9 +493,18 @@ class PasswordOffer extends Autocomplete {
         this.first()?.focus({ preventScroll: true });
     }
 
-    // The first setting of the open step.
+    // The button that goes on, such as Apply, which Enter presses.
+    get primary() {
+        return this.choices.find(({ row }) => row.primary);
+    }
+
+    // The first setting of the open step, or what goes on.
     first() {
-        return this.part(this.level === 'more' ? (this.settings.passphrase ? 'passphrase' : 'password') : this.level === 'settings' ? 'length-slider' : 'apply');
+        if (this.level === 'ready') {
+            return this.primary?.element;
+        }
+
+        return this.part(this.level === 'settings' ? 'length-slider' : this.settings.passphrase ? 'passphrase' : 'password');
     }
 
     // Takes a setting and asks for a password with it. While a slider moves, its row stays as it is so the pointer keeps it.
@@ -513,7 +543,7 @@ class PasswordOffer extends Autocomplete {
             this.part(name)?.setAttribute('aria-disabled', String(!this.canApply));
         }
         const ready = this.canApply && this.level === 'ready';
-        this.announcer.textContent = ready ? tr(this.offer.adjustable ? 'generatorReadySettings' : 'generatorReady') : '';
+        this.announcer.textContent = ready && this.canFill ? tr(this.offer.adjustable ? 'generatorReadySettings' : 'generatorReady') : '';
     }
 
     async act({ act }) {
@@ -533,6 +563,9 @@ class PasswordOffer extends Autocomplete {
         } else if (act === 'pair') {
             this.closeList();
             await sendMessage('open_options');
+        } else if (act === 'open') {
+            this.closeList();
+            await sendMessage('open_keypaste', [ 'open' ]);
         } else if (act === 'close') {
             this.closeList();
         }
@@ -568,8 +601,9 @@ class PasswordOffer extends Autocomplete {
         return offer.kept;
     }
 
+    // Whether a field still takes the password: as a new one, or as what it was when the person chose it.
     stillNew(field) {
-        return field.isConnected && kpxcNewPassword.isNewPasswordField(field);
+        return field.isConnected && (this.chosen ? field.type === this.type && !field.readOnly && !field.disabled : kpxcNewPassword.isNewPasswordField(field));
     }
 
     // Whether the fields the popup was opened for are still the new password and its confirmation, which the page may have changed.
@@ -634,10 +668,9 @@ class PasswordOffer extends Autocomplete {
 
         if (e.key === 'Enter') {
             cancelEvent(e);
-            const apply = this.choices.find(({ row }) => row.act === 'apply');
-            if (!e.repeat && apply) {
+            if (!e.repeat && this.primary) {
                 keepHeldEnter();
-                await this.respond(e, apply);
+                await this.respond(e, this.primary);
             }
         } else if (e.key === 'Escape') {
             // The key closes the popup and not also the page's dialog around it.
@@ -645,7 +678,7 @@ class PasswordOffer extends Autocomplete {
             this.closeList();
         } else if (e.key === 'Tab' && !e.shiftKey) {
             cancelEvent(e);
-            (this.part('apply') ?? this.reachable()[0])?.focus({ preventScroll: true });
+            (this.primary?.element ?? this.reachable()[0])?.focus({ preventScroll: true });
         } else if (e.key === 'Tab') {
             this.closeList();
         }

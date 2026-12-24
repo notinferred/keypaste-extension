@@ -50,16 +50,17 @@ kpxc.clearAllFromPage = function({ news } = {}) {
 
 /**
  * What a pick fills in a field no login was recognised in, where the person asked with the shortcut or the menu: that field alone,
- * with the username if it takes text and the password if it is a password's and not a new one's. undefined for any other field.
+ * with the username if it takes text and the password if it is a password's and not a new one's. undefined for any other field, unless the
+ * person chose Fill login for that very field, when they know it better than its words do.
  */
-kpxc.combinationAskedAt = function(field) {
+kpxc.combinationAskedAt = function(field, { chosen = false } = {}) {
     const type = field.getLowerCaseAttribute('type');
     const isPassword = type === 'password';
-    if (type === 'number' || !kpxcObserverHelper.inputTypes.includes(type) || kpxcCodeFields.isCodeField(field) || kpxcNewPassword.isNewPasswordField(field)) {
+    if (!chosen && (type === 'number' || !kpxcObserverHelper.inputTypes.includes(type) || kpxcCodeFields.isCodeField(field) || kpxcNewPassword.isNewPasswordField(field))) {
         return undefined;
     }
 
-    return { username: isPassword ? null : field, password: isPassword ? field : null, passwordInputs: isPassword ? [ field ] : [], form: kpxc.getForm(field), asked: true };
+    return { username: isPassword ? null : field, password: isPassword ? field : null, passwordInputs: isPassword ? [ field ] : [], form: kpxc.getForm(field), asked: true, chosen };
 };
 
 // Switch credentials if database is changed or closed
@@ -417,6 +418,8 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
                 return;
             }
             kpxcFill.fillFromPopup(req.uuid, req.listedFor);
+        } else if (req.action === 'act_from_menu') {
+            await kpxcIcons.actFromMenu(req.act);
         } else if (req.action === 'fill_username_password') {
             return await kpxc.openFromShortcut(req.reaching === true);
         } else if (req.action === 'frame_message') {
