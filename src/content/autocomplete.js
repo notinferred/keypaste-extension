@@ -252,9 +252,12 @@ class Autocomplete {
         });
     }
 
-    closeList() {
+    // With byPerson, a click elsewhere, Escape or another list, a list still being asked for is called off too.
+    closeList({ byPerson = true } = {}) {
         this.input = undefined;
-        this.opening = undefined;
+        if (byPerson) {
+            this.opening = undefined;
+        }
         this.unlockAsked = false;
         this.sight?.stop();
         if (!this.shadowRoot) {

@@ -51,7 +51,7 @@ page.getSettings = async function() {
     return page.settings;
 };
 
-page.clearCredentials = async function(tabId, complete) {
+page.clearCredentials = async function(tabId, complete, { locked = false } = {}) {
     if (!tabs.getTabFromId(tabId)) {
         return;
     }
@@ -63,7 +63,8 @@ page.clearCredentials = async function(tabId, complete) {
         page.clearLogins(tabId);
 
         browser.tabs.sendMessage(tabId, {
-            action: 'clear_credentials'
+            action: 'clear_credentials',
+            locked,
         }).catch((e) => {});
     }
 };
@@ -84,10 +85,10 @@ page.clearLogins = async function(tabId) {
 };
 
 // Clear all logins from all pages and update the content scripts
-page.clearAllLogins = function() {
+page.clearAllLogins = function({ locked = false } = {}) {
     page.continuations.clear();
     tabs.tabList.forEach((_tab, key) => {
-        page.clearCredentials(Number(key), true);
+        page.clearCredentials(Number(key), true, { locked });
     });
 };
 

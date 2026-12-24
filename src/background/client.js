@@ -407,7 +407,7 @@ keepassClient.onNativeMessage = function(response) {
         if (response.action === kpActions.DATABASE_LOCKED) {
             page.submittedLogins.clear();
         }
-        keepass.updateDatabase();
+        keepass.updateDatabase({ locked: response.action === kpActions.DATABASE_LOCKED });
         return;
     }
 

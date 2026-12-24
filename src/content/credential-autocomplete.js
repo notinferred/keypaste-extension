@@ -1,5 +1,8 @@
 'use strict';
 
+// What keypaste's word of its vaults, passed on by the background, tells a page.
+const DatabaseNews = { LOCKED: 'locked', UNLOCKED: 'unlocked', UNKNOWN: 'unknown' };
+
 // What the list says when it has no logins to show, with the way forward.
 const STATE_ROWS = {
     unpaired: { kind: 'status', icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
@@ -81,10 +84,11 @@ class CredentialAutocomplete extends Autocomplete {
         this.updatePosition();
     }
 
-    // Whether the list stays through keypaste saying it locked or unlocked: while it waits for the unlock it asked for, and, once that
-    // came, through the news of it.
-    outlives(unlocked) {
-        return unlocked !== undefined && this.isOpen() && this.unlockAsked === true && (unlocked || this.answer.state === 'unlocking');
+    // Whether the list that asked for an unlock stays through news of keypaste: through the unlock's, and, while it still waits, through
+    // a check that could not tell. A lock closes it.
+    outlives(news) {
+        return this.isOpen() && this.unlockAsked === true
+            && (news === DatabaseNews.UNLOCKED || news === DatabaseNews.UNKNOWN && this.answer.state === 'unlocking');
     }
 
     rows() {

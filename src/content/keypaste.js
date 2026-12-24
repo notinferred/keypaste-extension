@@ -29,13 +29,16 @@ kpxc.submitUrl = null;
 kpxc.url = null;
 
 // Clears all from the content and background scripts, including autocomplete
-kpxc.clearAllFromPage = function({ unlocked } = {}) {
+kpxc.clearAllFromPage = function({ news } = {}) {
     kpxc.inputs = [];
-    // The list that asked for an unlock outlives the news of it: the answer it waits for says what it shows.
-    if (!kpxcUserAutocomplete.outlives(unlocked)) {
+    for (const list of [ kpxcUserAutocomplete, kpxcCodeAutocomplete ]) {
+        if (!list.outlives(news)) {
+            list.clear();
+            list.closeList({ byPerson: false });
+        }
+    }
+    if (!kpxcUserAutocomplete.isOpen()) {
         kpxc.credentials = [];
-        kpxcUserAutocomplete.clear();
-        kpxcUserAutocomplete.closeList();
     }
 
     // Clear logins from background and switch back to default popup
@@ -70,7 +73,7 @@ kpxc.createCombination = async function(activeElement) {
 // Switch credentials if database is changed or closed
 kpxc.detectDatabaseChange = async function(response) {
     kpxc.databaseState = DatabaseState.LOCKED;
-    kpxc.clearAllFromPage({ unlocked: response.hash.new !== '' });
+    kpxc.clearAllFromPage({ news: response.hash.new !== '' ? DatabaseNews.UNLOCKED : DatabaseNews.UNKNOWN });
     kpxcIcons.switchIcons();
 
     if (document.visibilityState !== 'hidden') {
@@ -477,7 +480,7 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
         } else if (req.action === 'check_database_hash' && 'hash' in req) {
             kpxc.detectDatabaseChange(req);
         } else if (req.action === 'clear_credentials') {
-            kpxc.clearAllFromPage({ unlocked: false });
+            kpxc.clearAllFromPage({ news: req.locked ? DatabaseNews.LOCKED : DatabaseNews.UNLOCKED });
         } else if (req.action === 'continuation_changed') {
             kpxcUsernameIcons.watchContinuation({ again: true });
         } else if (req.action === 'fill_user_pass_with_specific_login') {

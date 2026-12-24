@@ -49,6 +49,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             importScripts: "readonly",
             IMPROVED_DETECTION_PREDEFINED_SITELIST: "readonly",
             isElementInside: "readonly",
+            DatabaseNews: "readonly",
             isFirefox: "readonly",
             isWhollyInWindow: "readonly",
             isIframeAllowed: "readonly",

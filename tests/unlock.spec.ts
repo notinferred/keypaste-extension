@@ -85,9 +85,6 @@ const site = async (page: Page, bg: Page) => {
     await page.exposeFunction('toBackground', (m: { action: string }) => bg.evaluate(m => window.ask(m), m));
     await page.evaluate(() => {
         const local = browser.runtime.sendMessage;
-        const closeList = kpxcUserAutocomplete.closeList.bind(kpxcUserAutocomplete);
-        window.closes = 0;
-        kpxcUserAutocomplete.closeList = () => { if (kpxcUserAutocomplete.isOpen()) { window.closes++; } closeList(); };
         browser.runtime.sendMessage = async m => ([ 'load_settings', 'open_options' ].includes(m.action) ? local(m) : (await window.toBackground(m)) ?? undefined);
     });
     await page.evaluate(() => kpxc.updateDatabaseState());
@@ -180,3 +177,36 @@ test('An answer whose nonce is not this request\'s is refused', async ({ context
         return [ keepassClient.verifyResponse({ success: 'true', nonce }, nonce), keepassClient.verifyResponse({ success: 'true', nonce: keepassClient.getNonce() }, nonce) ];
     })).toEqual([ true, false ]);
 });
+
+test('A click in a field after keypaste was unlocked in its own window opens the list', async ({ context, page }) => {
+    const bg = await context.newPage();
+    await background(bg, page);
+    await site(page, bg);
+    // A locked relay cannot tell the browser of an unlock, so the click's own request brings the news.
+    await bg.evaluate(() => unlockApp());
+    await page.locator('#username').click();
+    await expect(list(page)).toContainText('dana');
+});
+
+for (const delay of [ 0, 10, 25, 60 ]) {
+    test(`A lock ${delay} ms after the unlock's answer leaves no list open`, async ({ context, page }) => {
+        const bg = await context.newPage();
+        await background(bg, page);
+        await site(page, bg);
+        await pressUnlock(page);
+        await expect.poll(async () => (await state(bg)).held.length).toBe(1);
+        await bg.evaluate(delay => {
+            const take = relayTake;
+            window.relayTake = message => {
+                take(message);
+                if (message.action === 'get-databasehash' && !relay.locked) {
+                    window.relayTake = take;
+                    setTimeout(() => lockApp(), delay);
+                }
+            };
+            unlockApp();
+        }, delay);
+        await page.waitForTimeout(900);
+        await expect(list(page).filter({ hasText: 'dana' })).toHaveCount(0);
+    });
+}

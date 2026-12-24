@@ -867,11 +867,11 @@ keepass.updatePopup = function() {
 };
 
 // Updates the database hashes to content script
-keepass.updateDatabase = async function() {
+keepass.updateDatabase = async function({ locked = false } = {}) {
     keepass.associated.value = false;
     keepass.associated.hash = null;
     keepass.features = [];
-    page.clearAllLogins();
+    page.clearAllLogins({ locked });
 
     await keepass.testAssociation(null, [ true ]);
 
