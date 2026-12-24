@@ -289,17 +289,11 @@
     "optionsBasedOn": {
         "message": "Based on"
     },
-    "optionsBrowserSettings": {
-        "message": "Which browsers keypaste answers is in keypaste's Settings › Browser."
-    },
     "optionsLastUsed": {
         "message": "Last used"
     },
     "optionsLicences": {
         "message": "Licences"
-    },
-    "optionsName": {
-        "message": "Name"
     },
     "optionsNeverAdded": {
         "message": "Added $1"
@@ -323,7 +317,7 @@
         "message": "Status"
     },
     "optionsTitle": {
-        "message": "keypaste extension",
+        "message": "keypaste for $1",
         "description": "Options page title."
     },
     "optionsToday": {
@@ -467,5 +461,74 @@
     "usernameLockedFieldText": {
         "message": "Fill a login from keypaste. keypaste is locked.",
         "description": "Username field icon hover text when database is locked."
+    },
+    "optionsTabTitle": {
+        "message": "keypaste · Settings"
+    },
+    "optionsBrowser": {
+        "message": "Browser"
+    },
+    "optionsCancel": {
+        "message": "Cancel"
+    },
+    "optionsNeverRemoved": {
+        "message": "$1 removed"
+    },
+    "optionsUnpair": {
+        "message": "Unpair"
+    },
+    "optionsUnpairTitle": {
+        "message": "Unpair $1?"
+    },
+    "optionsUnpairEffect": {
+        "message": "keypaste stops filling logins in $1 until you pair again. keypaste's Settings › Browser lists the pairing until you unpair it there too."
+    },
+    "optionsUnpairFailed": {
+        "message": "The browser didn't unpair. Try again."
+    },
+    "thisBrowser": {
+        "message": "this browser"
+    },
+    "welcomeAllow": {
+        "message": "Allow this browser"
+    },
+    "welcomeAllowDetail": {
+        "message": "In keypaste, turn $1 on in Settings › Browser."
+    },
+    "welcomeAllowed": {
+        "message": "Allowed"
+    },
+    "welcomeCheck": {
+        "message": "Check the code"
+    },
+    "welcomeCheckDetail": {
+        "message": "keypaste asks you to confirm this browser."
+    },
+    "welcomeIntro": {
+        "message": "Three steps, then logins fill from your vault."
+    },
+    "welcomeOpen": {
+        "message": "Open keypaste"
+    },
+    "welcomeOpenDetail": {
+        "message": "keypaste runs on this computer and keeps your vault. Open it there."
+    },
+    "welcomeReady": {
+        "message": "keypaste is ready"
+    },
+    "welcomeReadyIntro": {
+        "message": "Go to any sign-in page: keypaste's mark shows in its login field."
+    },
+    "welcomeRunning": {
+        "message": "Running"
+    },
+    "welcomeTabTitle": {
+        "message": "keypaste · Set up"
+    },
+    "welcomeTickTogether": {
+        "message": "These two steps tick once keypaste answers this browser."
+    },
+    "welcomeTitle": {
+        "message": "Set up keypaste"
     }
 }

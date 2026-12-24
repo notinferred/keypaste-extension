@@ -646,7 +646,7 @@ page.fillTotp = async function(tab, args = [], sender) {
     return code;
 };
 
-// The sites where the person chose Never for this site, each with when, kept in the extension and listed on its options page.
+// The sites where the person chose Never for this site, each with when, kept in the extension and listed on its settings page.
 page.getNeverSites = async function() {
     const { neverSave = [] } = await browser.storage.local.get({ neverSave: [] });
     // Entries kept before the list held registrable domains name a full host, which this moves to its domain.

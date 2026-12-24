@@ -976,3 +976,88 @@ test('The page\'s list tells the toolbar how many logins it showed and nothing o
     });
     expect({ shown, kept }).toEqual({ shown: [ [ 7, 'normal' ] ], kept: 2 });
 });
+
+// The background's own start, over a browser whose events the test raises.
+const startBackground = (page: Page) => page.evaluate(() => {
+    const opened: string[] = [];
+    const listeners: Record<string, any> = {};
+    const event = (name: string) => ({ addListener: (listener: any) => {
+        const earlier = listeners[name];
+        listeners[name] = (...args: unknown[]) => (earlier?.(...args), listener(...args));
+    } });
+    Object.assign(window, { opened, listeners });
+    Object.assign(browser.runtime, {
+        getURL: (path: string) => `chrome-extension://test/${path}`,
+        onInstalled: event('onInstalled'),
+        onMessage: event('onMessage'),
+        connectNative: () => ({ onMessage: event('native'), onDisconnect: event('disconnect'), postMessage: () => {}, disconnect: () => {} }),
+    });
+    browser.tabs.create = async ({ url }: { url: string }) => opened.push(url);
+    Object.assign(browserAction, { useScheme: () => {}, restoreInk: async () => {} });
+}).then(async () => {
+    for (const script of [ 'event.js', 'init.js' ]) {
+        await page.addScriptTag({ path: `src/background/${script}` });
+    }
+});
+
+test('The setup page opens once, on the first install, and never on an update of the extension or the browser', async ({ page }) => {
+    await startBackground(page);
+    for (const reason of [ 'update', 'chrome_update', 'browser_update', 'shared_module_update' ]) {
+        await page.evaluate((reason) => window.listeners.onInstalled({ reason }), reason);
+    }
+    expect(await page.evaluate(() => window.opened)).toEqual([]);
+    await page.evaluate(() => window.listeners.onInstalled({ reason: 'install' }));
+    expect(await page.evaluate(() => window.opened)).toEqual([ 'chrome-extension://test/welcome/welcome.html' ]);
+});
+
+test('A page is told the pairing\'s name and times and never its key', async ({ page }) => {
+    await startBackground(page);
+    const pairing = await page.evaluate(() => {
+        keepass.keyRing = { hash: { id: 'Chrome', key: 'identification-key', hash: 'hash', created: 1, lastUsed: 2 } };
+        return kpxcEvent.onGetPairing();
+    });
+    expect(pairing).toEqual({ id: 'Chrome', created: 1, lastUsed: 2 });
+});
+
+test('Unpair forgets the pairing, what is held under it and nothing else, and only when the extension\'s own page asks', async ({ page }) => {
+    await startBackground(page);
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const keyRing = { hash: { id: 'Chrome', key: 'identification-key', hash: 'hash', created: 1, lastUsed: 2 } };
+        const neverSave = [ { site: 'example.com', added: 3 } ];
+        Object.assign(window.stored, { keyRing, neverSave });
+        keepass.keyRing = keyRing;
+        keepass.databaseHash = 'hash';
+        keepass.associated = { value: true, hash: 'hash' };
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'other.example', entries: [] });
+        await page.rememberSubmittedLogin({ ...TAB, url: 'https://other.example/' }, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], { ...SENDER, url: 'https://other.example/' });
+        const heldBefore = page.submittedLogins.size;
+        let reconnected = 0;
+        keepass.reconnect = async () => (reconnected++, true);
+
+        const ask = (url: string) => kpxcEvent.messageHandlers['unpair'](TAB, undefined, { url });
+        const refused = await ask('https://app.example.com/');
+        const kept = Boolean(window.stored.keyRing.hash);
+        const done = await ask('chrome-extension://test/options/options.html');
+        return { refused, kept, done, heldBefore, held: page.submittedLogins.size, stored: window.stored, keyRing: keepass.keyRing, associated: Boolean(keepass.isAssociated()), reconnected };
+    }, { TAB, SENDER });
+    expect(result).toMatchObject({ refused: false, kept: true, done: true, heldBefore: 1, held: 0, keyRing: {}, associated: false, reconnected: 1 });
+    expect(result.stored.keyRing).toEqual({});
+    expect(result.stored.neverSave).toEqual([ { site: 'example.com', added: 3 } ]);
+});
+
+test('The setup page\'s status reaches for keypaste again only once no connection is left to answer', async ({ page }) => {
+    await startBackground(page);
+    const reconnects = await page.evaluate(async (TAB) => {
+        let reconnected = 0;
+        keepass.reconnect = async () => (reconnected++, true);
+        kpxcEvent.onGetStatus = async () => ({});
+        keepass.isConnected = true;
+        keepass.isKeypasteAvailable = false;
+        await kpxcEvent.onGetSetupStatus(TAB);
+        const whileConnected = reconnected;
+        keepass.isConnected = false;
+        await kpxcEvent.onGetSetupStatus(TAB);
+        return [ whileConnected, reconnected ];
+    }, TAB);
+    expect(reconnects).toEqual([ 0, 1 ]);
+});

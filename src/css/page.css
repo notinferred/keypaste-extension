@@ -79,7 +79,8 @@ p {
 :focus-visible,
 .button:focus-visible {
     box-shadow: 0 0 0 2px var(--kp-window), 0 0 0 4px var(--kp-focus);
-    outline: none;
+    /* Seen only in forced colours, which drop the shadow. */
+    outline: 2px solid transparent;
 }
 
 .helper {
@@ -185,19 +186,6 @@ p {
 
 .group > * + * {
     border-top: 1px solid var(--kp-line);
-}
-
-.row {
-    align-items: center;
-    display: flex;
-    gap: 12px;
-    min-height: 44px;
-    padding: 6px 12px;
-}
-
-.row-label {
-    color: var(--kp-text2);
-    flex: 1;
 }
 
 [hidden] {

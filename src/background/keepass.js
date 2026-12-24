@@ -744,6 +744,20 @@ keepass.saveKey = function(hash, id, key) {
     browser.storage.local.set({ 'keyRing': keepass.keyRing });
 };
 
+// Forgets the pairing and all held under it. keypaste has no message for this, so its own list keeps the pairing.
+keepass.unpair = async function(tab) {
+    await browser.storage.local.set({ 'keyRing': {} });
+    keepass.keyRing = {};
+    keepass.associated.value = false;
+    keepass.associated.hash = null;
+    page.clearAllLogins();
+    page.forgetSubmittedLogins();
+
+    // A new key exchange has the relay forget the pairing it last proved, and answers whatever still waits as not connected.
+    keepass.reconnect(tab).then(() => browserAction.showDefault(tab)).catch(err => logError(`unpair failed to reconnect: ${err}`));
+    return true;
+};
+
 keepass.updateLastUsed = function(hash) {
     if (Object.hasOwn(keepass.keyRing, hash)) {
         keepass.keyRing[hash].lastUsed = new Date().valueOf();

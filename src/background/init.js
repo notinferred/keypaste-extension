@@ -91,6 +91,13 @@ const initialized = (async () => {
     }
 })();
 
+// Opens the setup page once, on the first install; an update of the extension or the browser opens nothing.
+browser.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === 'install') {
+        browser.tabs.create({ url: browser.runtime.getURL('welcome/welcome.html') }).catch(err => logError(`Setup page not opened: ${err}`));
+    }
+});
+
 // Registered at once, since the browser delivers the message that starts this worker only to listeners added in its first turn.
 // With no listener, Chrome applies a downloaded update only once the worker stops, which the open native port can put off for days.
 browser.runtime.onUpdateAvailable?.addListener(() => keepass.reloadWhenIdle());

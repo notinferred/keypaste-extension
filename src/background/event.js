@@ -120,9 +120,24 @@ kpxcEvent.passwordSetFilled = async function(tab, state) {
     page.passwordFilled = state;
 };
 
-// The pairing the extension holds, for the options page
+// The setup page's status, which reaches again for a keypaste that only now allowed this browser, or whose host exited.
+kpxcEvent.onGetSetupStatus = async function(tab) {
+    if (!keepass.isConnected) {
+        await keepass.reconnect(tab);
+    }
+
+    return kpxcEvent.onGetStatus(tab);
+};
+
+// The pairing the extension holds, without its key, which no page needs.
 kpxcEvent.onGetPairing = async function() {
-    return Object.values(keepass.keyRing)[0] ?? null;
+    const pairing = Object.values(keepass.keyRing)[0];
+    return pairing ? { id: pairing.id, created: pairing.created, lastUsed: pairing.lastUsed } : null;
+};
+
+// Only the extension's own page unpairs, never a message from a website's.
+kpxcEvent.onUnpair = async function(tab, _args, sender) {
+    return sender?.url?.startsWith(browser.runtime.getURL('')) ? keepass.unpair(tab) : false;
 };
 
 kpxcEvent.pageClearLogins = async function(tab, alreadyCalled) {
@@ -152,6 +167,7 @@ kpxcEvent.messageHandlers = {
     'get_connected_database': kpxcEvent.onGetConnectedDatabase,
     'get_pairing': kpxcEvent.onGetPairing,
     'color_scheme': browserAction.useScheme,
+    'get_setup_status': kpxcEvent.onGetSetupStatus,
     'get_status': kpxcEvent.onGetStatus,
     'get_tab_information': kpxcEvent.onGetTabInformation,
     'iframe_detected': kpxcEvent.onIframeDetected,
@@ -168,6 +184,7 @@ kpxcEvent.messageHandlers = {
     'take_save_offer': page.takeSaveOffer,
     'answer_save_offer': page.answerSaveOffer,
     'undo_login': page.undoLogin,
+    'unpair': kpxcEvent.onUnpair,
     'get_never_sites': page.getNeverSites,
     'remove_never_site': page.removeNeverSite,
     'continue_login': page.continueLogin,

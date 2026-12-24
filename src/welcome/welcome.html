@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title data-i18n="welcomeTabTitle"></title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="../icons/keypaste-32.png">
+    <link rel="stylesheet" href="../css/fonts.css">
+    <link rel="stylesheet" href="../css/colors.css">
+    <link rel="stylesheet" href="../css/page.css">
+    <link rel="stylesheet" href="../css/backdrop.css">
+    <link rel="stylesheet" href="../css/own-page.css">
+    <link rel="stylesheet" href="welcome.css">
+    <script src="../common/browser-polyfill.min.js"></script>
+    <script src="../common/global.js"></script>
+    <script src="../common/icons.js"></script>
+    <script defer src="../common/translate.js"></script>
+    <script defer src="../common/draw-icons.js"></script>
+    <script defer src="../common/own-page.js"></script>
+    <script defer src="welcome.js"></script>
+  </head>
+  <body>
+    <div class="ground kp-backdrop kp-backdrop--page kp-grain"></div>
+    <main class="page">
+      <header>
+        <p class="brand">keypaste</p>
+        <h1 id="title" data-i18n="welcomeTitle"></h1>
+        <p id="intro" data-i18n="welcomeIntro"></p>
+      </header>
+
+      <ol class="steps" role="list">
+        <li id="step-open" class="step">
+          <span class="dot" aria-hidden="true"><span class="number">1</span><span class="tick" data-icon="check"></span></span>
+          <div class="step-body">
+            <div class="step-head"><h2 data-i18n="welcomeOpen"></h2><span class="step-state" data-i18n="welcomeRunning"></span></div>
+            <div class="step-detail"><p data-i18n="welcomeOpenDetail"></p></div>
+          </div>
+        </li>
+        <li id="step-allow" class="step">
+          <span class="dot" aria-hidden="true"><span class="number">2</span><span class="tick" data-icon="check"></span></span>
+          <div class="step-body">
+            <div class="step-head"><h2 data-i18n="welcomeAllow"></h2><span class="step-state" data-i18n="welcomeAllowed"></span></div>
+            <div class="step-detail">
+              <p id="allow-detail"></p>
+              <p data-i18n="welcomeTickTogether"></p>
+            </div>
+          </div>
+        </li>
+        <li id="step-check" class="step">
+          <span class="dot" aria-hidden="true"><span class="number">3</span><span class="tick" data-icon="check"></span></span>
+          <div class="step-body">
+            <div class="step-head"><h2 id="check-title" tabindex="-1" data-i18n="welcomeCheck"></h2><span class="step-state" data-i18n="statePaired"></span></div>
+            <div class="step-detail">
+              <div id="pair-offer">
+                <p id="pairing-lost" data-i18n="popupNeedReconfigure" hidden></p>
+                <p data-i18n="welcomeCheckDetail"></p>
+                <button id="pair-button" class="button primary" type="button"></button>
+              </div>
+              <div id="pairing-check" hidden>
+                <div id="code-check">
+                  <p data-i18n="popupConfirmCode"></p>
+                  <p id="pairing-code" class="code"></p>
+                  <p class="waiting" data-i18n="pairingWaiting"></p>
+                </div>
+                <p id="unlock-first" class="waiting" data-i18n="popupUnlockingDetail" hidden></p>
+              </div>
+              <p id="pairing-failed" class="problem" role="alert" hidden>
+                <span class="icon" data-icon="alert-triangle"></span>
+                <span data-i18n="pairingFailed"></span>
+              </p>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <p id="announcement" class="spoken" role="status"></p>
+    </main>
+  </body>
+</html>

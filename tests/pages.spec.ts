@@ -503,41 +503,181 @@ test('Focus and the highlighted login stay visible with forced colours', async (
     await expect(page.locator('#new-login-button')).toHaveCSS('outline-style', 'solid');
 });
 
-test('The options page shows the pairing as rows and offers pairing only while unpaired', async ({ page }) => {
-    const now = new Date();
-    await stubExtension(page, { get_pairing: { id: 'Chrome on MacBook Pro', created: Date.parse('2026-11-02T10:14:00'), lastUsed: now.valueOf() } });
+const PAIRING = { id: 'Chrome on laptop', created: Date.parse('2026-11-02T10:14:00'), lastUsed: Date.now() };
+
+const openOptions = async (page: Page, answers: Record<string, unknown>) => {
+    await stubExtension(page, answers);
     await page.goto(pathToFileURL('src/options/options.html').toString());
-    await expect(page.locator('#pairing-name')).toHaveText('Chrome on MacBook Pro');
+};
+
+test('The settings page shows the pairing as rows and offers pairing only while unpaired', async ({ page }) => {
+    await openOptions(page, { get_pairing: PAIRING });
+    await expect(page.locator('#pairing-name')).toHaveText('Chrome on laptop');
     await expect(page.locator('#last-used')).toHaveText(/^Today /);
     await expect(page.locator('#paired-at')).not.toContainText(':');
     await expect(page.locator('#connect-button')).toBeHidden();
     await expect(page.locator('#version')).toHaveText('1.0.0');
 });
 
-test('The options page lists the sites set to Never for this site, and Remove takes one off', async ({ page }) => {
-    await stubExtension(page, { get_pairing: null, get_never_sites: [ { site: 'app.example.com', added: Date.parse('2026-11-02T10:14:00') } ], remove_never_site: true });
-    await page.goto(pathToFileURL('src/options/options.html').toString());
+test('The settings page lists the sites set to Never for this site, and Remove takes one off', async ({ page }) => {
+    await openOptions(page, { get_pairing: null, get_never_sites: [ { site: 'app.example.com', added: Date.parse('2026-11-02T10:14:00') } ], remove_never_site: true });
     await expect(page.locator('#never-sites')).toContainText('app.example.com');
     await page.evaluate(() => (window.answers.get_never_sites = []));
     await page.getByRole('button', { name: `${message('optionsNeverRemove')} app.example.com` }).click();
     expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'remove_never_site').map(m => m.args))).toEqual([ [ 'app.example.com' ] ]);
     await expect(page.locator('#never-sites')).toContainText(message('optionsNeverNone'));
+    await expect(page.getByRole('status')).toHaveText(message('optionsNeverRemoved', [ 'app.example.com' ]));
 });
 
-test('The options page sends back the code it shows as it asks to pair', async ({ page }) => {
-    await stubExtension(page, { get_pairing: null, get_never_sites: [], begin_pairing: { code: '482 913' }, associate: 'pending' });
-    await page.goto(pathToFileURL('src/options/options.html').toString());
-    await page.locator('#connect-button').click();
-    await expect(page.locator('#pairing-code')).toHaveText('482 913');
-    expect(await sentWith(page, 'associate')).toEqual([ [ '482 913' ] ]);
-});
-
-test('The options page offers pairing while unpaired', async ({ page }) => {
-    await stubExtension(page, { get_pairing: null });
-    await page.goto(pathToFileURL('src/options/options.html').toString());
+test('The settings page pairs with the code keypaste shows, and says so when keypaste did not', async ({ page }) => {
+    await openOptions(page, { get_pairing: null, begin_pairing: { code: '472 913' }, associate: 'pending' });
     await expect(page.locator('#not-paired')).toBeVisible();
-    await expect(page.locator('#connect-button')).toBeVisible();
+    await page.locator('#connect-button').click();
+    await expect(page.locator('#pairing-code')).toHaveText('472 913');
+    await expect(page.getByRole('status')).toContainText('4 7 2 9 1 3');
+    await expect(page.locator('#connect-button')).toBeHidden();
+
+    await openOptions(page, { get_pairing: null, begin_pairing: { code: '472 913' }, associate: 0 });
+    await page.locator('#connect-button').click();
+    await expect(page.getByRole('alert')).toContainText(message('pairingFailed'));
+    await expect(page.locator('#connect-button')).toBeFocused();
+    await expect(page.locator('#pairing-code')).toHaveText('');
 });
+
+test('Unpair asks first, from the keyboard too, and unpairs only when confirmed', async ({ page }) => {
+    await openOptions(page, { get_pairing: PAIRING, unpair: true });
+    const button = page.locator('#unpair-button');
+    await button.focus();
+    await expect(button).toHaveCSS('opacity', '1');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('until you unpair it there too');
+    await expect(page.locator('#unpair-cancel')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(button).toBeFocused();
+    expect(await page.evaluate(() => window.sent)).not.toContain('unpair');
+
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => (window.answers.get_pairing = null));
+    await page.locator('#unpair-confirm').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#not-paired')).toBeVisible();
+    await expect(page.locator('#connect-button')).toBeFocused();
+    await expect(page.getByRole('status')).toHaveText(message('stateNotPaired'));
+});
+
+test('An unpairing the browser could not store keeps the question open and says so', async ({ page }) => {
+    await openOptions(page, { get_pairing: PAIRING, unpair: undefined });
+    await page.locator('#unpair-button').click();
+    await page.locator('#unpair-confirm').click();
+    await expect(page.getByRole('alert')).toContainText(message('optionsUnpairFailed'));
+    await expect(page.locator('#paired')).toBeVisible();
+});
+
+test('A pairing\'s name is shown as text, never read as markup', async ({ page }) => {
+    await openOptions(page, { get_pairing: { ...PAIRING, id: '<img src=x>' } });
+    await expect(page.locator('#pairing-name')).toHaveText('<img src=x>');
+    await expect(page.locator('#paired img')).toHaveCount(0);
+});
+
+const UNREACHED = { keypasteAvailable: false, keypasteRunning: true, paired: false, associated: false, databaseClosed: true };
+const UNPAIRED = { ...UNREACHED, keypasteAvailable: true, databaseClosed: false };
+const PAIRED = { ...UNPAIRED, paired: true, associated: true };
+
+const openWelcome = async (page: Page, answers: Record<string, unknown>) => {
+    await page.clock.install();
+    await stubExtension(page, answers);
+    await page.goto(pathToFileURL('src/welcome/welcome.html').toString());
+};
+const nextLook = async (page: Page, status: unknown) => {
+    await page.evaluate((status) => (window.answers.get_setup_status = status), status);
+    await page.clock.runFor(2000);
+};
+const stepsIn = (page: Page, state: string) => page.locator(`.step.${state}`).evaluateAll(steps => steps.map(step => step.id));
+
+test('The setup page ticks each step as it comes true, says it, and ends on keypaste is ready', async ({ page }) => {
+    await openWelcome(page, { get_setup_status: UNREACHED, begin_pairing: { code: '472 913' }, associate: 2 });
+    await expect(page.locator('#step-open')).toHaveAttribute('aria-current', 'step');
+    expect(await stepsIn(page, 'current')).toEqual([ 'step-open', 'step-allow' ]);
+    expect(await stepsIn(page, 'done')).toEqual([]);
+    await expect(page.getByRole('status')).toHaveText('');
+
+    await nextLook(page, { ...UNREACHED, keypasteAvailable: true, keypasteRunning: false });
+    await expect(page.getByRole('status')).toHaveText(`${message('welcomeAllow')}: ${message('welcomeAllowed')}`);
+    expect(await stepsIn(page, 'current')).toEqual([ 'step-open' ]);
+
+    await nextLook(page, UNPAIRED);
+    await expect(page.locator('#pair-button')).toBeVisible();
+    expect(await stepsIn(page, 'done')).toEqual([ 'step-open', 'step-allow' ]);
+    expect(await page.evaluate(() => window.sent)).not.toContain('begin_pairing');
+
+    await page.evaluate((status) => (window.answers.get_setup_status = status), PAIRED);
+    await page.locator('#pair-button').click();
+    await expect(page.locator('h1')).toHaveText(message('welcomeReady'));
+    await expect(page.getByRole('status')).toContainText(message('welcomeReady'));
+    expect(await stepsIn(page, 'done')).toHaveLength(3);
+    const asked = await page.evaluate(() => window.sent.length);
+    await page.clock.runFor(10000);
+    expect(await page.evaluate(() => window.sent.length)).toBe(asked);
+});
+
+test('While keypaste asks, the setup page shows the code and asks nothing else; a locked keypaste is unlocked first', async ({ page }) => {
+    await openWelcome(page, { get_setup_status: { ...UNPAIRED, databaseClosed: true }, begin_pairing: { code: '472 913' }, associate: 'pending' });
+    await page.locator('#pair-button').click();
+    await expect(page.locator('#pairing-code')).toHaveText('472 913');
+    await expect(page.locator('#check-title')).toBeFocused();
+    const unlockWait = (waiting: boolean) => page.evaluate((waiting) => window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting })), waiting);
+    await unlockWait(true);
+    await expect(page.locator('#unlock-first')).toBeVisible();
+    await expect(page.locator('#pairing-code')).toBeHidden();
+    await unlockWait(false);
+    await expect(page.locator('#pairing-code')).toBeVisible();
+    await page.clock.runFor(10000);
+    expect(await page.evaluate(() => window.sent.filter(action => action === 'get_setup_status'))).toHaveLength(1);
+});
+
+test('The setup page says when keypaste did not pair, or no longer knows the browser, and offers it again', async ({ page }) => {
+    await openWelcome(page, { get_setup_status: UNPAIRED, begin_pairing: { code: '472 913' }, associate: 0 });
+    await page.locator('#pair-button').click();
+    await expect(page.getByRole('alert')).toContainText(message('pairingFailed'));
+    await expect(page.locator('#pair-button')).toBeFocused();
+
+    await nextLook(page, { ...UNPAIRED, paired: true });
+    await expect(page.locator('#pairing-lost')).toBeVisible();
+    await expect(page.locator('#pair-button')).toHaveText(message('popupReconnectButton'));
+});
+
+test('A paired browser stays paired on the setup page while keypaste is locked or out of reach', async ({ page }) => {
+    await openWelcome(page, { get_setup_status: { ...PAIRED, associated: false, databaseClosed: true } });
+    await expect(page.locator('h1')).toHaveText(message('welcomeReady'));
+    await page.evaluate((status) => (window.answers.get_setup_status = status), { ...UNREACHED, paired: true });
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('h1')).toHaveText(message('welcomeTitle'));
+    expect(await stepsIn(page, 'done')).toEqual([ 'step-check' ]);
+});
+
+// Each state of both pages, for what holds in all of them.
+const OWN_PAGES: [ string, string, Record<string, unknown> ][] = [
+    [ 'setup, out of reach', 'welcome/welcome.html', { get_setup_status: UNREACHED } ],
+    [ 'setup, pairing', 'welcome/welcome.html', { get_setup_status: UNPAIRED, begin_pairing: { code: '472 913' }, associate: 'pending' } ],
+    [ 'setup, ready', 'welcome/welcome.html', { get_setup_status: PAIRED } ],
+    [ 'settings, paired', 'options/options.html', { get_pairing: { ...PAIRING, id: 'a-very-long-name-with-no-space-in-it-that-a-person-gave-0123456' }, get_never_sites: [ { site: 'a-rather-long-subdomain-name.example.com', added: PAIRING.created } ] } ],
+    [ 'settings, not paired', 'options/options.html', { get_pairing: null } ],
+];
+
+for (const [ name, path, answers ] of OWN_PAGES) {
+    test(`Nothing on the ${name} page is cut off at 320 px, as a 200% zoom of a narrow window gives`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 480 });
+        await stubExtension(page, answers);
+        await page.goto(pathToFileURL(`src/${path}`).toString());
+        await page.locator('#pair-button:visible').click({ timeout: 500 }).catch(() => {});
+        const cut = await page.evaluate(() => [ document.documentElement, ...document.querySelectorAll('main *:not(.spoken)') ]
+            .filter(element => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0 && getComputedStyle(element).display !== 'inline')
+            .map(element => element.id || element.className));
+        expect(cut).toEqual([]);
+    });
+}
 
 // The page's list for an answer on a site's page, opened beside a field placed at left, its rows read through a shadow root left open.
 const openList = async (page: Page, answer: Record<string, unknown>, left = 40) => {
@@ -664,7 +804,7 @@ test('The fill shortcut goes to every frame, and with none acting reaches into t
             const asked: string[] = [];
             Object.assign(globalThis, { asked, browser: {
                 i18n: { getMessage: (key: string) => key },
-                runtime: { onMessage: { addListener: () => {} } },
+                runtime: { onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} } },
                 tabs: {
                     query: async () => [ { id: 7 } ],
                     sendMessage: async (_id: number, m: { reaching: boolean }, { frameId }: { frameId: number }) => {
