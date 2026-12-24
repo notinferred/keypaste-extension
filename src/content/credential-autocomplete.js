@@ -1,5 +1,16 @@
 'use strict';
 
+// What keypaste's word of its vaults, passed on by the background, tells a page.
+const DatabaseNews = { LOCKED: 'locked', UNLOCKED: 'unlocked', UNKNOWN: 'unknown' };
+
+const databaseNewsOf = function(locked) {
+    if (locked === undefined) {
+        return DatabaseNews.UNKNOWN;
+    }
+
+    return locked ? DatabaseNews.LOCKED : DatabaseNews.UNLOCKED;
+};
+
 // What the list says when it has no logins to show, with the way forward.
 const STATE_ROWS = {
     unpaired: { kind: 'status', icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
@@ -39,19 +50,53 @@ class CredentialAutocomplete extends Autocomplete {
     // Reaching, the fill shortcut chose this frame, which the person never pointed at: keypaste asks no trust, and unless it served
     // the frame, as it does no frame it refuses and none while it is locked or out of reach, nothing shows. Says whether it showed.
     async open(field, { reaching = false } = {}) {
+        const opening = this.opening = {};
         const combination = await kpxcFields.getCombination(field);
         kpxc.submitUrl = kpxc.getFormActionUrl(combination);
         this.part = kpxcFill.partFor(combination);
         const answer = await kpxc.listLogins({ askTrust: !reaching });
-        if (reaching && answer.state !== 'unlocked') {
+        // The answer can come minutes later, behind an unlock; a click elsewhere or another list meanwhile called this one off.
+        if (this.opening !== opening || reaching && answer.state !== 'unlocked') {
             return false;
         }
 
-        this.answer = answer;
-        this.elements = this.answer.entries ?? [];
-        kpxc.credentials = this.elements;
+        await this.take(answer);
         await this.showList(field);
         return true;
+    }
+
+    async take(answer) {
+        this.answer = answer;
+        this.elements = answer.entries ?? [];
+        kpxc.credentials = this.elements;
+    }
+
+    // Asks for the page's logins again, naming this browser's pairing, so a locked keypaste unlocks for it and the open list then shows
+    // them; a list closed meanwhile stays closed.
+    async unlock() {
+        const field = this.input;
+        const asked = this.answer = { ...this.answer, state: 'unlocking' };
+        this.unlockAsked = true;
+        this.draw();
+        this.updatePosition();
+        // The button that had the focus is gone, and the arrow keys and Enter work from the field.
+        field.focus({ preventScroll: true });
+
+        const answer = await kpxc.listLogins({ unlock: true });
+        if (this.input !== field || this.answer !== asked) {
+            return;
+        }
+
+        await this.take(answer);
+        this.draw();
+        this.updatePosition();
+    }
+
+    // Whether the list that asked for an unlock stays through news of keypaste: through the unlock's, and, while it still waits, through
+    // a check that could not tell. A lock closes it.
+    outlives(news) {
+        return this.isOpen() && this.unlockAsked === true
+            && (news === DatabaseNews.UNLOCKED || news === DatabaseNews.UNKNOWN && this.answer.state === 'unlocking');
     }
 
     rows() {
@@ -60,6 +105,11 @@ class CredentialAutocomplete extends Autocomplete {
 
         if (answer.site) {
             rows.push({ kind: 'site', text: answer.site });
+        }
+
+        if (answer.state === 'unlocking') {
+            rows.push({ kind: 'status', icon: 'lock', text: tr('unlockingInKeypaste') });
+            return rows;
         }
 
         if (answer.state === 'locked') {
@@ -119,6 +169,11 @@ class CredentialAutocomplete extends Autocomplete {
         }
 
         e.stopPropagation();
+        if (row.act === 'unlock-keypaste') {
+            await this.unlock();
+            return;
+        }
+
         const field = this.input;
         this.closeList();
 
@@ -127,8 +182,6 @@ class CredentialAutocomplete extends Autocomplete {
             await this.open(field);
         } else if (row.act === 'pair') {
             await sendMessage('open_options');
-        } else if (row.act === 'unlock-keypaste') {
-            await sendMessage('get_database_hash', [ false, true ]); // Asks keypaste to show its unlock
         } else {
             await sendMessage('open_keypaste', [ row.act, row.vault ?? '' ]);
         }
@@ -166,12 +219,22 @@ class CodeAutocomplete extends CredentialAutocomplete {
             return;
         }
 
+        const opening = this.opening = {};
         const combination = { form: kpxc.getForm(field), username: field, password: null };
         kpxc.submitUrl = kpxc.getFormActionUrl(combination);
-        this.answer = await kpxc.listLogins();
-        const filled = await sendMessage('page_get_login_id');
-        this.elements = [ ...(this.answer.entries ?? []) ].sort((a, b) => (b.uuid === filled) - (a.uuid === filled));
+        const answer = await kpxc.listLogins();
+        if (this.opening !== opening) {
+            return;
+        }
+
+        await this.take(answer);
         await this.showList(field);
+    }
+
+    async take(answer) {
+        const filled = await sendMessage('page_get_login_id');
+        this.answer = answer;
+        this.elements = [ ...(answer.entries ?? []) ].sort((a, b) => (b.uuid === filled) - (a.uuid === filled));
     }
 
     rows() {

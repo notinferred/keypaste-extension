@@ -29,15 +29,21 @@ kpxc.submitUrl = null;
 kpxc.url = null;
 
 // Clears all from the content and background scripts, including autocomplete
-kpxc.clearAllFromPage = function() {
-    kpxc.credentials = [];
+kpxc.clearAllFromPage = function({ news } = {}) {
     kpxc.inputs = [];
-    kpxcUserAutocomplete.clear();
-    kpxcUserAutocomplete.closeList();
+    for (const list of [ kpxcUserAutocomplete, kpxcCodeAutocomplete ]) {
+        if (!list.outlives(news)) {
+            list.clear();
+            list.closeList({ byPerson: false });
+        }
+    }
+    if (!kpxcUserAutocomplete.isOpen()) {
+        kpxc.credentials = [];
+    }
 
     // Clear logins from background and switch back to default popup
     sendMessage('page_clear_logins');
-    sendMessage('get_status', [ true, false, true ]); // This is an internal function call, forceShowDefault
+    sendMessage('get_status', [ true, true ]); // This is an internal function call, forceShowDefault
 };
 
 // Creates a new combination manually from active element
@@ -67,7 +73,7 @@ kpxc.createCombination = async function(activeElement) {
 // Switch credentials if database is changed or closed
 kpxc.detectDatabaseChange = async function(response) {
     kpxc.databaseState = DatabaseState.LOCKED;
-    kpxc.clearAllFromPage();
+    kpxc.clearAllFromPage({ news: response.hash.new !== '' ? DatabaseNews.UNLOCKED : DatabaseNews.UNKNOWN });
     kpxcIcons.switchIcons();
 
     if (document.visibilityState !== 'hidden') {
@@ -310,13 +316,13 @@ kpxc.passwordFilledWithExceptions = async function(currentForm) {
 };
 
 // Asks keypaste for the names of this page's logins, which a click on the field icon shows; a frame keypaste is not asked about gets
-// none, and without askTrust keypaste asks the person nothing about a frame of another site.
-kpxc.listLogins = async function({ askTrust = true } = {}) {
+// none, and without askTrust keypaste asks the person nothing about a frame of another site. unlock is the person's press on Unlock.
+kpxc.listLogins = async function({ askTrust = true, unlock = false } = {}) {
     if (!await isIframeAllowed()) {
         return { state: 'frame', entries: [] };
     }
 
-    const answer = await sendMessage('list_logins', [ kpxc.submitUrl, { askTrust } ]) ?? { state: 'disconnected' };
+    const answer = await sendMessage('list_logins', [ kpxc.submitUrl, { askTrust, ...(unlock ? { unlock } : {}) } ]) ?? { state: 'disconnected' };
     kpxc.credentials = answer.entries ?? [];
     kpxc.initLoginPopup();
     return answer;
@@ -474,7 +480,7 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
         } else if (req.action === 'check_database_hash' && 'hash' in req) {
             kpxc.detectDatabaseChange(req);
         } else if (req.action === 'clear_credentials') {
-            kpxc.clearAllFromPage();
+            kpxc.clearAllFromPage({ news: databaseNewsOf(req.locked) });
         } else if (req.action === 'continuation_changed') {
             kpxcUsernameIcons.watchContinuation({ again: true });
         } else if (req.action === 'fill_user_pass_with_specific_login') {

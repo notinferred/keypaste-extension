@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
                     get: (defaults = {}) => Promise.resolve({ ...defaults, ...stored }),
                     set: (items) => Promise.resolve(Object.assign(stored, items)),
                 } },
-                runtime: { sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
+                runtime: { getManifest: () => ({ version: '1.0.0' }), sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
                 tabs: { sendMessage: () => Promise.resolve(), query: () => Promise.resolve([]) },
             },
         });
@@ -218,7 +218,13 @@ test('A request that may unlock names the pairing and asks to unlock, and the po
     }, { TAB });
 
     expect(result.answer).toEqual({ state: 'done', password: 'generated-1', generated: 'history-1' });
+    const { version } = result.asked[0].data;
     expect(result.asked).toEqual([ {
+        // A check first, so a relay that still holds the pairing it proved before the lock lets it go.
+        action: 'test-associate',
+        data: { action: 'test-associate', id: 'Chrome on MacBook Pro', key: 'identification-key', version },
+        waits: 1,
+    }, {
         action: 'generate-password',
         data: { url: TAB.url, passwordrules: 'minlength: 20;', minlength: '12', action: 'generate-password', id: 'Chrome on MacBook Pro', key: 'identification-key' },
         triggerUnlock: true,
@@ -466,4 +472,49 @@ test('The hour between update checks holds across a restart of the background, t
 
     await page.clock.runFor(60 * 60 * 1000);
     expect(await page.evaluate(() => keepass.updateCheckDue())).toBe(true);
+});
+
+test('Unlock asks for the page\'s logins naming the pairing, with the message a locked keypaste holds and then answers', async ({ page }) => {
+    const unlock = (from: 'list' | 'popup') => page.evaluate(async ({ TAB, from }) => {
+        const asked: unknown[] = [];
+        browser.tabs.get = async () => TAB;
+        keepass.keyRing = { hash: { id: 'Chrome on MacBook Pro', key: 'identification-key' } };
+        keepass.databaseHash = '';
+        keepass.isConnected = true;
+        keepass.isKeypasteAvailable = true;
+        keepass.serverPublicKey = 'server-key';
+        keepass.isDatabaseClosed = true;
+        keepass.testAssociation = async () => false;
+        keepass.ask = async (action, tab, data, triggerUnlock) => {
+            asked.push({ action, url: data.url, id: data.id, key: data.key, triggerUnlock, waits: keepass.unlockWaits });
+            return { message: { entries: [ { login: 'dana', name: 'Site', uuid: 'uuid-1', password: '' } ], site: 'example.com' } };
+        };
+        const answer = from === 'list'
+            ? await page.listLogins(TAB, [ '', { unlock: true } ], { url: TAB.url, origin: new URL(TAB.url).origin })
+            : await page.unlockForTab({ id: TAB.id });
+        return { asked, answer };
+    }, { TAB, from });
+
+    const asked = [ { action: 'test-associate', id: 'Chrome on MacBook Pro', key: 'identification-key', waits: 1 },
+        { action: 'get-logins', url: TAB.url, id: 'Chrome on MacBook Pro', key: 'identification-key', triggerUnlock: true, waits: 1 } ];
+    const list = await unlock('list');
+    expect(list.asked).toEqual(asked);
+    expect(list.answer).toMatchObject({ state: 'unlocked', entries: [ { login: 'dana', uuid: 'uuid-1' } ] });
+    const popup = await unlock('popup');
+    expect(popup.asked).toEqual(asked);
+    expect(popup.answer).toBe('unlocked');
+});
+
+test('Unlock with no pairing says so and asks keypaste nothing', async ({ page }) => {
+    const { answer, asked } = await page.evaluate(async ({ TAB }) => {
+        let asked = 0;
+        keepass.keyRing = {};
+        keepass.isConnected = true;
+        keepass.serverPublicKey = 'server-key';
+        keepass.isDatabaseClosed = true;
+        keepass.ask = async () => (asked++, {});
+        return { answer: await keepass.listLogins(TAB, [ TAB.url, '', undefined, { unlock: true } ]), asked };
+    }, { TAB });
+    expect(answer).toEqual({ state: 'unpaired' });
+    expect(asked).toBe(0);
 });

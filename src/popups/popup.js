@@ -115,12 +115,10 @@ browser.runtime.onMessage.addListener((message) => {
         });
     }
 
+    // The popup says it is waiting once the request waits; keypaste taking the focus closes it, which ends nothing.
     $('#reopen-database-button').addEventListener('click', async () => {
-        statusResponse(await browser.runtime.sendMessage({
-            action: 'get_status',
-            args: [ false, true ] // Set forcePopup to true
-        }));
-        window.close();
+        await unlockKeypaste();
+        await refreshStatus();
     });
 
     $('#redetect-fields-button').addEventListener('click', redetectFields);

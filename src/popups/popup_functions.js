@@ -10,6 +10,12 @@ async function initSettings() {
     });
 }
 
+// Unlock asks for the tab this popup opened over, whichever window the background last saw active.
+async function unlockKeypaste() {
+    const tab = await getCurrentTab();
+    return browser.runtime.sendMessage({ action: 'unlock_keypaste', args: tab ? [ tab.id ] : [] });
+}
+
 async function getLoginData() {
     const tab = await getCurrentTab();
     if (!tab) {

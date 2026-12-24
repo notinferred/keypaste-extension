@@ -138,6 +138,9 @@ class Autocomplete {
             this.index = 0;
             this.selectItem();
         }
+
+        // What the open list now says must itself be seen before an act on it counts.
+        this.sight.check({ restart: true });
     }
 
     drawRow(row) {
@@ -249,8 +252,13 @@ class Autocomplete {
         });
     }
 
-    closeList() {
+    // With byPerson, a click elsewhere, Escape or another list, a list still being asked for is called off too.
+    closeList({ byPerson = true } = {}) {
         this.input = undefined;
+        if (byPerson) {
+            this.opening = undefined;
+        }
+        this.unlockAsked = false;
         this.sight?.stop();
         if (!this.shadowRoot) {
             return;
@@ -365,6 +373,9 @@ document.addEventListener('click', function(e) {
         return;
     }
 
+    if (kpxcIcons.asked?.field !== e.composedPath()[0]) {
+        kpxcIcons.asked = undefined;
+    }
     for (const menu of fieldMenus()) {
         handleOutsideClick(e, menu);
     }

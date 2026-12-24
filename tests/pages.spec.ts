@@ -391,3 +391,19 @@ test('The field icon is greyed while keypaste is locked or out of reach', async 
         expect(await readFieldIcons(page)).toEqual({ field: classes });
     }
 });
+
+test('The popup\'s Unlock asks through the pairing and keeps the popup open to say it is waiting', async ({ page }) => {
+    await openPopup(page, { get_status: { keypasteAvailable: true, databaseClosed: true, paired: true }, unlock_keypaste: 'unlocked' });
+    await page.locator('#reopen-database-button').click();
+    await expect.poll(() => page.evaluate(() => window.sent.includes('unlock_keypaste'))).toBe(true);
+    expect(await page.evaluate(() => window.sentMessages.filter(m => (m.args ?? []).length > 1))).toEqual([]);
+});
+
+for (const popup of [ 'popup', 'popup_login' ]) {
+    test(`Unlock in ${popup}.html asks for the tab it opened over`, async ({ page }) => {
+        await stubExtension(page, { get_status: STATUS({ associated: false, databaseClosed: true }), get_login_list: [], unlock_keypaste: 'pending' });
+        await page.goto(pathToFileURL(`src/popups/${popup}.html`).toString());
+        await page.evaluate(() => (document.querySelector('#reopen-database-button') as HTMLElement).click());
+        await expect.poll(() => page.evaluate(() => window.sentMessages.find(sent => sent.action === 'unlock_keypaste')?.args)).toEqual([ 1 ]);
+    });
+}

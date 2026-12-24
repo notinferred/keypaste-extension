@@ -51,7 +51,8 @@ page.getSettings = async function() {
     return page.settings;
 };
 
-page.clearCredentials = async function(tabId, complete) {
+// The locked member says what keypaste reported: true for a lock, false for an unlock, undefined when this is no word of its vaults.
+page.clearCredentials = async function(tabId, complete, { locked } = {}) {
     if (!tabs.getTabFromId(tabId)) {
         return;
     }
@@ -63,7 +64,8 @@ page.clearCredentials = async function(tabId, complete) {
         page.clearLogins(tabId);
 
         browser.tabs.sendMessage(tabId, {
-            action: 'clear_credentials'
+            action: 'clear_credentials',
+            locked,
         }).catch((e) => {});
     }
 };
@@ -84,10 +86,10 @@ page.clearLogins = async function(tabId) {
 };
 
 // Clear all logins from all pages and update the content scripts
-page.clearAllLogins = function() {
+page.clearAllLogins = function({ locked } = {}) {
     page.continuations.clear();
     tabs.tabList.forEach((_tab, key) => {
-        page.clearCredentials(Number(key), true);
+        page.clearCredentials(Number(key), true, { locked });
     });
 };
 
@@ -115,7 +117,7 @@ const freshRequestOf = async function(tab, sender) {
         return request;
     }
 
-    await keepass.testAssociation(tab, [ false, false ]);
+    await keepass.testAssociation(tab);
     return await requestOf(tab, sender);
 };
 
@@ -129,6 +131,22 @@ page.listLogins = async function(tab, args = [], sender) {
     const [ submitUrl, options ] = args;
     const answer = await keepass.listLogins(tab, [ request.url, submitUrl, request.topUrl, options ]);
     return { ...answer, site: answer.site || new URL(request.url).hostname };
+};
+
+// The toolbar popup's Unlock: asks as the page's list does, for the page of the tab it opened over, so keypaste knows which browser asks.
+// keypaste holds a request only for a website, so over any other page, a new tab among them, it is only asked to show its unlock.
+page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
+    const url = await browser.tabs.get(tabId).then(found => found?.url).catch(() => undefined);
+    if (!/^https?:/.test(url ?? '')) {
+        if (!keepass.isConnected || !keepass.serverPublicKey) {
+            await keepass.reconnect(tab);
+        }
+        await keepass.getDatabaseHash(tab, [ false, true ]);
+        return keepass.isDatabaseClosed ? 'locked' : 'unlocked';
+    }
+
+    const { state } = await keepass.listLogins({ id: tabId }, [ url, undefined, undefined, { unlock: true } ]);
+    return state;
 };
 
 // The one login the person picked in the list, releasing only the parts the page shows when keypaste can.
