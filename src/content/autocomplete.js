@@ -259,6 +259,11 @@ class Autocomplete {
     }
 
     async respond(e, { element, row }) {
+        // Enter on a button that has the focus comes as a click, and what the button does may give the field the focus while the key is down.
+        if (e.isTrusted && e.type === 'click' && e.detail === 0) {
+            keepHeldEnter();
+        }
+
         if (!this.isGenuine(e, element)) {
             return;
         }

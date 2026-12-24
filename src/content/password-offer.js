@@ -15,14 +15,18 @@ class PasswordOffer extends Autocomplete {
     }
 
     async open(field) {
-        this.form = kpxcNewPassword.formOf(field);
-        if (!this.form.newField) {
-            this.form = { kind: 'new', newField: field };
-        }
+        this.form = this.formFor(field);
 
         this.offer = { state: kpxc.databaseState === DatabaseState.LOCKED ? 'unlocking' : 'asking' };
         await this.showList(field);
         await this.generate();
+    }
+
+    // The fields Use fills: the new password and its confirmation where the page shows neither as text, or the field alone.
+    formFor(field) {
+        const form = kpxcNewPassword.formOf(field);
+        const isMasked = (input) => input?.getLowerCaseAttribute('type') === 'password';
+        return isMasked(form.newField) ? { ...form, confirmField: isMasked(form.confirmField) ? form.confirmField : undefined } : { kind: 'new', newField: field };
     }
 
     // Asks keypaste for a password to the new-password field's rules; a locked keypaste asks the person to unlock and then answers.
@@ -100,7 +104,7 @@ class PasswordOffer extends Autocomplete {
         this.closeList();
 
         // The page may have changed its form since the offer opened: fill only fields that are still the new password and its confirmation.
-        const now = kpxcNewPassword.formOf(newField);
+        const now = this.formFor(newField);
         if (!newField.isConnected || !kpxcNewPassword.isNewPasswordField(newField) || now.newField !== newField || now.confirmField !== confirmField) {
             return;
         }
