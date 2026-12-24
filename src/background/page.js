@@ -431,11 +431,13 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
     const username = String(sent.username ?? '');
     const typed = page.typedNames.get(tab.id);
     const step = typed && Date.now() - typed.at <= SUBMITTED_LOGIN_MS && page.isSameSite(url, typed.url) ? typed : undefined;
+    // The account the page shows above the password, when another was typed in the step before and then a different one chosen.
+    const shown = sent.shownName === undefined || sent.shownName === step?.username.toLowerCase() ? step?.username : String(sent.shownName);
     const submitted = {
         id: crypto.randomUUID(),
         url: url,
         submitUrl: sent.submitUrl ?? '',
-        username: username || (step?.username ?? ''),
+        username: username || (step ? shown : ''),
         // Whether the username is the person's: typed or filled by keypaste in sight, or in the step before and the one address the page
         // names, which foundName gives.
         nameGiven: sent.foundName === undefined || (step !== undefined && sent.foundName === step.username.toLowerCase()

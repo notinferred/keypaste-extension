@@ -287,3 +287,31 @@ test('A double click on the icon fills a code once and opens no list', async ({ 
     expect(await sentWith(page, 'continue_login')).toHaveLength(1);
     await expect(page.locator(POPUP)).toHaveCount(0);
 });
+
+test('A click on the icon right after one beside it, on the same spot, still fills', async ({ page }) => {
+    await loadSite(page, `<input id="code" autocomplete="one-time-code" ${FIELD}>`, { ...ANSWERS, continue_login: { state: 'done', uuid: LOGIN.uuid, totp: '482913' } });
+    await iconSettled(page);
+    const { x, y, width, height } = (await icon(page).boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    // The browser counts this press with one the page took on the same spot, as when the icon has just come under the pointer.
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await expect(page.locator('#code')).toHaveValue('482913');
+});
+
+test('A fill that ends leaves another field\'s waiting one to hold back a second click on its icon', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    const kept = await page.evaluate(async () => {
+        const [ user, search ] = [ 'user', 'search' ].map(id => document.getElementById(id) as HTMLInputElement);
+        let end = () => {};
+        const waiting = kpxcFill.during(user, 0, () => new Promise<void>(resolve => (end = resolve)));
+        await kpxcFill.notTaken([ kpxcFill.giving(search, '', 'username') ]);
+        const other = kpxcFill.underWay?.field === user;
+        await kpxcFill.notTaken([ kpxcFill.giving(user, '', 'username') ]);
+        const own = kpxcFill.underWay === undefined;
+        end();
+        await waiting;
+        return [ other, own ];
+    });
+    expect(kept).toEqual([ true, true ]);
+});

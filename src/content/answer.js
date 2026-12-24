@@ -201,6 +201,21 @@ kpxcAnswer.namedAddress = function() {
     return isNamed ? addresses[0] : '';
 };
 
+/**
+ * The address the page shows above a password as the account it is for, or else the one its links and buttons above it name; the question
+ * whether to save it then names that account and not the one typed in a step before. Empty when they name several, undefined when none.
+ */
+kpxcAnswer.addressAbove = function(field) {
+    const { bottom } = field.getBoundingClientRect();
+    const above = readPage().all('*').filter(element => element.ownerDocument === field.ownerDocument && element.getBoundingClientRect().top < bottom && isDrawn(element));
+    const textOf = (element) => element.matches('input') ? ([ 'text', 'email' ].includes(element.type) ? element.value : '')
+        : Array.from(element.childNodes).filter(node => node.nodeType === Node.TEXT_NODE).map(({ data }) => data).join('');
+    const named = above.map(element => ({ text: textOf(element), isChoice: Boolean(element.closest(`${CONTROLS}, ${CHOICES}`)) })).filter(({ text }) => text.includes('@'));
+    const plain = addressesIn(named.filter(({ isChoice }) => !isChoice).map(({ text }) => text));
+    const addresses = plain.length > 0 ? plain : addressesIn(named.map(({ text }) => text));
+    return addresses.length > 1 ? '' : addresses[0];
+};
+
 const noteLeaving = () => (kpxcAnswer.leavingAt = performance.now());
 
 kpxcAnswer.watchLeaving = function() {

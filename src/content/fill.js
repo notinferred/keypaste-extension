@@ -118,8 +118,10 @@ const holdsFilled = function(filled) {
  * send changes the fields: one that types says no more, as they are filling the field themselves.
  */
 kpxcFill.notTaken = async function(given) {
-    // It is in, so the look at it holds back no click.
-    kpxcFill.underWay = undefined;
+    // It is in, so the look at it holds back no click; another field's fill that still waits goes on holding back its own.
+    if (given.some(({ field }) => field === kpxcFill.underWay?.field)) {
+        kpxcFill.underWay = undefined;
+    }
     let typed = false;
     const waited = new Promise(resolve => setTimeout(resolve, TAKING_MS));
     const looking = new AbortController();

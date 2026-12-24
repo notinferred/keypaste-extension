@@ -102,6 +102,9 @@ UsernameFieldIcon.prototype.watchField = function(field) {
     }
 };
 
+// Longer than any browser lets a double click take by default.
+const REPEAT_MS = 1000;
+
 UsernameFieldIcon.prototype.createIcon = function(field) {
     const size = this.calculateIconSize(field);
 
@@ -134,6 +137,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
     icon.style.height = Pixels(size);
 
     const iconClass = this;
+    let lastClick;
     icon.addEventListener('click', function(e) {
         if (!e.isTrusted) {
             return;
@@ -149,8 +153,10 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
         }
 
         e.stopPropagation();
-        // The second click of a double click is a repeat, also of a fill that is in by then.
-        if (e.detail > 1) {
+        // The second click of a double click on this icon is a repeat, also of a fill that is in by then; a click elsewhere before it is none.
+        const isRepeat = e.detail > 1 && e.detail === lastClick?.count + 1 && e.timeStamp - lastClick.at < REPEAT_MS;
+        lastClick = { count: e.detail, at: e.timeStamp };
+        if (isRepeat) {
             return;
         }
 

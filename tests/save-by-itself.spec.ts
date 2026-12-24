@@ -683,6 +683,28 @@ for (const [ what, [ first, second ] ] of Object.entries(OTHER_NAMES)) {
     });
 }
 
+// The account chosen on the page after another was typed: in a heading, a button, several, or none.
+const ASKED_NAMES = {
+    'heads the password with another': [ '<h2>sam@site.test</h2><a href="/">Use dana@site.test</a>', 'sam@site.test' ],
+    'names another only in a button': [ '<button type="button">sam@site.test</button>', 'sam@site.test' ],
+    'offers several': [ '<button type="button">sam@site.test</button><button type="button">dana@site.test</button>', '' ],
+    'names none but its help below': [ '', 'dana@site.test', '<p>Help: support@site.test</p>' ],
+};
+for (const [ what, [ above, name, below = '' ] ] of Object.entries(ASKED_NAMES)) {
+    test(`A password page that ${what} is asked about by the account it shows`, async ({ context }) => {
+        const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) + below } });
+        await r.tab.locator('#email').fill('dana@site.test');
+        await r.tab.locator('#next').click();
+        await r.tab.waitForURL('**/password*');
+        await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+        await r.tab.locator('#pass').fill('made-up-1');
+        await r.tab.locator('#go').click();
+        await says(r, 'barSaveTitle');
+        await names(r, name || message('credentialsNoUsername'));
+        expect(await written(r)).toEqual([]);
+    });
+}
+
 test('A page that keeps resetting the bar\'s style does not freeze, and the bar gives way to the toolbar\'s mark', async ({ context }) => {
     const r = await run(context, FORM, { [`${HOME}/welcome`]: { body: `${WELCOME}<script>new MutationObserver(() => {
         window.turns = (window.turns ?? 0) + 1;
