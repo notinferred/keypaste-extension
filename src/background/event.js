@@ -186,6 +186,7 @@ kpxcEvent.messageHandlers = {
     'answer_save_offer': page.answerSaveOffer,
     'answer_from_popup': page.answerFromPopup,
     'login_stayed': page.noteStayed,
+    'code_awaited': page.noteCode,
     'never_save_here': page.neverSaveHere,
     'notice_dismissed': page.noteNoticeDismissed,
     'notice_seen': page.noteNoticeSeen,

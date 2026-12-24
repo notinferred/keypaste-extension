@@ -808,7 +808,7 @@
         "message": "Save new logins by themselves"
     },
     "optionsSavesByItselfDetail": {
-        "message": "When off, keypaste asks before each save."
+        "message": "Only when the site clearly shows you're signed in. Otherwise, or when off, keypaste asks."
     },
     "popupDontSave": {
         "message": "Don't save"

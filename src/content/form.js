@@ -69,6 +69,8 @@ kpxcForm.lastSubmission = { scope: null, at: 0 };
 // The last password field the person filled, and the one keypaste's password was applied to, until its form is sent.
 kpxcForm.lastGiven = null;
 kpxcForm.applied = null;
+// The username the person sent on this page in a form with no password.
+kpxcForm.stepName = '';
 // The password fields whose value the person gave: typed, or a generated password they chose with Use.
 kpxcForm.chosenByPerson = new WeakSet();
 // A mark of each field's value at the last keystroke in it, which tells a script's change since without keeping the value.
@@ -321,18 +323,21 @@ kpxcForm.submitted = function(scope, { kind, from, button } = {}) {
 
     kpxcForm.lastSubmission = { scope: scope, at: performance.now() };
     kpxcForm.applied = null;
-    const username = name?.value ?? '';
+    // A step before on this page asked for the username.
+    const username = name?.value || kpxcForm.stepName;
     const signs = kpxcAnswer.waitFor({ field, scope, button, username, kind: form.kind });
     kpxcAnswer.isAwaited = window.self === window.top;
     sendMessage('remember_submitted_login', [ { ...loginFrom(field, username, form.kind),
-        ...(signs.length > 0 ? { signs } : {}), ...(name && !kpxcForm.namesGiven.has(name) ? { foundName: true } : {}) } ]);
+        ...(signs.length > 0 ? { signs } : {}), ...(name?.value && !kpxcForm.namesGiven.has(name) ? { foundName: true } : {}),
+        ...(username ? {} : { words: kpxcAnswer.wordsSent() }) } ]);
 };
 
 // The username a form with no password asks for first, as a sign-in in two steps does, which the background joins to the password sent next.
 const noteNameStep = function(scope) {
     const name = kpxcForm.inputsOf(scope).find(input => kpxcForm.isShown(input) && kpxcForm.namesGiven.get(input) && kpxcNewPassword.isNameField(input)
         && kpxcNewPassword.isMarkedUsername(input) && kpxcForm.isNameKept(input));
-    if (name && !kpxcForm.inputsOf(scope).some(input => kpxcForm.isPasswordField(input) && kpxcForm.isShown(input))) {
+    if (name && !kpxcAnswer.isNewsletter(name.form) && !kpxcForm.inputsOf(scope).some(input => kpxcForm.isPasswordField(input) && kpxcForm.isShown(input))) {
+        kpxcForm.stepName = name.value;
         sendMessage('remember_username', [ name.value ]);
     }
 };

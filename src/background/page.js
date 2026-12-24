@@ -436,8 +436,10 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         url: url,
         submitUrl: sent.submitUrl ?? '',
         username: username || (step?.username ?? ''),
-        // Whether the username is the person's: typed or filled by keypaste, here or in the step before, and not one the page put there.
-        nameGiven: !sent.foundName || username.toLowerCase() === step?.username.toLowerCase(),
+        // Whether the username is the person's: typed or filled by keypaste here, or in the step before and named again by the page, and
+        // not one the page put there.
+        nameGiven: username ? !sent.foundName || username.toLowerCase() === step?.username.toLowerCase()
+            : Array.isArray(sent.words) && sent.words.some(word => word.replace(/\.$/, '') === step?.username),
         password: String(sent.password),
         kind: sent.kind,
         signs: Array.isArray(sent.signs) ? sent.signs.map(String) : [],
@@ -509,6 +511,14 @@ page.noteStayed = async function(tab, _args, sender) {
     const submitted = page.heldLogin(tab?.id);
     if (submitted && (sender?.frameId ?? 0) === 0) {
         submitted.stayed = true;
+    }
+};
+
+// Whether the page asks for a one-time code the person has not given, who may leave it with the sign-in unfinished.
+page.noteCode = async function(tab, [ awaited ] = [], sender) {
+    const submitted = page.heldLogin(tab?.id);
+    if (submitted && (sender?.frameId ?? 0) === 0) {
+        submitted.awaitsCode = awaited === true;
     }
 };
 
@@ -594,6 +604,8 @@ page.offerHeld = async function(tab, submitted) {
         return page.offerHeld(tab, submitted);
     }
 
+    // What became of the sign-in while keypaste was locked or closed was not looked at.
+    submitted.stayed ||= offer === QUIET || (Boolean(offer) && offer.state !== 'unlocked');
     submitted.quiet = offer === QUIET;
     if (submitted.quiet) {
         submitted.offering = undefined;
@@ -610,10 +622,10 @@ page.offerHeld = async function(tab, submitted) {
 };
 
 // Whether keypaste may save a login with no answer: a new one with a username the person gave, sent by them, that no page still asked for,
-// with keypaste unlocked and the setting on.
+// with keypaste unlocked since and the setting on.
 page.maySaveByItself = async function(submitted) {
     return submitted.offer === 'save' && submitted.kind !== 'change' && submitted.username !== '' && submitted.nameGiven
-        && !submitted.stayed && !submitted.unsent && !submitted.asked
+        && !submitted.stayed && !submitted.awaitsCode && !submitted.unsent && !submitted.asked
         && !keepass.isDatabaseClosed && keepass.features.includes(Feature.SAVES) && await page.savesByItself();
 };
 

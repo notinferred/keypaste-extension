@@ -53,7 +53,10 @@ class SaveBar {
         this.shadowRoot = this.wrapper.attachShadow({ mode: 'closed' });
         this.shadowRoot.append(colorStyleSheet, styleSheet, this.container);
         kpxcUI.barHome().append(this.wrapper);
-        kpxcUI.observeWrapper(this.wrapper);
+        kpxcUI.observeWrapper(this.wrapper, () => {
+            this.hide();
+            this.wrapper.remove();
+        });
         this.sight = new Sight(this.container, this.wrapper, { place: () => this.keepAttached(), home: kpxcUI.barHome });
     }
 
@@ -218,6 +221,9 @@ class SaveBar {
                     const shown = page.read(offer);
                     since = shown === step ? since : now;
                     changedAt = now;
+                    if (shown === Step.CODE && step !== shown && !kpxcAnswer.codeGiven && !offer.unsent) {
+                        sendMessage('code_awaited', [ true ]);
+                    }
                     step = shown;
                 }
                 // What a page shows while no one sees it may not be all it has to show, and one being left shows nothing new.

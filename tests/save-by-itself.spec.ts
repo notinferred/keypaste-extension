@@ -414,7 +414,7 @@ const WELCOME_TO = '<h1>Welcome to Shop</h1><p>Offers today</p>';
 const UNCLEAR = {
     'a locked account': '<h1>Your account has been locked</h1><p>Contact support to unlock it.</p>',
     'no account of that name': '<h1>No account for dana</h1><a href="/">Back</a>',
-    'the username in a sentence, beside an account control': '<p>We couldn\'t find dana.</p><p>Check the spelling.</p>',
+    'the username in a sentence': '<p>We couldn\'t find dana.</p><p>Check the spelling.</p>',
     'a refusal in another language': '<h1>Falsches Kennwort</h1><a href="/">Zurück</a>',
     'a refusal beside a way out': `<p>Incorrect password</p>${SIGN_OUT}`,
     'a refusal in another language beside a way out': `<p>Das Kennwort ist falsch.</p>${SIGN_OUT}`,
@@ -430,6 +430,15 @@ const UNCLEAR = {
     'a newsletter\'s words around its first step': `<h1>Daily News</h1><form><p>Not a subscriber yet?</p><label>Email <input type="email" name="email" ${F}></label><button>Continue</button></form>`,
     'a sign that is out of sight': `<h1>Home</h1><div style="display:none">${SIGN_OUT}</div><div style="opacity:0">${SIGN_OUT}</div>`,
     'the site\'s own welcome': WELCOME_TO,
+    'an account link, as guests get too': '<header><a href="/account">My account</a></header><h1>Sorry, that did not work</h1>',
+    'an account button by its label': '<button aria-label="Account"><svg width="24" height="24"></svg></button><h1>Shop</h1>',
+    'the username and a check that it is them': '<h2>dana</h2><p>We need to check it is really you. Call our helpdesk.</p>',
+    'a way out of someone else\'s account': `<header>sam ${SIGN_OUT}</header><h1>Shop</h1>`,
+    'a way out beside another address': `<p>sam@site.test</p>${SIGN_OUT}`,
+    'a way out off the screen': `<nav style="position:fixed;left:-400px;width:300px">${SIGN_OUT}</nav><h1>Shop</h1>`,
+    'a way out in a closed menu': `<nav style="height:0;overflow:hidden">${SIGN_OUT}</nav><h1>Shop</h1>`,
+    'a way out clipped to a pixel': `<div style="position:absolute;width:1px;height:1px;overflow:hidden">${SIGN_OUT}</div><h1>Shop</h1>`,
+    'the username in a closed menu': '<nav style="height:0;overflow:hidden"><p>dana</p></nav><h1>Shop</h1>',
 };
 for (const [ what, body ] of Object.entries(UNCLEAR)) {
     test(`A page that shows ${what} gives no clear sign, so the login is asked about`, async ({ context }) => {
@@ -443,9 +452,10 @@ const SIGNS = {
     'a way to sign out in another language': '<h1>Übersicht</h1><button>Abmelden</button>',
     'a way to sign out by its address': '<h1>Home</h1><a href="/logout"><svg width="24" height="24"></svg></a>',
     'a way to sign out in a shadow root': `<h1>Home</h1>${inShadow('<button>Log out</button>')}`,
-    'an account menu': '<h1>Home</h1><button aria-label="Open user navigation menu"><svg width="24" height="24"></svg></button>',
     'the username': '<h1>Home</h1><p>dana</p>',
     'a greeting to the username': '<h1>Hello, dana!</h1>',
+    'a way out below the screen': `<h1>Home</h1><div style="height:3000px"></div>${SIGN_OUT}`,
+    'a way out beside other links': `<nav><a href="/orders">Orders</a> ${SIGN_OUT}</nav><h1>Home</h1>`,
     'a way out and builds that failed': `<h1>Builds</h1><p>3 failed builds</p>${'<p>Nightly build of the main branch, finished in two minutes.</p>'.repeat(8)}${SIGN_OUT}`,
     'a way out and a newsletter': `<h1>Home</h1>${SIGN_OUT}<form><label>Newsletter email <input type="email" ${F}></label><button>Subscribe</button></form>`,
     'a way out and a password form out of sight': `<h1>Home</h1>${SIGN_OUT}<div style="display:none"><input type="password"></div>`,
@@ -459,14 +469,14 @@ for (const [ what, body ] of Object.entries(SIGNS)) {
 }
 
 test('What the page with the form already showed is no sign on the page after it', async ({ context }) => {
-    const header = '<a href="/account">My account</a><p>dana</p>';
+    const header = '<p>dana</p>';
     const r = await run(context, header + FORM, { [`${HOME}/welcome`]: { body: `${header}<h1>Offers</h1>` } });
     await says(r, 'barSaveTitle');
     expect(await written(r)).toEqual([]);
 });
 
 const CREATE = signIn('/welcome', '<button id="go">Create account</button>');
-for (const words of [ 'Check your email', 'Please verify your email address', 'Your account has been created', 'Welcome, friend' ]) {
+for (const words of [ 'Check your email', 'Please verify your email address', 'Your account has been created' ]) {
     test(`"${words}" is a clear sign after a sign-up, and none after a sign-in`, async ({ context }) => {
         const pages = { [`${HOME}/welcome`]: { body: `<h1>${words}</h1><p>See you soon.</p>` }, [`${HOME}/in`]: { body: FORM } };
         const r = await begin(context, CREATE, pages);
@@ -481,12 +491,69 @@ for (const words of [ 'Check your email', 'Please verify your email address', 'Y
     });
 }
 
+const NOT_TAKEN = {
+    'a greeting': '<h1>Welcome back!</h1><p>We are open by invitation only for now.</p>',
+    'a greeting to a site not open there': '<p>Hi, we are not in your country yet.</p>',
+    'word that they already have an account': '<h1>Check your email</h1><p>It looks like you already have an account with us.</p>',
+};
+for (const [ what, body ] of Object.entries(NOT_TAKEN)) {
+    test(`A sign-up answered with ${what} is asked about`, async ({ context }) => {
+        const r = await run(context, CREATE, { [`${HOME}/welcome`]: { body } });
+        await says(r, 'barSaveTitle');
+        expect(await written(r)).toEqual([]);
+    });
+}
+
+for (const [ name, label ] of [ [ 'contact@site.test', 'Contact' ], [ 'support', 'support' ] ]) {
+    test(`A link that says ${label} is no sign that ${name} is signed in`, async ({ context }) => {
+        const r = await begin(context, FORM, { [`${HOME}/welcome`]: { body: `<h1>We will be back soon</h1><footer><a href="/c">${label}</a></footer>` } });
+        await r.typeIn(name);
+        await r.tab.locator('#go').click();
+        await says(r, 'barSaveTitle');
+        expect(await written(r)).toEqual([]);
+    });
+}
+
+// What the site then shows is a sign, so only how the person left the code page can have keypaste ask.
+const CODE_FORM = `<form action="/welcome"><input id="code" autocomplete="one-time-code" name="code" ${F}><button id="verify">Verify</button></form>`;
+const LEFT_CODE = {
+    'a link': (r: Run) => r.tab.locator('#home').click(),
+    'the address bar': (r: Run) => r.tab.goto(`${HOME}/welcome`),
+    'a link once a code was typed': async (r: Run) => {
+        await r.tab.locator('#code').pressSequentially('48');
+        await r.tab.locator('#home').click();
+    },
+};
+for (const [ how, leave ] of Object.entries(LEFT_CODE)) {
+    test(`A code page left by ${how} is asked about, whatever the site then shows`, async ({ context }) => {
+        const r = await run(context, signIn('/code'), { [`${HOME}/code`]: { body: `${CODE_FORM}<a id="home" href="/welcome">Cancel</a>` } });
+        await r.tab.waitForURL('**/code*');
+        await r.tab.waitForTimeout(2500);
+        await leave(r);
+        await says(r, 'barSaveTitle');
+        expect(await written(r)).toEqual([]);
+    });
+}
+
+test('Going back to a page that shows a way to sign out is asked about', async ({ context }) => {
+    const r = await begin(context, FORM, { [`${HOME}/code`]: { body: CODE_FORM } });
+    await r.open(`${HOME}/welcome`);
+    await r.open(`${HOME}/`);
+    await r.tab.evaluate(() => (document.getElementById('f') as HTMLFormElement).action = '/code');
+    await send(r);
+    await r.tab.waitForURL('**/code*');
+    await r.tab.waitForTimeout(1500);
+    await r.tab.evaluate(() => history.go(-2));
+    await says(r, 'barSaveTitle');
+    expect(await written(r)).toEqual([]);
+});
+
 const LEFT = {
     'closes the failed dialog with Escape': [ `<h1>Shop</h1><dialog id="d">${staying(FORM)}<p id="said"></p></dialog><script>d.showModal(); d.addEventListener('close', () => { d.remove(); document.body.insertAdjacentHTML('beforeend', '${SIGN_OUT}'); });
         document.getElementById('go').addEventListener('click', () => setTimeout(() => (said.textContent = 'Nope'), 200))</script>`, (r: Run) => r.tab.keyboard.press('Escape') ],
     'goes back within the page': [ `<script>history.pushState(1, '', '/#in'); addEventListener('popstate', () => { ${replaceMain(WELCOME_TO)} })</script>${inPlace('document.getElementById("main").insertAdjacentHTML("beforeend", "<p role=alert>Nope</p>");')}`,
         (r: Run) => r.tab.evaluate(() => history.back()) ],
-    'cancels the code it asks for': [ inPlace(replaceMain(`<p>Enter the code</p><input autocomplete="one-time-code" ${F}><button id="cancel" onclick="document.getElementById('main').innerHTML = '${WELCOME_TO}'">Cancel</button>`)),
+    'cancels the code it asks for': [ inPlace(replaceMain(`<p>Enter the code</p><input autocomplete="one-time-code" ${F}><button id="cancel" onclick="document.getElementById('main').innerHTML = '<p>dana</p>'">Cancel</button>`)),
         (r: Run) => r.tab.locator('#cancel').click() ],
 } as const;
 for (const [ how, [ body, leave ] ] of Object.entries(LEFT)) {
@@ -565,8 +632,8 @@ for (const [ how, [ first, second ] ] of Object.entries(STEPS)) {
     });
 }
 
-for (const [ state, logins, then ] of [ [ 'locked', [], 'barSaved' ], [ 'disconnected', [], 'barSaved' ], [ 'locked', [ 'dana' ], '' ] ] as const) {
-    test(`A sign-in typed while keypaste is ${state} says nothing, and once it is unlocked is ${then ? 'saved' : 'left alone, as keypaste has it'}`, async ({ context }) => {
+for (const [ state, logins, then ] of [ [ 'locked', [], 'barSaveTitle' ], [ 'disconnected', [], 'barSaveTitle' ], [ 'locked', [ 'dana' ], '' ] ] as const) {
+    test(`A sign-in typed while keypaste is ${state} says nothing, and once it is unlocked is ${then ? 'asked about' : 'left alone, as keypaste has it'}`, async ({ context }) => {
         const r = await run(context, FORM, {}, { state, logins: [ ...logins ] });
         await r.tab.waitForTimeout(3500);
         await expect(bar(r)).toHaveCount(0);
@@ -580,13 +647,46 @@ for (const [ state, logins, then ] of [ [ 'locked', [], 'barSaved' ], [ 'disconn
         });
         if (then) {
             await says(r, then);
-            expect(await written(r)).toEqual(SAVED);
+            await r.tab.waitForTimeout(2500);
+            expect(await written(r)).toEqual([]);
         } else {
             await expect.poll(() => r.held()).toBe(false);
             await expect(bar(r)).toHaveCount(0);
         }
     });
 }
+
+const PASSWORD_PAGE = (shows = '') => `<form action="/welcome">${shows}${SECOND}</form>`;
+const OTHER_NAMES = {
+    'does not name it': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE() ],
+    'names another': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE('<p>sam@site.test</p>') ],
+    'came after a newsletter\'s form': [ `<form action="/password"><p>Newsletter</p>${FIRST}<button id="next">Subscribe</button></form>`, PASSWORD_PAGE('<p>dana@site.test</p>') ],
+};
+for (const [ what, [ first, second ] ] of Object.entries(OTHER_NAMES)) {
+    test(`A password page that ${what} leaves the username of the step before to be asked about`, async ({ context }) => {
+        const r = await begin(context, first, { [`${HOME}/password`]: { body: second } });
+        await r.tab.locator('#email').fill('dana@site.test');
+        await r.tab.locator('#next').click();
+        await r.tab.waitForURL('**/password*');
+        await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+        await r.tab.locator('#pass').fill('made-up-1');
+        await r.tab.locator('#go').click();
+        await says(r, 'barSaveTitle');
+        expect(await written(r)).toEqual([]);
+    });
+}
+
+test('A page that keeps resetting the bar\'s style does not freeze, and the bar gives way to the toolbar\'s mark', async ({ context }) => {
+    const r = await run(context, FORM, { [`${HOME}/welcome`]: { body: `${WELCOME}<script>new MutationObserver(() => {
+        window.turns = (window.turns ?? 0) + 1;
+        for (const child of document.documentElement.children) {
+            if (child !== document.body && child !== document.head && child.style.display !== 'none' && window.turns < 5000) { child.style.setProperty('display', 'none', 'important'); }
+        }
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true })</script>` } });
+    await expect.poll(() => r.bg.evaluate(() => page.hasUnseenSave(7)), { timeout: 15000 }).toBe(true);
+    await expect(bar(r)).toHaveCount(0);
+    expect(await r.tab.evaluate(() => window.turns)).toBeLessThan(500);
+});
 
 test('A page cannot hide the notice by hiding its body', async ({ context }) => {
     const r = await run(context, FORM, { [`${HOME}/welcome`]: { body: `${WELCOME}<script>setTimeout(() => {

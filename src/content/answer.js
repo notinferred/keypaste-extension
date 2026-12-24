@@ -10,9 +10,11 @@ const kpxcAnswer = {};
 // The form that sent the login last on this page, { field, scope, button, lines, marks, signs }: the last three what the page then said.
 kpxcAnswer.sent = null;
 // Whether a login may still wait for the site's answer, as the page before may have left one, and whether the person has carried on
-// on a page that still asked for it, after which it is only asked about.
+// from a page that still asked for it, by a press or by going back, after which it is only asked about.
 kpxcAnswer.isAwaited = window.self === window.top;
-kpxcAnswer.carriedOn = false;
+kpxcAnswer.carriedOn = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
+// Whether the person sent this page's one-time code by its own form.
+kpxcAnswer.codeGiven = false;
 // When the browser began to leave the page.
 kpxcAnswer.leavingAt = -Infinity;
 
@@ -44,13 +46,12 @@ const SIGN_IN = startingWith('((back|return|go) to |please )?(sign|log)[ -]?(in|
     'forgot(ten)? (your |my )?password', 'anmelden', 'einloggen', 'registrieren', 'iniciar sesión', 'acceder', 'registrarse', '(se )?connecter', 'connexion', 's[\'’]inscrire',
     'accedi', 'registrati', 'entrar', 'iniciar sessão', 'inloggen', 'aanmelden', 'zaloguj', 'logga in', 'log(g)? (ind|inn)', 'войти', 'giriş', 'ログイン', 'サインイン', '로그인', '登录', '登入');
 const SIGN_IN_ADDRESS = /[/_.-](sign|log)[-_]?(in|on)(?![a-z])/i;
-const ACCOUNT = only('((open|view|your|my|the) )*(account|profile|user)( (navigation|settings|options|overview|home|details))?( menu)?',
-    '(mein|ihr) (konto|profil)', 'mi (cuenta|perfil)', '(mon|votre) (compte|profil)', '(il mio|mio) (account|profilo)', '(minha conta|meu perfil)', 'mijn (account|profiel)',
-    'moje konto', 'mitt konto', 'min (konto|profil|profile)', 'личный кабинет', 'мой профиль', 'hesabım', 'マイページ', 'アカウント', '내 계정', '我的(账户|帐户|账号)');
+// What comes before a username on a page that greets the person.
 const GREETING = 'hi|hello|hey|welcome( back)?|(signed|logged) in as|hallo|willkommen( zurück)?|angemeldet als|hola|bienvenid[oa]|bonjour|bienvenue|ciao|benvenut[oa]|olá|bem-vind[oa]|welkom|witaj|привет';
-// What a site says once it took a sign-up. "Welcome to" heads the pages of people who are not signed in too.
-const SIGNED_UP = [ holding('(check|verify|confirm) your (e-?mail|inbox)( address)?', 'account (has been |was |is )?(created|ready)', 'thank(s| you) for (signing up|registering|joining)',
-    'konto (wurde )?(erstellt|angelegt)', 'cuenta creada', 'compte (a été )?créé', 'account creato', 'conta criada'), startingWith(`(${GREETING})(?=[ ,!.]|$)(?! to)`) ];
+const GREETED = new RegExp(`^(${GREETING})[,:]? |^@`, 'iu');
+// What a site says once it took a sign-up.
+const SIGNED_UP = holding('(check|verify|confirm) your (e-?mail|inbox)( address)?', 'account (has been |was |is )?created', 'konto (wurde )?(erstellt|angelegt)', 'cuenta creada',
+    'compte (a été )?créé', 'account creato', 'conta criada');
 
 const REFUSAL = holding('incorrect', 'invalid', 'wrong', 'fail(ed|ure)?', 'error', 'denied', 'expired', 'unsuccessful', 'locked', 'blocked', 'suspended', 'disabled', 'try again', 'too many',
     'no (such )?(account|user)', 'not (correct|found|match|recogni[sz]ed|registered|valid)', 'doesn[\'’]t (match|exist)', '(cannot|can[\'’]t|couldn[\'’]t|unable to) (find|log|sign|verify)', 'already (exists|in use|registered|taken|used)', 'falsch(es|er|e)?', 'ungültig(es|er|e)?', 'gesperrt', 'incorrect[oa]s?', 'incorrecte?', 'inválid[oa]s?', 'invalide',
@@ -61,6 +62,9 @@ const LOGIN_WORDS = holding('pass(word|code|wort)', 'kennwort', 'contraseña', '
 const PASSING = /…$|\.\.\.$|^(loading|redirecting|please wait|one moment|just a moment|((signing|logging) (you )?in)|processing|verifying|checking)\b/i;
 const SUCCESS = holding('success(fully)?', 'welcome', '(signed|logged) in');
 const NEWSLETTER = /subscri|newsletter/i;
+// A page that is not sure of the person, or knows them already, whatever else it shows.
+const CHECKS = holding('(it is|it[\'’]?s|this is|you are) (really )?you', 'security check', '(are|you[\'’]re) (a )?human', 'verify (your identity|it|that)', 'confirm your identity', 'already have an account');
+const ADDRESS = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 
 // Marks a page puts on a refusal in any language.
 const REFUSAL_MARKS = '[role=alert], [role=alertdialog], [aria-invalid=true], [class*=error i], [id*=error i], [class*=invalid i], [class*=alert-danger i]';
@@ -72,7 +76,8 @@ const SHORT_PAGE_CHARS = 300;
 const SIGN_CHARS = 80;
 // Shorter names turn up on a page by chance.
 const NAME_CHARS = 4;
-const NAME_PART_CHARS = 5;
+// Less of a sign than this in view, as of one clipped to a pixel for screen readers alone, is not shown.
+const SEEN_PX = 4;
 // A frame of another site smaller than this has no room for a form.
 const FRAME_FORM_PX = { width: 150, height: 100 };
 
@@ -111,35 +116,82 @@ const addressOf = (control) => control.getAttribute('href') ?? '';
 const signsOut = (control) => SIGN_OUT.test(labelOf(control)) || SIGN_OUT_ADDRESS.test(addressOf(control));
 const signsIn = (control) => !signsOut(control) && (SIGN_IN.test(labelOf(control)) || SIGN_IN_ADDRESS.test(addressOf(control)));
 
-const escaped = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+// Whether the person can bring an element into view: on the page, and not cut off by what holds it, as an entry of a closed menu is.
+const isInReach = function(element) {
+    if (!isDrawn(element) || !element.checkVisibility()) {
+        return false;
+    }
 
-// Whether a line is a username alone or a greeting to it, since any other sentence with it may be a refusal, as "No account for dana" is.
-const namesPerson = function(username) {
-    const names = [ [ username, NAME_CHARS ], [ username.includes('@') ? username.split('@')[0] : '', NAME_PART_CHARS ] ]
-        .filter(([ name, least ]) => name.length >= least).map(([ name ]) => escaped(name));
-    return names.length > 0 ? new RegExp(`^((${GREETING})[,:]? )?@?(${names.join('|')})[.!]?$`, 'iu') : null;
+    const { defaultView: view, documentElement: html, body } = element.ownerDocument;
+    let { left, top, right, bottom } = element.getBoundingClientRect();
+    const cut = (area) => ([ left, top, right, bottom ] = [ Math.max(left, area.left), Math.max(top, area.top), Math.min(right, area.right), Math.min(bottom, area.bottom) ]);
+    let isFixed = false;
+    for (let node = element; node; node = node.parentElement ?? node.getRootNode().host) {
+        const { overflowX, overflowY, clipPath, position } = view.getComputedStyle(node);
+        isFixed ||= position === 'fixed';
+        if (clipPath !== 'none') {
+            return false;
+        }
+        if (node !== html && node !== body && [ overflowX, overflowY ].some(overflow => [ 'hidden', 'clip' ].includes(overflow))) {
+            cut(node.getBoundingClientRect());
+        }
+    }
+    cut({ left: 0, right: html.clientWidth, top: isFixed ? 0 : -view.scrollY, bottom: isFixed ? view.innerHeight : html.scrollHeight - view.scrollY });
+    return right - left >= SEEN_PX && bottom - top >= SEEN_PX && (view === window || isInReach(view.frameElement));
 };
 
+// Whether a line is the whole username alone or a greeting to it, since any other sentence with it may be a refusal, as "No account for dana" is.
+const namesPerson = function(line, username) {
+    const name = line.replace(GREETED, '').replace(/[.!]$/, '');
+    return username.length >= NAME_CHARS && (username.includes('@') ? name.toLowerCase() === username.toLowerCase() : name === username);
+};
+
+// Whether the line of a way to sign out has words that are neither the username nor another control's, which may name someone else.
+const isBesideOther = function(control, username) {
+    const { parentElement: parent } = control;
+    const words = control.innerText.trim();
+    const line = (words && parent?.innerText.split('\n').find(text => text.includes(words))) || '';
+    const rest = Array.from(parent?.querySelectorAll(CONTROLS) ?? []).reduce((text, { innerText }) => text.replace(innerText.trim(), ''), line);
+    return /\p{L}/u.test(rest) && !(username && rest.includes(username));
+};
+
+// The element that shows a line, which for one without an address is no control, as a link says Contact on a site where that is a username.
+const showsLine = ({ all }, line, isShown) => all('body *').concat(all(':not(html, body, body *)'))
+    .some(element => element.textContent.length <= SIGN_CHARS * 2 && element.innerText?.trim() === line && isShown(element)
+        && (line.includes('@') || !(element.closest(CONTROLS) || element.querySelector(CONTROLS))));
+
 /**
- * The signs on a page that the person is signed in, each by its words: a control to sign out, one for their account, their username,
- * and after a sign-up what a site says once it took one.
+ * The signs on a page that the person is signed in, each by its words: a control to sign out, the username they sent, and after a
+ * sign-up what a site says once it took one. isShown says which elements count as shown.
  */
-const signsOn = function({ all, lines }, { username = '', kind = '' }) {
-    const named = namesPerson(username);
-    const isSign = (line) => line.length <= SIGN_CHARS && (named?.test(line) || (kind === 'new' && !REFUSAL.test(line) && SIGNED_UP.some(words => words.test(line))));
-    return [ ...all(CONTROLS).filter(control => (signsOut(control) || ACCOUNT.test(labelOf(control))) && isDrawn(control)).map(control => labelOf(control) || addressOf(control)),
-        ...lines.filter(isSign) ].map(sign => sign.toLowerCase().slice(0, SIGN_CHARS));
+const signsOn = function(page, { username = '', kind = '' }, isShown) {
+    const isSign = (line) => line.length <= SIGN_CHARS && (namesPerson(line, username) || (kind === 'new' && SIGNED_UP.test(line)));
+    return [ ...page.all(CONTROLS).filter(control => signsOut(control) && isShown(control)).map(control => labelOf(control) || addressOf(control)),
+        ...page.lines.filter(line => isSign(line) && showsLine(page, line, isShown)) ].map(sign => sign.toLowerCase().slice(0, SIGN_CHARS));
+};
+
+// Whether a page with a way to sign out shows someone else signed in: another address than the one sent, or other words beside it.
+const showsOther = function({ all, lines }, username = '') {
+    const controls = all(CONTROLS).filter(isDrawn);
+    const waysOut = controls.filter(signsOut);
+    const addresses = [ ...lines, ...controls.map(labelOf) ].flatMap(text => text.match(ADDRESS) ?? []);
+    return waysOut.length > 0 && (addresses.some(address => address.toLowerCase() !== username.toLowerCase()) || waysOut.some(control => isBesideOther(control, username)));
 };
 
 // Notes the page a login is sent from, to tell it from what the site shows next, and answers the signs it already had, which prove nothing.
 kpxcAnswer.waitFor = function({ field, scope, button, username, kind }) {
     const page = readPage();
     kpxcAnswer.sent = { field, scope, button, lines: new Set(page.lines), marks: new Map(page.all(REFUSAL_MARKS).map(mark => [ mark, mark.textContent ])),
-        signs: [ ...new Set(signsOn(page, { username, kind })) ] };
+        signs: [ ...new Set(signsOn(page, { username, kind }, isDrawn)) ] };
     kpxcAnswer.carriedOn = false;
+    kpxcAnswer.codeGiven = false;
     kpxcAnswer.watchLeaving();
     return kpxcAnswer.sent.signs;
 };
+
+// The words with a letter on the page the login was sent from, which tell the background whether it named the username of the step before.
+kpxcAnswer.wordsSent = () => [ ...new Set([ ...kpxcAnswer.sent.lines ].filter(line => line.length <= SIGN_CHARS).flatMap(line => line.split(/[\s,;:()<>"“”]+/))) ]
+    .slice(0, 200);
 
 const noteLeaving = () => (kpxcAnswer.leavingAt = performance.now());
 
@@ -153,10 +205,13 @@ const isRefused = function({ all }, fresh, isShort) {
     const { sent } = kpxcAnswer;
     const isMark = (mark) => !mark.matches('button, a, body, html') && isDrawn(mark) && sent?.marks.get(mark) !== mark.textContent
         && (mark.matches('[aria-invalid=true]') || (mark.textContent.trim() !== '' && !SUCCESS.test(mark.textContent)));
-    return fresh.some(line => REFUSAL.test(line) && (isShort || LOGIN_WORDS.test(line))) || all(REFUSAL_MARKS).some(isMark)
+    return fresh.some(line => CHECKS.test(line) || (REFUSAL.test(line) && (isShort || LOGIN_WORDS.test(line)))) || all(REFUSAL_MARKS).some(isMark)
         || all('img[alt]').some(img => REFUSAL.test(img.alt) && LOGIN_WORDS.test(img.alt) && isDrawn(img))
         || (!sent && performance.getEntriesByType('navigation')[0]?.responseStatus >= 400);
 };
+
+const isCode = (input) => kpxcCodeFields.isCodeField(input);
+kpxcAnswer.isNewsletter = (form) => NEWSLETTER.test(form?.textContent);
 
 /**
  * What the page shows now for a login: a refusal, a form or a link to sign in wins over any sign that the person is signed in. offer
@@ -173,7 +228,6 @@ kpxcAnswer.read = function({ username, kind, signs: signsBefore = [] } = {}) {
     // keypaste's own reading of fields does not reach into a frame's document, so any text field there counts as a sign-in's.
     const isFramed = (input) => input.ownerDocument !== document;
     const inputs = drawn.filter(input => !isFramed(input));
-    const isCode = (input) => kpxcCodeFields.isCodeField(input);
 
     if (drawn.some(input => isFramed(input) && [ 'text', 'email', 'tel', 'password' ].includes(input.type))
         || inputs.some(input => !isCode(input) && (input === sent?.field || input.type === 'password'))) {
@@ -186,7 +240,7 @@ kpxcAnswer.read = function({ username, kind, signs: signsBefore = [] } = {}) {
         return Step.CODE;
     }
 
-    const asksName = (input) => kpxcNewPassword.isNameField(input) && kpxcNewPassword.isMarkedUsername(input) && !NEWSLETTER.test(input.form?.textContent);
+    const asksName = (input) => kpxcNewPassword.isNameField(input) && kpxcNewPassword.isMarkedUsername(input) && !kpxcAnswer.isNewsletter(input.form);
     if (refused || inputs.some(asksName) || all(CONTROLS).some(control => signsIn(control) && isDrawn(control))) {
         return Step.ASKS;
     }
@@ -200,7 +254,9 @@ kpxcAnswer.read = function({ username, kind, signs: signsBefore = [] } = {}) {
     // A frame of another site may hold a form keypaste cannot see.
     const isUnseen = (frame) => frame.contentDocument === null && isDrawn(frame) && frame.clientWidth >= FRAME_FORM_PX.width && frame.clientHeight >= FRAME_FORM_PX.height;
     const before = [ ...signsBefore, ...(sent?.signs ?? []) ];
-    return !all('iframe, frame').some(isUnseen) && signsOn(page, { username, kind }).some(sign => !before.includes(sign)) ? Step.SIGNED_IN : Step.UNCLEAR;
+    const isClear = !all('iframe, frame').some(isUnseen) && !showsOther(page, username)
+        && signsOn(page, { username, kind }, isInReach).some(sign => !before.includes(sign));
+    return isClear ? Step.SIGNED_IN : Step.UNCLEAR;
 };
 
 /**
@@ -227,9 +283,23 @@ kpxcAnswer.watchChanges = function() {
     };
 };
 
-// The person pressing or typing something on a page that still asks for the login may sign in another way, so what the site shows next
-// no longer says that this login was right.
-for (const event of [ 'pointerdown', 'keydown' ]) {
+const carryOn = function() {
+    if (kpxcAnswer.isAwaited && !kpxcAnswer.carriedOn) {
+        kpxcAnswer.carriedOn = true;
+        sendMessage('login_stayed');
+    }
+};
+
+// Whether the person gives a page its one-time code: types in its field, or sends its form.
+const givesCode = function(e, target) {
+    const isField = target instanceof HTMLInputElement;
+    const holdsCode = (isField && isCode(target)) || Array.from(target.closest?.('form')?.querySelectorAll('input') ?? []).some(isCode);
+    return holdsCode && (e.type === 'pointerdown' ? target.closest('button, input')?.type === 'submit' : isField && (e.type === 'input' ? isCode(target) : e.key === 'Enter'));
+};
+
+// The person pressing or typing something on a page that still asks for the login may sign in another way, and leaving a page that asks
+// for a code by anything but its form gives no code, so what the site shows next no longer says that this login was right.
+for (const event of [ 'pointerdown', 'keydown', 'input' ]) {
     document.addEventListener(event, e => {
         if (!e.isTrusted || !kpxcAnswer.isAwaited || kpxcAnswer.carriedOn) {
             return;
@@ -243,10 +313,26 @@ for (const event of [ 'pointerdown', 'keydown' ]) {
             return;
         }
 
-        const isElsewhere = Boolean(sent && isDrawn(sent.field) && target.closest?.(CONTROLS));
-        if (isElsewhere || kpxcAnswer.read() === Step.ASKS) {
-            kpxcAnswer.carriedOn = true;
-            sendMessage('login_stayed');
+        if (givesCode(e, target)) {
+            if (!kpxcAnswer.codeGiven) {
+                kpxcAnswer.codeGiven = true;
+                sendMessage('code_awaited', [ false ]);
+            }
+            return;
+        }
+
+        const isPress = event !== 'input' && (e.key === 'Escape' || Boolean(target.closest?.(CONTROLS)));
+        const step = isPress && sent && isDrawn(sent.field) ? Step.ASKS : event === 'input' ? undefined : kpxcAnswer.read();
+        if (step === Step.ASKS || (step === Step.CODE && isPress)) {
+            carryOn();
         }
     }, true);
 }
+
+// Going back leaves a page unanswered too. A browser that can't tell it from a script's move within the page asks after either.
+if (window.navigation) {
+    window.navigation.addEventListener('navigate', e => e.navigationType === 'traverse' && carryOn());
+} else {
+    window.addEventListener('popstate', carryOn);
+}
+window.addEventListener('pageshow', e => e.persisted && carryOn());

@@ -280,18 +280,37 @@ const HOST_STYLE = writtenStyle('all: unset;');
 const DIALOG_HOST_STYLE = writtenStyle('all: unset; position: absolute;');
 const hostStyle = (host) => (host.parentElement === document.body ? HOST_STYLE : DIALOG_HOST_STYLE);
 
+// How often in a second a host's style is put back before the page is let have its way, since one that answers each time would freeze.
+const STYLE_RESETS = 20;
+const styleResets = new WeakMap();
+// What takes each host away from a page that will not leave its style alone.
+const giveUps = new WeakMap();
+
 // Observe and prevent style changes to wrapper div elements
 kpxcUI.createWrapperObserver = function() {
     kpxcUI.wrapperObserver = new MutationObserver(function(mutations, obs) {
         for (const mut of mutations) {
-            if (mut?.target && mut.target.style?.cssText !== hostStyle(mut.target)) {
-                mut.target.style.cssText = hostStyle(mut.target);
+            const host = mut.target;
+            const resets = styleResets.get(host) ?? 0;
+            if (host.style?.cssText === hostStyle(host) || resets > STYLE_RESETS) {
+                continue;
+            }
+
+            if (resets === 0) {
+                setTimeout(() => styleResets.delete(host), 1000);
+            }
+            styleResets.set(host, resets + 1);
+            if (resets === STYLE_RESETS) {
+                giveUps.get(host)();
+            } else {
+                host.style.cssText = hostStyle(host);
             }
         }
     });
 };
 
-kpxcUI.observeWrapper = function(elem) {
+kpxcUI.observeWrapper = function(elem, giveUp = () => elem.remove()) {
+    giveUps.set(elem, giveUp);
     kpxcUI.wrapperObserver?.observe(elem, OBSERVER_OPTIONS);
 };
 
