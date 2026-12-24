@@ -145,7 +145,10 @@ for (const zoom of [ '0.25', '4' ]) {
             await clickAt(page, row!);
             expect(await picks(page)).toEqual([]);
 
-            await page.locator('#user').click();
+            // A field wider than the window is scrolled to its start: the test driver would centre it, cutting that off.
+            await page.locator('#user').evaluate(field => field.scrollIntoView({ block: 'nearest', inline: 'start' }));
+            const shown = (await page.locator('#user').boundingBox())!;
+            await page.mouse.click(shown.x + 20, shown.y + shown.height / 2);
             await settleAfter(page, first);
             const after = await list.boundingBox();
             const field = await page.locator('#user').boundingBox();

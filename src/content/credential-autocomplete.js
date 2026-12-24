@@ -21,6 +21,15 @@ const STATE_ROWS = {
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
 
+// How many letters of a username the narrowest list has room for.
+const SURE_TO_SHOW = 20;
+
+// Whether the person has gone on to another of the page's fields.
+const hasLeft = function(field) {
+    const { activeElement } = field.getRootNode();
+    return activeElement !== null && activeElement !== document.body && activeElement !== field;
+};
+
 /**
  * The list a click on keypaste's field icon opens: the site, its logins in every open vault by username and the vaults that are
  * locked, then New login. It holds no password; a pick asks keypaste for that one login and fills it.
@@ -37,10 +46,11 @@ class CredentialAutocomplete extends Autocomplete {
         return tr(this.part === FillPart.PASSWORD ? 'fillHintPassword' : 'fillHint');
     }
 
-    // Names each login by its username, or its title where it has none, and adds the title only to tell two of one username apart.
+    // Names each login by its username, or its title where it has none, and adds the title only to tell apart two whose usernames
+    // are the same or, since a long one is cut short, begin the same.
     choiceOf(entry, severalVaults) {
         const text = entry.login || entry.name;
-        const isShared = this.elements.some(other => other !== entry && (other.login || other.name) === text);
+        const isShared = this.elements.some(other => other !== entry && (other.login || other.name).slice(0, SURE_TO_SHOW) === text.slice(0, SURE_TO_SHOW));
         const vault = severalVaults ? entry.vault : '';
         return { kind: 'choice', icon: 'user', text, detail: entry.login && isShared ? entry.name : '', vault, ready: true, hint: this.hint(), act: 'pick',
             uuid: entry.uuid, label: [ `${this.hint()} ${text}`, entry.login && entry.name, vault ].filter(Boolean).join(', ') };
@@ -173,6 +183,11 @@ class CredentialAutocomplete extends Autocomplete {
         const picked = this.opening = {};
         const combination = await kpxcFields.getCombination(field);
         const refused = await kpxcFill.fillPicked(combination, uuid);
+        if (refused && hasLeft(field)) {
+            kpxcUI.createNotification('warning', tr(refused === 'locked' ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
+            return;
+        }
+
         if (refused && this.opening === picked) {
             await this.take({ state: refused, site });
             await this.showList(field);

@@ -595,6 +595,104 @@ test('A pick keypaste refuses says so in the list, and Try again asks for the lo
     await expect(list).toContainText('dana');
 });
 
+const logins = (count: number, nameOf = (i: number) => `user${i}`) => Array.from({ length: count }, (_, i) => ({ ...LOGINS.entries[0], name: `Site ${i}`, login: nameOf(i), uuid: String(i).padStart(32, '0') }));
+
+const openAt = async (page: Page, answers: object) => {
+    await loadSite(page, `${SIGN_IN}<input id="other" ${FIELD}>`, answers);
+    await page.locator('#username').click();
+    await settle(page);
+};
+
+test('A login scrolled into view must be seen before a click on it counts', async ({ page }) => {
+    await openAt(page, { list_logins: { ...LOGINS, entries: logins(40) }, fill_login: null });
+    const list = (await page.locator('.kpxcAutocomplete-items').boundingBox())!;
+    const [ x, y ] = [ list.x + 60, list.y + 100 ];
+    const scrolled = () => page.locator('.kpxcAutocomplete-items').evaluate(items => items.scrollTop);
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 700);
+    await expect.poll(scrolled, { intervals: [ 5 ] }).toBeGreaterThan(60);
+    await page.mouse.click(x, y);
+    await afterAnswers(page);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+
+    await expect(async () => {
+        await page.mouse.click(x, y);
+        expect(await sentWith(page, 'fill_login')).toHaveLength(1);
+    }).toPass();
+});
+
+test('A click on a login the window cuts to a strip fills nothing', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { fill_login: null,
+        list_logins: { ...LOGINS, warning: 'This address looks like another site of yours. Check it before you fill anything in here.' } });
+    await page.setViewportSize({ width: 300, height: 160 });
+    await page.locator('#username').click();
+    await settle(page);
+    const list = (await page.locator('.kpxcAutocomplete-items').boundingBox())!;
+    expect(list.height).toBeLessThan(20);
+    await page.mouse.click(list.x + 60, list.y + list.height / 2);
+    await afterAnswers(page);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+});
+
+test('Enter answers the choice shown as chosen, not a button pressed before and scrolled away', async ({ page }) => {
+    await openAt(page, { list_logins: { ...LOGINS, lockedVaults: Array.from({ length: 12 }, (_, i) => `Vault ${i}`) } });
+    const unlock = page.locator('.kpxcAutocomplete-button');
+    const first = (await unlock.first().boundingBox())!;
+    await page.mouse.move(first.x + 5, first.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(first.x - 100, first.y + 5);
+    await page.mouse.up();
+    await page.mouse.wheel(0, 2000);
+    await expect(unlock.last()).toBeInViewport();
+    const last = (await unlock.last().boundingBox())!;
+    await page.mouse.move(last.x + 5, last.y + 5);
+    await page.mouse.move(last.x + 8, last.y + 5);
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await afterAnswers(page);
+    expect(await sentWith(page, 'open_keypaste')).not.toContainEqual([ 'unlock', 'Vault 0' ]);
+});
+
+test('A refusal that comes after the person went on to another field leaves them there', async ({ page }) => {
+    await openAt(page, { list_logins: LOGINS });
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = m => (m.action === 'fill_login' ? new Promise(done => (window.refuse = () => done(null))) : send(m));
+    });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.refuse);
+    await page.locator('#other').focus();
+    await page.evaluate(() => window.refuse());
+    await expect(page.getByText(message('loginListNotFilled'))).toBeVisible();
+    await expect(page.locator('#other')).toBeFocused();
+    await expect(page.locator('.kpxcAutocomplete-container--visible')).toHaveCount(0);
+});
+
+test('Two long usernames that begin the same are told apart by title', async ({ page }) => {
+    await openAt(page, { list_logins: { ...LOGINS, entries: logins(2, i => `the.administrator.of.the.whole.company+${i}@example.com`) } });
+    await expect(page.locator('.kpxcAutocomplete-item__detail')).toHaveText([ 'Site 0', 'Site 1' ]);
+});
+
+test('An Enter held down fills once and never sends the form', async ({ page }) => {
+    await openAt(page, { list_logins: LOGINS, fill_login: { ...LOGINS.entries[0], password: 'made-up' } });
+    await page.evaluate(() => {
+        const form = document.querySelector('form');
+        form.append(document.createElement('button'));
+        form.addEventListener('submit', e => {
+            e.preventDefault();
+            window.submitted = true;
+        });
+    });
+    await page.keyboard.down('Enter');
+    await expect(page.locator('#username')).toHaveValue('dana');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await afterAnswers(page);
+    expect(await page.evaluate(() => window.submitted)).toBeUndefined();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.submitted)).toBe(true);
+});
+
 for (const own of [ 'button', 'background' ]) {
     test(`The field icon stands clear of a site's own ${own}`, async ({ page }) => {
         const image = "background:url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>') right no-repeat;padding-right:40px";

@@ -9,6 +9,25 @@ function cancelEvent(e) {
     e.stopImmediatePropagation();
 }
 
+// Keeps an Enter the list answered from the page while it is still held down, since its repeats would send the form just filled.
+const keepHeldEnter = function() {
+    const held = new AbortController();
+    const { signal } = held;
+    window.addEventListener('keydown', e => {
+        // The fill sends the page key events of its own.
+        if (!e.isTrusted) {
+            return;
+        }
+
+        if (e.key === 'Enter' && e.repeat) {
+            cancelEvent(e);
+        } else {
+            held.abort();
+        }
+    }, { capture: true, signal });
+    window.addEventListener('keyup', e => e.isTrusted && e.key === 'Enter' && held.abort(), { capture: true, signal });
+};
+
 /**
  * keypaste's list of a field's logins: drawn in a closed shadow root in the browser's top layer, answering only trusted
  * events, and refusing a pick while the page has covered, faded or just slipped it under the pointer.
@@ -87,7 +106,7 @@ class Autocomplete {
         this.shadowRoot.append(this.container);
         document.body.append(this.wrapper);
         kpxcUI.observeWrapper(this.wrapper);
-        this.sight = new Sight(this.container, this.wrapper, { place: () => this.updatePosition() });
+        this.sight = new Sight(this.container, this.wrapper, { place: () => this.updatePosition(), scrolled: () => this.list.scrollTop });
     }
 
     /**
@@ -225,7 +244,7 @@ class Autocomplete {
     answering(element, clicked, row) {
         const choice = { element, row };
         this.choices.push(choice);
-        clicked.addEventListener('click', e => this.respond(e, row));
+        clicked.addEventListener('click', e => this.respond(e, choice));
         element.addEventListener('mousemove', e => {
             if (e.movementX !== 0 || e.movementY !== 0) {
                 this.choose(this.choices.indexOf(choice));
@@ -236,8 +255,8 @@ class Autocomplete {
         return element;
     }
 
-    async respond(e, row) {
-        if (!this.isGenuine(e)) {
+    async respond(e, { element, row }) {
+        if (!this.isGenuine(e, element)) {
             return;
         }
 
@@ -245,10 +264,10 @@ class Autocomplete {
         await this.act(row);
     }
 
-    // Whether a person's act on the open list may count: a key answers the row or offer it would pick.
-    isGenuine(e) {
+    // Whether a person's act on one of the open list's choices may count.
+    isGenuine(e, element) {
         const rect = this.container.getBoundingClientRect();
-        return Boolean(this.input) && rect.width >= 40 && rect.height >= 20 && this.sight.counts(e, this.choices[this.index]?.element);
+        return Boolean(this.input) && rect.width >= 40 && rect.height >= 20 && this.sight.counts(e, element);
     }
 
     choose(index) {
@@ -307,7 +326,10 @@ class Autocomplete {
             this.choose((this.index > 0 ? this.index : length) - 1);
         } else if (e.key === 'Enter' && this.choices[this.index]) {
             cancelEvent(e);
-            await this.respond(e, this.choices[this.index].row);
+            if (!e.repeat) {
+                keepHeldEnter();
+                await this.respond(e, this.choices[this.index]);
+            }
         } else if (e.key === 'Escape' || e.key === 'Tab') {
             this.closeList();
         }

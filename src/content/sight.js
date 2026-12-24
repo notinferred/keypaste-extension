@@ -91,14 +91,16 @@ const keepOwnSize = function(element, zoom) {
  * element is shown, moved, uncovered or drawn again after the page changed it, and stops while the element is hidden, faded or,
  * where the browser can tell, covered. A page that hides it while showing a decoy and reveals it just before the person acts gets
  * nothing, since the act comes before the element has been seen long enough. With ownSize the element is also kept at its own size
- * whatever zoom the page gives its host or the page itself, and place puts it back where it belongs before each look.
+ * whatever zoom the page gives its host or the page itself, place puts it back where it belongs before each look, and scrolled says how
+ * far what it shows is scrolled, since what came into view must be seen too.
  */
 class Sight {
-    constructor(element, host, { attribute = READY_ATTRIBUTE, ownSize = true, place = () => {}, fits = isWhollyInWindow } = {}) {
+    constructor(element, host, { attribute = READY_ATTRIBUTE, ownSize = true, place = () => {}, scrolled = () => 0, fits = isWhollyInWindow } = {}) {
         this.element = element;
         this.host = host;
         this.ownSize = ownSize;
         this.place = place;
+        this.scrolled = scrolled;
         this.fits = fits;
         this.settling = new Settling(attribute);
         this.watch = undefined;
@@ -216,7 +218,7 @@ class Sight {
             return;
         }
 
-        const look = [ zoom, rect.left, rect.top, rect.width, rect.height ].join();
+        const look = [ zoom, rect.left, rect.top, rect.width, rect.height, this.scrolled() ].join();
         if (restart || look !== this.look) {
             this.look = look;
             this.settling.start(this.host);
@@ -232,7 +234,7 @@ class Sight {
     /**
      * Whether a person's act on the element may count: a trusted event, once the element has been seen for LIST_SETTLE_MS, opaque and
      * unfiltered, and the topmost thing where the pointer is or, for a key, which has no pointer, where what it answers is drawn: a
-     * page that covers the element with its own and asks for Enter is hit there instead.
+     * page that covers the element with its own and asks for Enter is hit there instead. What it answers must not be cut off.
      */
     counts(e, answered = this.element) {
         if (!e.isTrusted || !this.settled || isTampered(this.element)) {
@@ -244,11 +246,6 @@ class Sight {
             return false;
         }
 
-        // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
-        if (e instanceof MouseEvent && e.detail > 0) {
-            return document.elementFromPoint(e.clientX, e.clientY) === this.host;
-        }
-
         const rect = answered.getBoundingClientRect();
         for (let box = answered.parentElement; box && box !== this.element.parentElement; box = box.parentElement) {
             const { top, bottom } = box.getBoundingClientRect();
@@ -257,6 +254,8 @@ class Sight {
             }
         }
 
-        return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === this.host;
+        // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
+        const [ x, y ] = e instanceof MouseEvent && e.detail > 0 ? [ e.clientX, e.clientY ] : [ rect.left + rect.width / 2, rect.top + rect.height / 2 ];
+        return document.elementFromPoint(x, y) === this.host;
     }
 }
