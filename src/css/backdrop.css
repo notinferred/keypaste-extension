@@ -1,0 +1,66 @@
+/* keypaste's backdrop on the extension's own pages, drawn with no picture: six gradients fitted to the artwork, a dimming layer over
+   them, and grain. The shares are worked out for a 1280 x 800 page and a 360 x 560 popup, and hold at other sizes. */
+.kp-backdrop {
+    --kp-backdrop-dim: .38;
+    --kp-grain: .64;
+    --kp-1: rgba(5,32,72,.5376), rgba(5,32,72,.5005), rgba(5,32,72,.3579), rgba(5,32,72,.2116), rgba(5,32,72,.1043), rgba(5,32,72,.054), rgba(5,32,72,.0233), rgba(5,32,72,0), rgba(5,32,72,0), rgba(5,32,72,0);
+    --kp-2: rgba(1,24,58,.6495), rgba(1,24,58,.5701), rgba(1,24,58,.432), rgba(1,24,58,.3043), rgba(1,24,58,.2032), rgba(1,24,58,.1293), rgba(1,24,58,.0774), rgba(1,24,58,.0403), rgba(1,24,58,.0185), rgba(1,24,58,0);
+    --kp-3: rgba(7,128,255,.2521), rgba(7,128,255,.2418), rgba(7,128,255,.1776), rgba(7,128,255,.0903), rgba(7,128,255,.0313), rgba(7,128,255,.0125), rgba(7,128,255,.0073), rgba(7,128,255,.0026), rgba(7,128,255,.0014), rgba(7,128,255,0);
+    --kp-4: rgba(3,121,255,.1817), rgba(3,121,255,.1305), rgba(3,121,255,.0662), rgba(3,121,255,.0277), rgba(3,121,255,.0143), rgba(3,121,255,.0078), rgba(3,121,255,.0044), rgba(3,121,255,.0024), rgba(3,121,255,.0026), rgba(3,121,255,0);
+    --kp-5: rgba(0,17,68,.4853), rgba(0,17,68,.3843), rgba(0,17,68,.3128), rgba(0,17,68,.2533), rgba(0,17,68,.1901), rgba(0,17,68,.1328), rgba(0,17,68,.0825), rgba(0,17,68,.042), rgba(0,17,68,.0139), rgba(0,17,68,0);
+    --kp-6: #2190ff, #1c81e8, #1360af, #0d4176, #092a4b, #071a2d, #07101b, #060b10, #07080b, #060606;
+    background-color: #03060c;
+    isolation: isolate;
+    position: relative;
+}
+
+.kp-backdrop--page {
+    background: linear-gradient(rgba(5,9,17,var(--kp-backdrop-dim)) 0 0),
+        radial-gradient(18.13% 112.74% at 48.58% 108.17%, var(--kp-1)),
+        radial-gradient(31.53% 112.71% at -7.84% 95.09%, var(--kp-2)),
+        radial-gradient(44.29% 100.42% at 56.19% 86.38%, var(--kp-3)),
+        radial-gradient(29.25% 213.21% at 17.38% 100.97%, var(--kp-4)),
+        radial-gradient(241.55% 91.71% at 55.78% 95.79%, var(--kp-5)),
+        radial-gradient(66.69% 77.73% at 72.82% 58.21%, var(--kp-6));
+}
+
+.kp-backdrop--popup {
+    --kp-grain: .53;
+    background: linear-gradient(rgba(5,9,17,var(--kp-backdrop-dim)) 0 0),
+        radial-gradient(40.28% 100.66% at 0.17% 98.19%, var(--kp-1)),
+        radial-gradient(70.08% 100.64% at -125.2% 86.51%, var(--kp-2)),
+        radial-gradient(98.43% 89.66% at 17.09% 78.73%, var(--kp-3)),
+        radial-gradient(65% 190.37% at -69.15% 91.76%, var(--kp-4)),
+        radial-gradient(536.77% 81.88% at 16.19% 87.14%, var(--kp-5)),
+        radial-gradient(148.19% 69.4% at 54.03% 53.58%, var(--kp-6));
+}
+
+/* Two noise tiles the browser draws, one darkening and one lightening. Without plus-lighter the light one would cover all in black. */
+@supports (mix-blend-mode: plus-lighter) {
+.kp-grain::before, .kp-grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: calc(var(--kp-grain) * (1 - var(--kp-backdrop-dim)));
+    background-size: 256px;
+}
+.kp-grain::before {
+    mix-blend-mode: difference;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.71' numOctaves='3' stitchTiles='stitch'/%3E%3CfeConvolveMatrix order='3' kernelMatrix='.03 .18 .03 .18 1 .18 .03 .18 .03'/%3E%3CfeColorMatrix values='0 0 0 -0.213 0.1065 0 0 0 -0.213 0.1065 0 0 0 -0.213 0.1065 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.kp-grain::after {
+    mix-blend-mode: plus-lighter;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.71' numOctaves='3' stitchTiles='stitch'/%3E%3CfeConvolveMatrix order='3' kernelMatrix='.03 .18 .03 .18 1 .18 .03 .18 .03'/%3E%3CfeColorMatrix values='0 0 0 0.213 -0.1065 0 0 0 0.213 -0.1065 0 0 0 0.213 -0.1065 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@media (min-resolution: 1.5dppx) {
+    .kp-grain::before, .kp-grain::after { background-size: 128px; }
+}
+}
+
+/* More contrast and forced colours take a plain ground. */
+@media (prefers-contrast: more), (forced-colors: active) {
+.kp-backdrop { background: #03060c; }
+.kp-grain::before, .kp-grain::after { content: none; }
+}

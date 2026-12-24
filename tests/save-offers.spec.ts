@@ -445,7 +445,8 @@ test('A login waiting for its answer, and the names kept for it, go when keypast
     expect(await r.bg.evaluate(() => {
         Object.assign(keepass, { updatePopup: () => {}, updateDatabaseHashToContent: () => {} });
         browser.runtime.lastError = null;
-        onDisconnected({});
+        keepassClient.nativePort = {};
+        onDisconnected(keepassClient.nativePort);
         return [ page.submittedLogins.size, page.siteNames.size ];
     })).toEqual([ 0, 0 ]);
 });

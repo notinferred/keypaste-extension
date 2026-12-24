@@ -22,9 +22,6 @@ const STATE_ROWS = {
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
 
-// How many letters of a username the narrowest list has room for.
-const SURE_TO_SHOW = 20;
-
 // Whether the person has gone on to another of the page's fields.
 const hasLeft = function(field) {
     const { activeElement } = field.getRootNode();
@@ -51,7 +48,7 @@ class CredentialAutocomplete extends Autocomplete {
     // are the same or, since a long one is cut short, begin the same.
     choiceOf(entry, severalVaults) {
         const text = entry.login || entry.name;
-        const isShared = this.elements.some(other => other !== entry && (other.login || other.name).slice(0, SURE_TO_SHOW) === text.slice(0, SURE_TO_SHOW));
+        const isShared = this.elements.some(other => other !== entry && beginAlike(other.login || other.name, text));
         const vault = severalVaults ? entry.vault : '';
         return { kind: 'choice', icon: 'user', text, detail: entry.login && isShared ? entry.name : '', vault, ready: true, hint: this.hint(), act: 'pick',
             uuid: entry.uuid, label: [ `${this.hint()} ${text}`, entry.login && entry.name, vault ].filter(Boolean).join(', ') };

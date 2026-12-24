@@ -95,10 +95,6 @@
         "message": "Fill username and password",
         "description": "Context menu item for filling both username and password."
     },
-    "credentialExpired": {
-        "message": "Expired",
-        "description": "If a credential is expired, this is appended to the title label."
-    },
     "credentialsBlockedInIframe": {
         "message": "keypaste doesn't fill this frame.",
         "description": "The page's list in a frame keypaste is never asked about: a sandboxed or http frame, or one from another site while keypaste can't decide frames."
@@ -244,7 +240,7 @@
     },
     "loginListNoLogins": {
         "message": "No logins for this site yet",
-        "description": "The page's list and the login popup when no login matches the site."
+        "description": "The page's list when no login matches the site."
     },
     "loginListNotFilled": {
         "message": "Not filled. Denied or locked in keypaste.",
@@ -297,17 +293,11 @@
     "optionsBasedOn": {
         "message": "Based on"
     },
-    "optionsBrowserSettings": {
-        "message": "Which browsers keypaste answers is in keypaste's Settings › Browser."
-    },
     "optionsLastUsed": {
         "message": "Last used"
     },
     "optionsLicences": {
         "message": "Licences"
-    },
-    "optionsName": {
-        "message": "Name"
     },
     "optionsNeverAdded": {
         "message": "Added $1"
@@ -331,7 +321,7 @@
         "message": "Status"
     },
     "optionsTitle": {
-        "message": "keypaste extension",
+        "message": "keypaste for $1",
         "description": "Options page title."
     },
     "optionsToday": {
@@ -347,12 +337,15 @@
     "pairingWaiting": {
         "message": "Waiting for keypaste…"
     },
+    "popupCancel": {
+        "message": "Cancel"
+    },
     "popupCheckingStatus": {
         "message": "Checking…",
         "description": "Checking status message in popup."
     },
-    "popupClearFilter": {
-        "message": "Clear search"
+    "popupCloseSearch": {
+        "message": "Close search"
     },
     "popupConfirmCode": {
         "message": "Pair in keypaste only if it shows this code."
@@ -364,9 +357,18 @@
     "popupErrorRetry": {
         "message": "Try again. If it keeps happening, restart keypaste."
     },
+    "popupFill": {
+        "message": "Fill"
+    },
     "popupFilterText": {
         "message": "Search",
-        "description": "Placeholder and accessible name of the login popup's search field."
+        "description": "Placeholder and accessible name of the popup's search field."
+    },
+    "popupFound": {
+        "message": "$1 logins match"
+    },
+    "popupFoundOne": {
+        "message": "1 login matches"
     },
     "popupGettingStartedText": {
         "message": "In keypaste, turn this browser on in Settings › Browser.",
@@ -376,28 +378,49 @@
         "message": "keypaste didn't fill a frame on this page.",
         "description": "Shown when keypaste wasn't asked about a frame on the page, or refused it."
     },
+    "popupLoginsOnceRunning": {
+        "message": "Logins show here once keypaste is running. Open it, then try again."
+    },
+    "popupLoginsOnceUnlocked": {
+        "message": "Logins show here once keypaste is unlocked."
+    },
+    "popupLoginsOnSites": {
+        "message": "Logins show here on a website."
+    },
     "popupNeedReconfigure": {
         "message": "keypaste no longer knows this browser."
     },
+    "popupNewLogin": {
+        "message": "New login"
+    },
+    "popupNoFields": {
+        "message": "No login fields on this page"
+    },
+    "popupNoLogins": {
+        "message": "No logins for this site yet."
+    },
+    "popupNoMatch": {
+        "message": "No login for $1 matches “$2”."
+    },
     "popupNotRunning": {
-        "message": "keypaste isn't running. Open keypaste, then try again."
+        "message": "keypaste isn't running"
+    },
+    "popupNotUnlocked": {
+        "message": "keypaste didn't unlock for this browser. Unlock it in its own window, or try again in a while.",
+        "description": "The popup's problem when keypaste refused or ended a request to unlock, which it may do while it still holds an earlier one."
+    },
+    "popupOutOfDate": {
+        "message": "keypaste is out of date"
+    },
+    "popupPairDetail": {
+        "message": "Pair it with keypaste to fill your logins here."
+    },
+    "popupPairTitle": {
+        "message": "Pair this browser"
     },
     "popupReconnectButton": {
         "message": "Pair again…",
         "description": "Popup Reconnect button text."
-    },
-    "popupRedetectButton": {
-        "message": "Find login fields again",
-        "description": "Popup Redetect login fields button text."
-    },
-    "popupRedetectFound": {
-        "message": "Found $1 login fields"
-    },
-    "popupRedetectFoundOne": {
-        "message": "Found 1 login field"
-    },
-    "popupRedetectNone": {
-        "message": "No login fields on this page"
     },
     "popupReloadButton": {
         "message": "Try again",
@@ -411,38 +434,23 @@
         "message": "keypaste",
         "description": "Popup window title."
     },
+    "popupUnlock": {
+        "message": "Unlock"
+    },
+    "popupUnlocked": {
+        "message": "keypaste is unlocked"
+    },
     "popupUnlockingDetail": {
         "message": "Unlock in keypaste's window. This updates by itself."
     },
-    "redetectButtonTitle": {
-        "message": "Looks for login fields on this page again.",
-        "description": "Redetect login fields button title text."
+    "popupUpdated": {
+        "message": "Updated to $1"
     },
-    "reloadButtonTitle": {
-        "message": "Connects to keypaste again.",
-        "description": "Reload button title text."
-    },
-    "reopenDatabaseButtonTitle": {
-        "message": "Brings keypaste forward to unlock the vault.",
-        "description": "Reopen database button title text."
-    },
-    "stateLocked": {
-        "message": "Locked"
+    "popupWhatsNew": {
+        "message": "What's new"
     },
     "stateNotPaired": {
         "message": "Not paired"
-    },
-    "stateNotRunning": {
-        "message": "Not running"
-    },
-    "statePaired": {
-        "message": "Paired"
-    },
-    "statePairing": {
-        "message": "Pairing"
-    },
-    "stateUnlocking": {
-        "message": "Waiting"
     },
     "unlockingInKeypaste": {
         "message": "Waiting for keypaste…"
@@ -457,5 +465,77 @@
     "usernameLockedFieldText": {
         "message": "Fill a login from keypaste. keypaste is locked.",
         "description": "Username field icon hover text when database is locked."
+    },
+    "optionsTabTitle": {
+        "message": "keypaste · Settings"
+    },
+    "optionsBrowser": {
+        "message": "Browser"
+    },
+    "optionsCancel": {
+        "message": "Cancel"
+    },
+    "optionsNeverRemoved": {
+        "message": "$1 removed"
+    },
+    "optionsUnpair": {
+        "message": "Unpair"
+    },
+    "optionsUnpairTitle": {
+        "message": "Unpair $1?"
+    },
+    "optionsUnpairChanged": {
+        "message": "The pairing changed since you were asked, so nothing was unpaired."
+    },
+    "optionsUnpairEffect": {
+        "message": "keypaste stops filling logins in $1 until you pair again. keypaste's Settings › Browser lists the pairing until you unpair it there too."
+    },
+    "optionsUnpairFailed": {
+        "message": "The browser didn't unpair. Try again."
+    },
+    "thisBrowser": {
+        "message": "this browser"
+    },
+    "welcomeAllow": {
+        "message": "Allow this browser"
+    },
+    "welcomeAllowDetail": {
+        "message": "In keypaste, turn $1 on in Settings › Browser."
+    },
+    "welcomeAllowed": {
+        "message": "Allowed"
+    },
+    "welcomeCheck": {
+        "message": "Check the code"
+    },
+    "welcomeCheckDetail": {
+        "message": "keypaste asks you to confirm this browser."
+    },
+    "welcomeIntro": {
+        "message": "Three steps, then logins fill from your vault."
+    },
+    "welcomeOpen": {
+        "message": "Open keypaste"
+    },
+    "welcomeOpenDetail": {
+        "message": "keypaste runs on this computer and keeps your vault. Open it there."
+    },
+    "welcomeReady": {
+        "message": "keypaste is ready"
+    },
+    "welcomeReadyIntro": {
+        "message": "Go to any sign-in page: keypaste's icon shows in its login field."
+    },
+    "welcomeRunning": {
+        "message": "Running"
+    },
+    "welcomeTabTitle": {
+        "message": "keypaste · Set up"
+    },
+    "welcomeTickTogether": {
+        "message": "These two steps tick once keypaste answers this browser."
+    },
+    "welcomeTitle": {
+        "message": "Set up keypaste"
     }
 }

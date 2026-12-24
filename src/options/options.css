@@ -1,60 +1,191 @@
-body {
-    padding: 40px 16px;
-}
-
-.page {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-    margin: 0 auto;
-    max-width: 40rem;
-}
-
 h1 {
     font-size: 20px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
 }
 
-h2 {
+section h2 {
+    border-radius: 3px;
     color: var(--kp-text2);
-    font-size: 12px;
-    font-weight: 600;
-    margin-bottom: 6px;
+    font-size: 11.5px;
+    font-weight: 400;
+    margin: 22px 0 8px;
+    width: fit-content;
 }
 
-section > * + :not(h2 + *) {
+.table {
+    background: var(--kp-fill-table);
+    border: 1px solid var(--kp-line);
+    border-radius: 10px;
+    list-style: none;
+    margin: 0;
+    overflow: hidden;
+    padding: 0;
+}
+
+.row {
+    align-items: center;
+    display: flex;
+    gap: 4px 12px;
+    min-height: 38px;
+    padding: 6px 12px;
+}
+
+.row + .row {
+    border-top: 1px solid var(--kp-line);
+}
+
+dt {
+    color: var(--kp-text2);
+    flex: none;
+    width: min(150px, 30%);
+}
+
+dd {
+    flex: 1;
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#pairing-browser:not(:empty) + #pairing-name {
+    color: var(--kp-text2);
+    font: 12.5px/1.4 var(--kp-mono);
+    margin-inline-start: 10px;
+}
+
+.act {
+    flex: none;
+}
+
+.button.small {
+    border-radius: 6px;
+    font-size: 12px;
+    height: 26px;
+    padding: 0 9px;
+}
+
+/* A row's button shows while the pointer or the keyboard is on its row, and always where nothing hovers or contrast is raised. */
+@media (hover: hover) and (prefers-contrast: no-preference) and (forced-colors: none) {
+    .acts:not(:hover, :focus-within) .button.small {
+        opacity: 0;
+    }
+}
+
+.acts:hover {
+    background: var(--kp-hover);
+}
+
+.acts:hover > :is(dt, .added),
+.acts:hover #pairing-browser:not(:empty) + #pairing-name {
+    color: var(--kp-ink);
+}
+
+.row > .kp-icon,
+summary .kp-icon {
+    color: var(--kp-text2);
+}
+
+.site {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.added {
+    color: var(--kp-text2);
+    flex: 1;
+}
+
+.note {
+    color: var(--kp-text2);
+}
+
+#not-paired > * + *,
+#pair-offer > .button {
     margin-top: 12px;
 }
 
 summary {
+    align-items: center;
+    border-radius: 3px;
     cursor: default;
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
     list-style: none;
+}
+
+summary > span {
+    text-wrap: balance;
 }
 
 summary::-webkit-details-marker {
     display: none;
 }
 
-summary::after {
-    color: var(--kp-muted);
-    content: "›";
-    transition: transform 120ms cubic-bezier(.2, .8, .2, 1);
+summary .chevron {
+    height: 12px;
+    width: 12px;
 }
 
-details[open] summary::after {
+details[open] .chevron {
     transform: rotate(90deg);
 }
 
-summary:focus-visible {
-    box-shadow: inset 0 0 0 2px var(--kp-focus);
+.licences {
+    list-style: none;
+    margin: 8px 0 4px;
+    padding: 0;
 }
 
-pre {
+.licences li + li {
+    margin-top: 6px;
+}
+
+.licences a {
+    border-radius: 3px;
+    color: var(--kp-ink);
+}
+
+dialog {
+    background: var(--kp-ground);
+    border: 1px solid var(--kp-ring);
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+    color: var(--kp-ink);
+    max-width: calc(100vw - 32px);
+    padding: 16px;
+    width: 520px;
+}
+
+dialog::backdrop {
+    background: rgb(2 4 8 / 0.55);
+}
+
+dialog h2 {
+    font-size: 16px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+#unpair-effect {
+    background: var(--kp-hover);
+    border-radius: 10px;
     color: var(--kp-text2);
-    font: 12px/1.5 var(--kp-mono);
-    margin: 0;
-    overflow-x: auto;
-    padding: 0 12px 12px;
-    white-space: pre-wrap;
+    margin: 12px 0;
+    padding: 12px;
+}
+
+@media (max-width: 480px) {
+    .row {
+        flex-wrap: wrap;
+    }
+
+    .site {
+        flex-basis: 70%;
+    }
+
+    .added {
+        flex: 1;
+        margin-inline-start: 28px;
+    }
 }

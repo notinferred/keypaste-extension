@@ -1,75 +1,105 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <title data-i18n="optionsTitle"></title>
+    <title data-i18n="optionsTabTitle"></title>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="../icons/keypaste-32.png">
     <link rel="stylesheet" href="../css/fonts.css">
     <link rel="stylesheet" href="../css/colors.css">
     <link rel="stylesheet" href="../css/page.css">
+    <link rel="stylesheet" href="../css/backdrop.css">
+    <link rel="stylesheet" href="../css/own-page.css">
     <link rel="stylesheet" href="options.css">
     <script src="../common/browser-polyfill.min.js"></script>
     <script src="../common/global.js"></script>
     <script src="../common/icons.js"></script>
     <script defer src="../common/translate.js"></script>
     <script defer src="../common/draw-icons.js"></script>
+    <script defer src="../common/own-page.js"></script>
     <script defer src="options.js"></script>
   </head>
   <body>
+    <div class="ground kp-backdrop kp-backdrop--page kp-grain"></div>
     <main class="page">
-      <h1 data-i18n="optionsTitle"></h1>
+      <header>
+        <p class="brand">keypaste</p>
+        <h1 id="title"></h1>
+      </header>
 
       <section>
         <h2 data-i18n="optionsPairingHeading"></h2>
-        <ul id="paired" class="group" hidden>
-          <li class="row"><span class="row-label" data-i18n="optionsName"></span><span id="pairing-name"></span></li>
-          <li class="row"><span class="row-label" data-i18n="optionsPairedAt"></span><span id="paired-at"></span></li>
-          <li class="row"><span class="row-label" data-i18n="optionsLastUsed"></span><span id="last-used"></span></li>
-        </ul>
-        <ul id="not-paired" class="group" hidden>
-          <li class="row"><span class="row-label" data-i18n="optionsStatus"></span><span data-i18n="stateNotPaired"></span></li>
-        </ul>
-        <div id="pairing-check" class="pairing" hidden>
-          <p id="pairing-code" class="pairing-code"></p>
-          <p data-i18n="popupConfirmCode"></p>
-          <p class="waiting" data-i18n="pairingWaiting"></p>
+        <dl id="paired" class="table" hidden>
+          <div class="row acts">
+            <dt data-i18n="optionsBrowser"></dt>
+            <dd><span id="pairing-browser"></span><span id="pairing-name"></span></dd>
+            <dd class="act"><button id="unpair-button" class="button small danger" type="button" data-i18n="optionsUnpair"></button></dd>
+          </div>
+          <div class="row"><dt data-i18n="optionsPairedAt"></dt><dd id="paired-at"></dd></div>
+          <div class="row"><dt data-i18n="optionsLastUsed"></dt><dd id="last-used"></dd></div>
+        </dl>
+        <div id="not-paired" hidden>
+          <dl class="table">
+            <div class="row"><dt data-i18n="optionsStatus"></dt><dd data-i18n="stateNotPaired"></dd></div>
+          </dl>
+          <div id="pairing-check" hidden>
+            <div id="code-check">
+              <p class="note" data-i18n="popupConfirmCode"></p>
+              <p id="pairing-code" class="code"></p>
+              <p class="waiting" data-i18n="pairingWaiting"></p>
+            </div>
+            <p id="unlock-first" class="waiting" data-i18n="popupUnlockingDetail" hidden></p>
+          </div>
+          <p id="pairing-failed" class="problem" role="alert" hidden>
+            <span class="icon" data-icon="alert-triangle"></span>
+            <span data-i18n="pairingFailed"></span>
+          </p>
+          <div id="pair-offer">
+            <p class="note" data-i18n="popupGettingStartedText"></p>
+            <button id="connect-button" class="button primary" type="button" data-i18n="popupConnectButton"></button>
+          </div>
         </div>
-        <p id="connect-result" class="problem" role="alert" hidden>
-          <span class="icon" data-icon="alert-triangle"></span>
-          <span data-i18n="pairingFailed"></span>
-        </p>
-        <div id="connect-actions" class="actions" hidden>
-          <button id="connect-button" class="button primary" type="button" data-i18n="popupConnectButton"></button>
-        </div>
-        <p class="info helper">
-          <span class="icon" data-icon="info"></span>
-          <span data-i18n="optionsBrowserSettings"></span>
-        </p>
       </section>
 
       <section>
-        <h2 data-i18n="optionsNeverHeading"></h2>
-        <ul id="never-sites" class="group"></ul>
+        <h2 id="never-heading" tabindex="-1" data-i18n="optionsNeverHeading"></h2>
+        <ul id="never-sites" class="table" role="list" aria-labelledby="never-heading"></ul>
       </section>
 
       <section>
         <h2 data-i18n="optionsAboutHeading"></h2>
-        <ul class="group">
-          <li class="row"><span class="row-label" data-i18n="optionsVersion"></span><span id="version"></span></li>
-          <li class="row"><span class="row-label" data-i18n="optionsBasedOn"></span><span>KeePassXC-Browser 1.10.4.1 · GPL-3.0</span></li>
-          <li>
-            <details>
-              <summary class="row"><span class="row-label" data-i18n="optionsLicences"></span><span>notinferred icons (AGPL-3.0), Gantari and JetBrains Mono (OFL-1.1)</span></summary>
-              <ul class="licences">
-                <li><a href="../licences/AGPL-3.0.txt">notinferred icons and keypaste's symbol, AGPL-3.0-only</a></li>
-                <li><a href="../licences/gantari-OFL.txt">Gantari, SIL Open Font License 1.1</a></li>
-                <li><a href="../licences/jetbrains-mono-OFL.txt">JetBrains Mono, SIL Open Font License 1.1</a></li>
-              </ul>
-            </details>
-          </li>
-        </ul>
+        <dl class="table">
+          <div class="row"><dt data-i18n="optionsVersion"></dt><dd id="version"></dd></div>
+          <div class="row"><dt data-i18n="optionsBasedOn"></dt><dd>KeePassXC-Browser 1.10.4.1 · GPL-3.0</dd></div>
+          <div class="row">
+            <dt data-i18n="optionsLicences"></dt>
+            <dd>
+              <details>
+                <summary><span>notinferred icons (AGPL-3.0), Gantari and JetBrains Mono (OFL-1.1)</span><span class="chevron" data-icon="chevron-right"></span></summary>
+                <ul class="licences">
+                  <li><a href="../licences/AGPL-3.0.txt">notinferred icons and keypaste's symbol, AGPL-3.0-only</a></li>
+                  <li><a href="../licences/gantari-OFL.txt">Gantari, SIL Open Font License 1.1</a></li>
+                  <li><a href="../licences/jetbrains-mono-OFL.txt">JetBrains Mono, SIL Open Font License 1.1</a></li>
+                </ul>
+              </details>
+            </dd>
+          </div>
+        </dl>
       </section>
+      <p id="announcement" class="spoken" role="status"></p>
     </main>
+
+    <dialog id="unpair-dialog" aria-labelledby="unpair-title" aria-describedby="unpair-effect">
+      <h2 id="unpair-title"></h2>
+      <p id="unpair-effect"></p>
+      <p id="unpair-problem" class="problem" role="alert" hidden>
+        <span class="icon" data-icon="alert-triangle"></span>
+        <span id="unpair-problem-text"></span>
+      </p>
+      <div class="actions">
+        <button id="unpair-cancel" class="button" type="button" autofocus data-i18n="optionsCancel"></button>
+        <button id="unpair-confirm" class="button danger" type="button" data-i18n="optionsUnpair"></button>
+      </div>
+    </dialog>
   </body>
 </html>

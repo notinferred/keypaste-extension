@@ -19,7 +19,7 @@ kpxcFill.partFor = function(combination) {
 
 // The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept. Gives the
 // state a list shows when keypaste released nothing, and nothing once filled.
-kpxcFill.fillPicked = async function(combination, uuid) {
+kpxcFill.fillPicked = async function(combination, uuid, { submitUrl = kpxc.submitUrl, listedFor } = {}) {
     if (!combination || !uuid) {
         return 'cannot-fill';
     }
@@ -29,7 +29,7 @@ kpxcFill.fillPicked = async function(combination, uuid) {
         return 'cannot-fill';
     }
 
-    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, part ]);
+    const login = await sendMessage('fill_login', [ uuid, submitUrl, part, ...(listedFor ? [ listedFor ] : []) ]);
     if (login?.uuid !== uuid) {
         return login?.locked ? 'locked' : 'not-filled';
     }
@@ -75,15 +75,22 @@ kpxcFill.fillContinued = async function(field) {
     return true;
 };
 
-// Picked in the toolbar's login popup, the extension's own page
-kpxcFill.fillFromPopup = async function(uuid) {
+// The form the toolbar popup's Fill fills, and where it posts now.
+kpxcFill.popupForm = function() {
+    const combination = kpxcFields.getCombinationFromAllInputs();
+    return { combination, submitUrl: kpxc.getFormActionUrl(combination) };
+};
+
+// Picked in the toolbar popup, whose list was made for listedFor; without it, the background refuses.
+kpxcFill.fillFromPopup = async function(uuid, listedFor = {}) {
     if (kpxc.combinations.length === 0) {
         logDebug('Error: No login fields on this page.');
         return;
     }
 
     kpxcUserAutocomplete.closeList();
-    const refused = await kpxcFill.fillPicked(kpxcFields.getCombinationFromAllInputs(), uuid);
+    const { combination, submitUrl } = kpxcFill.popupForm();
+    const refused = await kpxcFill.fillPicked(combination, uuid, { submitUrl, listedFor });
     if (refused) {
         kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
     }

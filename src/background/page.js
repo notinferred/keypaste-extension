@@ -8,12 +8,9 @@ const defaultSettings = {
     autoFillRelevantCredential: false,
     autoSubmit: false,
     clearCredentialsTimeout: 10,
-    credentialSorting: SORT_BY_GROUP_AND_TITLE,
     debugLogging: false,
-    showGroupNameInAutocomplete: true,
     showLoginFormIcon: true,
     showNotifications: true,
-    useCompactMode: false,
     useObserver: true,
     usePredefinedSites: true,
 };
@@ -37,11 +34,6 @@ page.manualFill = ManualFill.NONE;
 page.menuContexts = [ 'editable' ];
 page.passwordFilled = false;
 page.settings = Object.freeze({ ...defaultSettings });
-
-page.popupData = {
-    iconType: 'normal',
-    popup: 'popup'
-};
 
 page.initBrowser = async function() {
     page.isFirefox = isFirefox();
@@ -78,15 +70,16 @@ page.clearLogins = async function(tabId) {
 
     tabs.updateTabValues(tabId, {
         credentials: [],
-        loginList: []
+        loginCount: 0
     });
 
     page.currentRequest = {};
     page.passwordFilled = false;
 };
 
-// Clear all logins from all pages and update the content scripts
+// Clear all logins from all pages, the popup among them, and update the content scripts
 page.clearAllLogins = function({ locked } = {}) {
+    browser.runtime.sendMessage({ action: 'logins_cleared' }).catch(() => {});
     page.continuations.clear();
     tabs.tabList.forEach((_tab, key) => {
         page.clearCredentials(Number(key), true, { locked });
@@ -133,6 +126,56 @@ page.listLogins = async function(tab, args = [], sender) {
     return { ...answer, site: answer.site || new URL(request.url).hostname };
 };
 
+// Whether a message came from the toolbar popup, by the browser's word for its sender, which no page or content script can give.
+const isFromPopup = (sender) => sender?.url === browser.runtime.getURL('popups/popup.html');
+
+// How long the popup's list waits for a page to say where its login form posts, since a hung page never does.
+const FORM_ANSWER_MS = 1000;
+
+// Where a form posts when that is another origin than its page's, and otherwise ''.
+const otherFormOrigin = function(submitUrl, pageOrigin) {
+    const origin = /^https?:/.test(submitUrl ?? '') ? originOf(submitUrl) : '';
+    return origin === pageOrigin ? '' : origin;
+};
+
+/**
+ * What the popup's list is for: the tab's address, as the browser gives it, and where the login form the popup would fill posts, one
+ * that posts elsewhere before any other. The forms are those of the frames of the tab's origin, since the list is of its logins.
+ * @returns {object|null}   { url, submitUrl, listedFor: { origin, formOrigin } }, or null for a page that is no website
+ */
+const popupRequestOf = async function(tabId) {
+    const url = await browser.tabs.get(tabId).then(found => found?.url).catch(() => undefined);
+    if (!/^https?:/.test(url ?? '')) {
+        return null;
+    }
+
+    const origin = originOf(url);
+    const frames = await browser.webNavigation.getAllFrames({ tabId }).catch(() => null) ?? [];
+    const late = new Promise(resolve => setTimeout(resolve, FORM_ANSWER_MS));
+    const submitUrls = (await Promise.all(frames.filter(frame => originOf(frame.url) === origin).map(({ frameId }) =>
+        Promise.race([ late, browser.tabs.sendMessage(tabId, { action: 'get_submit_url' }, { frameId }).catch(() => undefined) ])))).filter(Boolean);
+    const submitUrl = submitUrls.find(found => otherFormOrigin(found, origin)) ?? submitUrls[0];
+    return { url, submitUrl, listedFor: { origin, formOrigin: otherFormOrigin(submitUrl, origin) } };
+};
+
+// The names of the logins of the tab the popup opened over, which only the popup may name, and what they were listed for.
+page.popupLogins = async function(_tab, [ tabId ] = [], sender) {
+    const request = isFromPopup(sender) ? await popupRequestOf(tabId) : null;
+    return request ? { ...await keepass.listLogins({ id: tabId }, [ request.url, request.submitUrl ]), listedFor: request.listedFor } : { state: 'refused' };
+};
+
+// What the popup's list would be for now, which its Fill compares with what it was listed for.
+page.popupListedFor = async function(_tab, [ tabId ] = [], sender) {
+    return (isFromPopup(sender) ? await popupRequestOf(tabId) : null)?.listedFor ?? null;
+};
+
+// The popup's Cancel, for whatever waits on the person in keypaste.
+page.cancelWaiting = async function(tab, _args, sender) {
+    if (isFromPopup(sender)) {
+        await keepass.cancelWaiting(tab);
+    }
+};
+
 // The toolbar popup's Unlock: asks as the page's list does, for the page of the tab it opened over, so keypaste knows which browser asks.
 // keypaste holds a request only for a website, so over any other page, a new tab among them, it is only asked to show its unlock.
 page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
@@ -149,14 +192,24 @@ page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
     return state;
 };
 
-// The one login the person picked in the list, releasing only the parts the page shows when keypaste can.
+// Whether a frame still is what the popup listed its logins for: the tab on the same origin, and its form posting nowhere the list did not say.
+const isStillListedFor = function(request, submitUrl, { origin, formOrigin }) {
+    const formNow = otherFormOrigin(submitUrl, originOf(request.url));
+    return originOf(request.topUrl ?? request.url) === origin && (!formNow || formNow === formOrigin);
+};
+
+// The one login the person picked in the list or, with listedFor, in the popup, releasing only the parts the page shows when keypaste can.
 page.fillLogin = async function(tab, args = [], sender) {
     const request = await requestOf(tab, sender);
     if (!request) {
         return {};
     }
 
-    const [ uuid, submitUrl, fill ] = args;
+    const [ uuid, submitUrl, fill, listedFor ] = args;
+    if (listedFor && !isStillListedFor(request, submitUrl, listedFor)) {
+        return {};
+    }
+
     const login = await keepass.getLogin(tab, [ request.url, submitUrl, uuid, { fill, topUrl: request.topUrl } ]);
     page.keepContinuation(tab, login, [ fill ?? FillPart.BOTH ]);
     return login;
@@ -609,7 +662,7 @@ page.fillTotp = async function(tab, args = [], sender) {
     return code;
 };
 
-// The sites where the person chose Never for this site, each with when, kept in the extension and listed on its options page.
+// The sites where the person chose Never for this site, each with when, kept in the extension and listed on its settings page.
 page.getNeverSites = async function() {
     const { neverSave = [] } = await browser.storage.local.get({ neverSave: [] });
     // Entries kept before the list held registrable domains name a full host, which this moves to its domain.
@@ -709,8 +762,10 @@ const hostOf = function(url) {
     }
 };
 
-page.openKeypaste = async function(tab, args = []) {
-    return await keepass.openKeypaste(tab, args);
+// The popup names the tab it opened over, since the background may have last seen another window's.
+page.openKeypaste = async function(tab, args = [], sender) {
+    const [ what, vault, tabId ] = args;
+    return await keepass.openKeypaste(isFromPopup(sender) && tabId ? { id: tabId } : tab, [ what, vault ]);
 };
 
 page.getLoginId = async function(tab, returnSingle = true) {
@@ -751,10 +806,6 @@ page.setAutoSubmitPerformed = async function(tab) {
 };
 
 // Returns login list for the extension popup
-page.getLoginList = async function(tab) {
-    return tabs.getTabFromId(tab.id)?.loginList ?? [];
-};
-
 // Whether the asking frame may ask keypaste at all: the tab's own origin, or, when keypaste decides frames, an https frame that is not sandboxed.
 page.isIframeAllowed = async function(tab, args = [], sender) {
     return await freshRequestOf(tab, sender) !== null;

@@ -3,10 +3,6 @@
 const EXTENSION_NAME = 'keypaste';
 
 // Credential sorting options
-const SORT_BY_TITLE = 'sortByTitle';
-const SORT_BY_USERNAME = 'sortByUsername';
-const SORT_BY_GROUP_AND_TITLE = 'sortByGroupAndTitle';
-const SORT_BY_GROUP_AND_USERNAME = 'sortByGroupAndUsername';
 const SORT_BY_MATCHING_CREDENTIALS_SETTING = 'sortByMatchingCredentials';
 const SORT_BY_RELEVANT_ENTRY = 'sortByRelevantEntry';
 
@@ -214,6 +210,14 @@ const continuesOn = function(host, site) {
     const lowered = host.toLowerCase();
     return lowered === site || lowered.endsWith(`.${site}`);
 };
+
+// How many letters of a username the narrowest list has room for, and whether two may read the same once cut short.
+const SURE_TO_SHOW = 20;
+const beginAlike = (name, other) => name.slice(0, SURE_TO_SHOW) === other.slice(0, SURE_TO_SHOW);
+
+// A website's content script reaches the extension's pages too: its sender has a tab, or the website's address where the site's page is in none. A browser
+// may give the background's own messages no address.
+const isFromBackground = ({ id, tab, url } = {}) => id === browser.runtime.id && !tab && (!url || url.startsWith(browser.runtime.getURL('')));
 
 // Exports for tests
 if (typeof module === 'object') {
