@@ -88,7 +88,7 @@ const showStatus = async function(status, problem = '') {
         show({ detail: tr('popupGettingStartedText'), text: tr('errorNotConnected'), action: tryAgain });
     } else if (status.keypasteRunning === false) {
         // One keypaste could not open is opened by hand.
-        show({ detail: tr('popupLoginsOnceRunning'), text: tr('popupNotRunning'), action: problem ? tryAgain : [ tr('loginListOpenKeypaste'), unlock ] });
+        show({ detail: tr('popupLoginsOnceRunning'), text: tr('popupNotRunning'), action: popup.askedToOpen ? tryAgain : [ tr('loginListOpenKeypaste'), unlock ] });
     } else if (status.databaseClosed && status.paired !== false) {
         show({ problem, detail: tr('popupLoginsOnceUnlocked'), text: tr('loginListKeypasteLocked'), icon: 'lock', action: [ tr('popupUnlock'), unlock ] });
     } else if (status.databaseClosed || !status.configured) {
@@ -412,6 +412,7 @@ const unlock = async function() {
     }
 
     popup.unlocking = true;
+    popup.askedToOpen = true;
     const state = await ask('unlock_keypaste', [ popup.tab?.id ].filter(Boolean)).catch(() => undefined).finally(() => (popup.unlocking = false));
     // keypaste gives no reason: the person closed its unlock, or it still holds an earlier request, one cancelled here among them. Over a
     // page that is no website it was only asked to show its unlock.

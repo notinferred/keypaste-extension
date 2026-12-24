@@ -406,7 +406,8 @@ test('Unlock asks for the tab the popup opened over and keeps it open, and Lock 
 });
 
 test('Open keypaste in the popup asks for a closed keypaste once, then leaves opening it to the person', async ({ page }) => {
-    await openPopup(page, { get_status: STATUS({ associated: false, databaseClosed: true, keypasteRunning: false }), unlock_keypaste: 'locked' });
+    await openPopup(page, { get_status: STATUS({ associated: false, databaseClosed: true, keypasteRunning: false }), unlock_keypaste: 'disconnected' });
+    await expect(action(page)).toHaveText(message('loginListOpenKeypaste'));
     await action(page).click();
     await expect(action(page)).toHaveText(message('popupReloadButton'));
     await expect(strip(page)).toHaveText(message('popupNotRunning'));

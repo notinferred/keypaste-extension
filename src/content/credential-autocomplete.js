@@ -212,10 +212,8 @@ class CredentialAutocomplete extends Autocomplete {
         const vaults = new Set(this.elements.map(entry => entry.vault).filter(Boolean));
         const rows = [ { kind: 'title', text: answer.site || tr('popupTitle'), count: answer.state === 'unlocked' ? this.elements.length : 0 } ];
 
-        if (answer.state === 'unlocking') {
-            rows.push({ kind: 'status', icon: 'lock', text: tr('unlockingInKeypaste') });
-        } else if (answer.state === 'opening') {
-            rows.push({ kind: 'status', icon: 'lock', text: tr('openingKeypaste') });
+        if ([ 'unlocking', 'opening' ].includes(answer.state)) {
+            rows.push({ kind: 'status', icon: 'lock', text: tr(answer.state === 'opening' ? 'openingKeypaste' : 'unlockingInKeypaste') });
             return rows;
         }
 

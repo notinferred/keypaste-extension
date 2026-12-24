@@ -129,16 +129,6 @@ const withReach = function(answer) {
     return answer.state === 'disconnected' && keepassClient.nativePort ? { ...answer, state: 'not-answering' } : answer;
 };
 
-// Asks for the person's press on Unlock or Open keypaste, which may have opened a closed keypaste without unlocking it: that is then locked.
-const askedToUnlock = async function(tab, options, asking) {
-    const answer = await asking;
-    if (options?.unlock && answer.state === 'locked' && !keepass.isKeypasteRunning) {
-        await keepass.getDatabaseHash(tab);
-    }
-
-    return withReach(answer);
-};
-
 // The names of the page's logins, the site taken from the browser's tab and never from the page.
 page.listLogins = async function(tab, args = [], sender) {
     const request = await freshRequestOf(tab, sender);
@@ -147,8 +137,8 @@ page.listLogins = async function(tab, args = [], sender) {
     }
 
     const [ submitUrl, options ] = args;
-    const answer = await askedToUnlock(tab, options, keepass.listLogins(tab, [ request.url, submitUrl, request.topUrl, options ]));
-    return { ...answer, site: answer.site || new URL(request.url).hostname, otherSite: Boolean(request.topUrl) };
+    const answer = await keepass.listLogins(tab, [ request.url, submitUrl, request.topUrl, options ]);
+    return { ...withReach(answer), site: answer.site || new URL(request.url).hostname, otherSite: Boolean(request.topUrl) };
 };
 
 // Whether a message came from the toolbar popup, by the browser's word for its sender, which no page or content script can give.
@@ -376,7 +366,7 @@ page.generatePassword = async function(tab, args = [], sender) {
     }
 
     const [ rules, settings, options ] = args;
-    return await askedToUnlock(tab, options, keepass.generatePassword(tab, [ url, rules, settings, options ]));
+    return withReach(await keepass.generatePassword(tab, [ url, rules, settings, options ]));
 };
 
 // The person applied or copied a password keypaste holds for the page, so keypaste keeps it before it goes anywhere.

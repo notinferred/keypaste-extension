@@ -124,6 +124,8 @@ for (const [ when, locked ] of [ [ 'started locked', true ], [ 'locked while thi
         await pressUnlock(page);
         await expect.poll(async () => (await state(bg)).held.length).toBe(1);
         await expect(list(page)).toContainText(message('unlockingInKeypaste'));
+        await expect(list(page)).not.toContainText(message('errorNotConnected'));
+        await expect(list(page).getByRole('button')).toHaveCount(0);
         expect(await page.evaluate(() => document.activeElement?.id)).toBe('username');
 
         await bg.evaluate(() => unlockApp());
@@ -149,6 +151,8 @@ test('Open keypaste in the list opens a closed keypaste, which shows the logins 
     await page.getByRole('button', { name: message('loginListOpenKeypaste'), exact: true }).click();
     await expect.poll(async () => (await state(bg)).held).toEqual([ { id: 'Chrome', url: URL_ } ]);
     await expect(list(page)).toContainText(message('openingKeypaste'));
+    await expect(list(page)).not.toContainText(message('errorNotConnected'));
+    await expect(list(page).getByRole('button')).toHaveCount(0);
     await bg.evaluate(() => unlockApp());
     await expect.poll(() => wordsIn(list(page))).toContain('dana');
     await expect(page.locator('#username')).toHaveValue('');
