@@ -391,11 +391,20 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
         return null;
     }
 
+    const moved = page.hasMoved(submitted, tab, sender);
+    // A login typed on one address must not replace another's from here, so an update or a choice waits for the address it was typed on.
+    if (moved && offer.offer !== 'save') {
+        return null;
+    }
+
     submitted.shown++;
     // On another address of the site, the bar names the one the login was typed on, which it is saved for.
-    const typedOn = originOf(tab.url) === originOf(submitted.url) ? '' : new URL(submitted.url).host;
-    return typedOn ? { ...offer, site: typedOn, typedOn: typedOn } : offer;
+    const typedOn = new URL(submitted.url).host;
+    return moved ? { ...offer, site: typedOn, typedOn: typedOn } : offer;
 };
+
+// Whether a page of the tab is on another origin than the one the login was typed on, by the browser's word for tab and page.
+page.hasMoved = (submitted, tab, sender) => [ tab?.url, sender?.url ].some(url => url !== undefined && originOf(url) !== originOf(submitted.url));
 
 // The offer for a submitted login, as the bar is given it: never its password.
 page.offerFor = async function(tab, submitted) {
@@ -537,7 +546,7 @@ const saveOfferFor = function(submitted, answer) {
  * The person's answer in the bar: save, update or choose write through keypaste, not-now drops the login, never adds the site to
  * the never list. The submitted password is dropped whatever the answer.
  */
-page.answerSaveOffer = async function(tab, args = []) {
+page.answerSaveOffer = async function(tab, args = [], sender) {
     const [ id, answer ] = args;
     const submitted = page.heldLogin(tab?.id);
     if (!submitted || submitted.id !== id) {
@@ -550,7 +559,12 @@ page.answerSaveOffer = async function(tab, args = []) {
         return { state: 'done', written: 'none' };
     }
 
-    if (![ 'save', 'update', 'choose' ].includes(answer) || (answer === 'update' && submitted.offer !== 'update')) {
+    const writes = [ 'save', 'update', 'choose' ].includes(answer);
+    if (writes && page.hasMoved(submitted, tab, sender) && (answer !== 'save' || submitted.offer !== 'save')) {
+        return { state: 'refused' };
+    }
+
+    if (!writes || (answer === 'update' && submitted.offer !== 'update')) {
         return { state: 'done', written: 'none' };
     }
 

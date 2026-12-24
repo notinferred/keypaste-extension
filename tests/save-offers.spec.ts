@@ -786,20 +786,35 @@ test('A login is looked up for the address it was typed on, though the first pag
     expect(await r.bg.evaluate(() => window.asked)).toEqual([ `${ACCOUNTS}/` ]);
 });
 
-test('A password change that moves to another address of its site is updated for the address it was typed on, which a long username leaves in view', async ({ context }) => {
-    const name = `${'dana'.repeat(20)}@example.com`;
-    const body = `<form action="${HOME}/welcome"><input id="user" autocomplete="username" ${F}><input id="old" type="password" autocomplete="current-password" ${F}>
-        <input id="new" name="new" type="password" autocomplete="new-password" ${F}><button id="go">Change password</button></form>`;
-    const r = await start(context, { [`${ACCOUNTS}/`]: { body }, [`${HOME}/welcome`]: DONE }, { logins: [ name ] });
-    await r.open(`${ACCOUNTS}/`);
-    await fillAll(r.tab, { user: name, old: 'made-up-old', new: 'made-up-new' });
+test('The address a moved login was typed on is shown whole, however long', async ({ context }) => {
+    const long = `https://${'accounts-and-sign-in.'.repeat(5)}site.test`;
+    const r = await start(context, { [`${long}/`]: { body: signIn(`${HOME}/welcome`) }, [`${HOME}/welcome`]: DONE });
+    await r.open(`${long}/`);
+    await r.typeIn();
     await r.tab.locator('#go').click();
-    expect(await r.barAfter()).toBe(message('barUpdate'));
+    expect(await r.barAfter()).toBe(SAVE);
     const address = r.tab.locator('.kpxc-bar__address');
-    await expect(address).toHaveText(message('barTypedOn', [ 'accounts.site.test' ]));
+    await expect(address).toHaveText(message('barTypedOn', [ new URL(long).host ]));
     expect(await address.evaluate(line => line.scrollWidth <= line.clientWidth)).toBe(true);
-    await r.answer(message('barUpdate'));
-    await expect.poll(() => r.bg.evaluate(() => window.written.map(args => args[1]))).toEqual([ `${ACCOUNTS}/` ]);
+});
+
+test('A login typed on a sibling address never updates the real one from the page it moves to, only where it was typed', async ({ context }) => {
+    const evil = 'https://evil.example.com';
+    const real = 'https://example.com/welcome';
+    const body = `<form action="${real}"><input id="user" autocomplete="username" ${F}><input id="old" type="password" autocomplete="current-password" ${F}>
+        <input id="new" name="new" type="password" autocomplete="new-password" ${F}><button id="go">Change password</button></form>`;
+    const r = await start(context, { [`${evil}/`]: { body }, [real]: DONE }, { logins: [ 'dana' ] });
+    await r.open(`${evil}/`);
+    await fillAll(r.tab, { user: 'dana', old: 'made-up-old', new: 'made-up-new' });
+    await r.tab.locator('#go').click();
+    expect(await r.barAfter()).toBeNull();
+    expect(r.tab.url()).toContain(real);
+    expect(await r.held()).toBe(true);
+
+    await r.open(`${evil}/`);
+    expect(await r.barAfter(1000)).toBe(message('barUpdate'));
+    expect(await r.tab.locator('.kpxc-bar__address').count()).toBe(0);
+    expect(await r.bg.evaluate(() => window.written)).toEqual([]);
 });
 
 test('An offer follows a move to another address of the site and back, which names the site alone again', async ({ context }) => {

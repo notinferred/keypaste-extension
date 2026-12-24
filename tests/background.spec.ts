@@ -316,6 +316,55 @@ test('A login is kept only on https addresses of its own site, and on its exact 
     }
 });
 
+test('On another address of its site a login may only be saved, whatever answer the page sends, and may be updated back where it was typed', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const written = [];
+        const evil = 'https://evil.example.com/';
+        const real = 'https://example.com/';
+        const at = (url) => [ { id: 7, url }, { url, frameId: 0 } ];
+        const take = (url) => page.takeSaveOffer(at(url)[0], [], at(url)[1]);
+        const answer = (url, id, act) => page.answerSaveOffer(at(url)[0], [ id, act ], at(url)[1]);
+        const send = (kind) => {
+            page.lookups.clear();
+            return page.rememberSubmittedLogin(at(evil)[0], [ { username: 'dana', password: 'typed-1', kind } ], at(evil)[1]);
+        };
+        const names = (...logins) => (keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: logins.map((login, i) => ({ login, name: 'App', uuid: `uuid-${i}` })) }));
+        keepass.writeLogin = async (tab, args) => (written.push([ args[1], args[3].answer ]), { state: 'done', written: 'saved', uuid: 'uuid-9' });
+        const results = {};
+
+        for (const [ name, logins ] of [ [ 'update', [ 'dana' ] ], [ 'choose', [ 'dana', 'sam' ] ] ]) {
+            names(...logins);
+            for (const act of [ 'update', 'choose', 'save' ]) {
+                await send('change');
+                const moved = await take(real);
+                const back = await take(evil);
+                results[`${name} answered ${act}`] = [ moved, back?.offer, (await answer(real, back?.id, act)).state, page.submittedLogins.has(7) ];
+            }
+        }
+        const refused = written.splice(0);
+
+        names();
+        for (const act of [ 'update', 'choose', 'save' ]) {
+            await send('new');
+            const moved = await take(real);
+            results[`save answered ${act}`] = [ moved?.offer, (await answer(real, moved?.id, act)).state ];
+        }
+        const saved = written.splice(0);
+
+        names('dana');
+        await send('change');
+        await take(real);
+        results.back = (await answer(evil, (await take(evil))?.id, 'update')).state;
+        return { results, refused, saved, updated: written };
+    });
+    const refusedFor = (offer: string) => Object.fromEntries([ 'update', 'choose', 'save' ].map(act => [ `${offer} answered ${act}`, [ null, offer, 'refused', false ] ]));
+    expect(result.results).toEqual({ ...refusedFor('update'), ...refusedFor('choose'),
+        'save answered update': [ 'save', 'refused' ], 'save answered choose': [ 'save', 'refused' ], 'save answered save': [ 'save', 'done' ], back: 'done' });
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([ [ 'https://evil.example.com/', 'save' ] ]);
+    expect(result.updated).toEqual([ [ 'https://evil.example.com/', 'update' ] ]);
+});
+
 test('Offering a login again never lengthens its two minutes', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
         const written = [];
