@@ -122,10 +122,17 @@ test('A click on a key icon the page just moved, or has faded, opens the list an
     await page.evaluate(() => kpxc.updateDatabaseState());
     await iconSettled(page);
 
-    await page.evaluate(() => window.scrollBy(0, 40));
+    // It keeps moving, so the click counts as made on a moved icon however slow the browser is.
+    const moving = await page.evaluate(() => {
+        let step = 1;
+        window.scrollBy(0, 40);
+        return setInterval(() => window.scrollBy(0, step = -step), 100);
+    });
     await iconReady(page).waitFor({ state: 'detached' });
-    await page.locator('.kpxc-username-icon').click();
+    const box = await page.locator('.kpxc-username-icon').boundingBox();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await expect.poll(() => listOpened(page)).toBe(1);
+    await page.evaluate(moving => clearInterval(moving), moving);
     expect(await sentWith(page, 'continue_login')).toEqual([]);
     await expect(page.locator('#password')).toHaveValue('');
 
@@ -1169,7 +1176,11 @@ test('Use fills the new password\'s confirmation and no other field, seen or not
         [ `${fresh}${password('second')}`, 'kept', false ],
         [ `${fresh}<input id="between" ${FIELD}>${password('second')}`, '', false ],
         [ `${fresh}${password('second')}`, '', true ],
-        [ `${fresh}${labelled('second', 'Repeat it')}`, 'typed', true ],
+        [ `${fresh}${labelled('second', 'Repeat it')}`, 'typed', false ],
+        [ `${fresh}${labelled('second', 'Repeat it')}`, '', true ],
+        [ `${fresh}${labelled('second', 'API secret', 'autocomplete="new-password"')}`, 'kept', false ],
+        [ `${labelled('second', 'SMTP password', 'autocomplete="new-password"')}${fresh}`, 'kept', false ],
+        [ `${fresh}${far}${labelled('second', 'Re-enter webhook secret to change it')}`, 'kept', false ],
         [ `${fresh}${far}${labelled('second', 'Confirm password')}`, '', true ],
     ] as const) {
         await loadSite(page, body, { generate_password: { state: 'done', password: 'made-up', generated: 'g' }, keep_draft: { state: 'done', written: 'drafted' } });
@@ -1180,6 +1191,20 @@ test('Use fills the new password\'s confirmation and no other field, seen or not
         await expect(page.locator('#fresh')).toHaveValue('made-up');
         await expect.poll(() => sentWith(page, 'keep_draft')).toHaveLength(1);
         expect((await inputValues(page)).second, body).toBe(taken ? 'made-up' : value);
+    }
+});
+
+test('The shortcut in a field marked, named or labelled as a new password gives it no saved one, whatever else its form holds', async ({ page }) => {
+    const marked = (id: string, label: string) => labelled(id, label, 'autocomplete="new-password"');
+    for (const [ body, asked ] of [
+        [ `${marked('one', 'New password')}${marked('two', 'Confirm password')}${marked('asked', 'New PIN')}${marked('four', 'Confirm PIN')}`, 'asked' ],
+        [ `<form>${marked('one', 'Password')}${marked('two', 'Confirm password')}${marked('asked', 'Backup PIN')}</form>`, 'asked' ],
+        [ `<form>${labelled('asked', 'New master password')}</form>`, 'asked' ],
+        [ `<form>${labelled('asked', 'Your new login password')}</form>`, 'asked' ],
+        [ `<form>${labelled('asked', 'Password (new)')}</form>`, 'asked' ],
+    ]) {
+        await loadSite(page, body);
+        expect(await page.evaluate(id => kpxcNewPassword.takesLogin(document.getElementById(id), { asked: true }), asked), body).toBe(false);
     }
 });
 

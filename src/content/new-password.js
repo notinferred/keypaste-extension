@@ -58,24 +58,21 @@ kpxcNewPassword.passwordFields = function(field) {
         const beside = inputs[inputs.indexOf(input) + step];
         return seen.includes(beside) && kpxcNewPassword.isUnlabelled(beside);
     });
-    return passwords.filter(input => seen.includes(input) || isMarkedNew(input) || says(input, NEW_WORDS) || says(input, REPEAT_WORDS)
+    return passwords.filter(input => seen.includes(input) || isMarkedNew(input) || saysNew(input) || says(input, REPEAT_WORDS)
         || kpxcNewPassword.isUnlabelled(input) && isBesideSeen(input) && isReachable(input));
 };
 
-// Whether a field a generated password asked for in its repeat goes in too: named or marked as new, or holding nothing of its own.
-kpxcNewPassword.isRepeated = (field) => isMarkedNew(field) || says(field, NEW_WORDS) || !field.value;
-
 /**
- * Whether a field repeats the new password of the one before it, and so takes the generated one too: marked as new, named as its repeat
- * or as new, or right after it and saying nothing, while it holds nothing of its own.
+ * Whether a field repeats the new password of the one before it, and so may take the generated one too: marked as new, named as its
+ * repeat or as new, or right after it and saying nothing.
  */
 kpxcNewPassword.repeats = function(field, first) {
-    if (isMarkedNew(field) || says(field, NEW_WORDS) || says(field, REPEAT_WORDS)) {
+    if (isMarkedNew(field) || saysNew(field) || says(field, REPEAT_WORDS)) {
         return true;
     }
 
     const inputs = Array.from(first.getRootNode().querySelectorAll('input')).filter(input => input.getLowerCaseAttribute('type') !== 'hidden');
-    return kpxcNewPassword.isUnlabelled(field) && inputs[inputs.indexOf(first) + 1] === field && [ '', first.value ].includes(field.value);
+    return kpxcNewPassword.isUnlabelled(field) && inputs[inputs.indexOf(first) + 1] === field;
 };
 
 const autocompleteOf = (input) => input.getLowerCaseAttribute('autocomplete') ?? '';
@@ -159,6 +156,9 @@ const NEW_WORDS = /\bnew\s*(pass|pwd|pw\b|pin\b)|\b(pass\w*?|pwd|pw|pin)\s?new\d
 const REPEAT_WORDS = /\b(confirm|repeat|re.?(type|enter)|again|verif)/i;
 
 const says = (input, words) => [ ...kpxcCodeFields.namesOf(input), ...kpxcCodeFields.labelsOf(input) ].some(text => words.test(text));
+// A label says so with a word between too, which a field's own name does not: new_login_password may be a sign-in's.
+const NEW_LABEL = /\bnew\s+(master|log.?in|account|admin)\s+(pass|pin\b)|\bpass\w*\W+new\W*$/i;
+const saysNew = (input) => says(input, NEW_WORDS) || kpxcCodeFields.labelsOf(input).some(text => NEW_LABEL.test(text));
 
 // Whether what a field shows beside it says nothing, or just "password".
 kpxcNewPassword.isUnlabelled = (input) => kpxcCodeFields.labelsOf(input).every(text => /^\W*((pass(word|code)?|pwd|pin)\W*)?$/i.test(text));
@@ -175,13 +175,13 @@ const currentAmong = function(fields) {
     }
 
     const candidates = marked.length > 0 ? marked : fields.filter(input => !isMarkedNew(input));
-    const named = candidates.filter(input => says(input, CURRENT_WORDS) && !says(input, NEW_WORDS));
+    const named = candidates.filter(input => says(input, CURRENT_WORDS) && !saysNew(input));
     if (named.length > 0) {
         return named.length === 1 ? named[0] : undefined;
     }
 
-    const isPlain = (input) => !isMarkedNew(input) && !says(input, NEW_WORDS) && !says(input, REPEAT_WORDS);
-    const hasNew = fields.some(input => isMarkedNew(input) || (says(input, NEW_WORDS) && !says(input, REPEAT_WORDS)));
+    const isPlain = (input) => !isMarkedNew(input) && !saysNew(input) && !says(input, REPEAT_WORDS);
+    const hasNew = fields.some(input => isMarkedNew(input) || (saysNew(input) && !says(input, REPEAT_WORDS)));
     return marked.length === 0 && hasNew && isPlain(fields[0]) && !fields.slice(1).some(isPlain) ? fields[0] : undefined;
 };
 
@@ -193,7 +193,7 @@ kpxcNewPassword.formOf = function(field) {
     const form = readForm(kpxcNewPassword.passwordFields(field));
     const [ only ] = form.fields;
     // A page may ask for the new password alone, with its confirmation still to come.
-    return form.kind === 'login' && only && !currentAmong(form.fields) && says(only, NEW_WORDS) ? { kind: 'new', fields: form.fields, newField: only } : form;
+    return form.kind === 'login' && only && !currentAmong(form.fields) && saysNew(only) ? { kind: 'new', fields: form.fields, newField: only } : form;
 };
 
 const readForm = function(fields) {
@@ -280,11 +280,11 @@ kpxcNewPassword.takesLogin = function(field, { asked = false } = {}) {
     }
 
     const current = currentAmong(fields);
-    if (current || says(field, NEW_WORDS)) {
+    if (current || saysNew(field)) {
         return current === field;
     }
 
-    return fields.length === 1 || (asked && !kpxcNewPassword.isNewPasswordField(field));
+    return fields.length === 1 || (asked && !isMarkedNew(field) && !says(field, REPEAT_WORDS) && !kpxcNewPassword.isNewPasswordField(field));
 };
 
 // Whether a field takes a new password, which keypaste's key icon offers to generate.

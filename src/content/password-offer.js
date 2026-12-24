@@ -23,11 +23,11 @@ class PasswordOffer extends Autocomplete {
     }
 
     // The fields Use fills: the one asked in, with its confirmation or the new password it repeats, where the page shows neither as text
-    // and each is one, since another field holding something of the person's may stand beside it.
+    // and the other holds nothing of its own, since sites mark unrelated secrets as new passwords too.
     formFor(field) {
         const { newField, confirmField } = kpxcNewPassword.formOf(field);
         const isPair = [ newField, confirmField ].every(input => input?.getLowerCaseAttribute('type') === 'password') && kpxcNewPassword.repeats(confirmField, newField);
-        const takesBoth = isPair && (field === newField || kpxcNewPassword.isRepeated(newField));
+        const takesBoth = isPair && [ '', field.value ].includes((field === newField ? confirmField : newField).value);
         return takesBoth ? { newField, confirmField } : { newField: field };
     }
 
