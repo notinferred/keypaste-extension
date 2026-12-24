@@ -230,13 +230,13 @@ keepassClient.buildRequest = function(action, encrypted, nonce, clientID, trigge
     return request;
 };
 
-keepassClient.sendMessage = async function(kpAction, tab, messageData, nonce, enableTimeout = false, triggerUnlock = false) {
+keepassClient.sendMessage = async function(kpAction, tab, messageData, nonce, enableTimeout = false, triggerUnlock = false, timeoutValue = undefined) {
     const request = keepassClient.buildRequest(kpAction, keepassClient.encrypt(messageData, nonce), nonce, keepass.clientID, triggerUnlock);
     if (messageData.requestID) {
         request['requestID'] = messageData.requestID;
     }
 
-    const response = await keepassClient.sendNativeMessage(request, enableTimeout);
+    const response = await keepassClient.sendNativeMessage(request, enableTimeout, timeoutValue);
     const incrementedNonce = keepassClient.incrementedNonce(nonce);
 
     return keepassClient.handleResponse(response, incrementedNonce, tab);
