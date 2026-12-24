@@ -115,7 +115,7 @@ const freshRequestOf = async function(tab, sender) {
         return request;
     }
 
-    await keepass.testAssociation(tab, [ true ]);
+    await keepass.testAssociation(tab, [ true, LIST_TIMEOUT_MS ]);
     return await requestOf(tab, sender);
 };
 

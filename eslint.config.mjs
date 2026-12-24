@@ -68,6 +68,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             keepass: "readonly",
             keepassClient: "readonly",
             kpActions: "readonly",
+            LIST_TIMEOUT_MS: "readonly",
             kpErrors: "readonly",
             kpxc: "readonly",
             kpxcAssert: "readonly",

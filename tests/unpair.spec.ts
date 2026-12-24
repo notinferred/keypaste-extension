@@ -7,7 +7,7 @@ const ASKED = [ { id: 'Chrome on laptop', created: 1 } ];
 
 /**
  * The whole background over a keypaste that speaks the sealed protocol. window.ask sends a message as a sender would, window.seen
- * holds each request keypaste got, window.hold names an action it answers only at window.release(), window.mute one it never answers, and storage writes land late, in order.
+ * holds each request keypaste got, window.hold names an action it answers only at window.release(), window.mute one it never answers, window.slowness how many ms an answer takes, and storage writes land late, in order.
  */
 const startBackground = async (page: Page, { locked = false, paired = true } = {}) => {
     await page.route('https://background.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Background</title>' }));
@@ -67,7 +67,7 @@ const startBackground = async (page: Page, { locked = false, paired = true } = {
                     } else if (window.locked) {
                         send({ action: request.action, error: 'locked', errorCode: '1', keypaste: 'locked' });
                     } else {
-                        setTimeout(() => open && answer(), 5);
+                        setTimeout(() => open && answer(), window.slowness ?? 5);
                     }
                 },
             };
@@ -346,6 +346,19 @@ for (const mute of [ 'change-public-keys', 'get-databasehash', 'test-associate' 
         expect(hung).toEqual([]);
     });
 }
+
+test('A keypaste slow to answer still lists a page\'s logins, then and after', async ({ page }) => {
+    await startBackground(page);
+    const states = await page.evaluate(async (SITE) => {
+        await keepass.reconnect();
+        window.slowness = 700;
+        const slow = await window.ask('list_logins', SITE, [ '', {} ]);
+        window.slowness = 5;
+        await new Promise(resolve => setTimeout(resolve, 800));
+        return [ slow.state, (await window.ask('list_logins', SITE, [ '', {} ])).state ];
+    }, SITE);
+    expect(states).toEqual([ 'unlocked', 'unlocked' ]);
+});
 
 test('A reconnect that finds keypaste locked tells the popup its logins may no longer be shown, and one that finds it open does not', async ({ page }) => {
     await startBackground(page);

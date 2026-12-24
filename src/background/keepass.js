@@ -68,7 +68,7 @@ keepass.ask = async function(kpAction, tab, messageData, triggerUnlock = false) 
 keepass.listLogins = async function(tab, args = []) {
     try {
         const [ url, submitUrl, topUrl, { askTrust = true, unlock = false } = {} ] = args;
-        const associated = unlock || await keepass.testAssociation(tab, [ true ]);
+        const associated = unlock || await keepass.testAssociation(tab, [ true, LIST_TIMEOUT_MS ]);
         if (!associated || !unlock && !keepass.isConnected) {
             return { state: !keepass.isKeypasteAvailable ? 'disconnected' : keepass.isDatabaseClosed ? 'locked' : 'unpaired' };
         }
@@ -472,8 +472,8 @@ keepass.testAssociation = async function(tab, args = []) {
     keepass.clearErrorMessage(tab);
 
     try {
-        const [ enableTimeout = false ] = args;
-        const dbHash = await keepass.getDatabaseHash(tab, [ enableTimeout ]);
+        const [ enableTimeout = false, timeoutValue ] = args;
+        const dbHash = await keepass.getDatabaseHash(tab, [ enableTimeout, false, timeoutValue ]);
         if (!dbHash) {
             return false;
         }
@@ -508,7 +508,7 @@ keepass.testAssociation = async function(tab, args = []) {
             version: browser.runtime.getManifest().version
         };
 
-        const response = await keepassClient.sendMessage(kpAction, tab, messageData, nonce, enableTimeout);
+        const response = await keepassClient.sendMessage(kpAction, tab, messageData, nonce, enableTimeout, false, timeoutValue);
         keepass.features = featuresOf(response);
         if (response?.checkUpdate === 'true' && await keepass.updateCheckDue()) {
             keepass.checkForUpdate();
@@ -537,6 +537,8 @@ keepass.testAssociation = async function(tab, args = []) {
 
 // How long keypaste has to answer a new connection.
 const KEY_EXCHANGE_TIMEOUT_MS = 1500;
+// How long a list the person asked for waits on a keypaste that is slow to answer.
+const LIST_TIMEOUT_MS = 3000;
 
 keepass.getDatabaseHash = async function(tab, args = []) {
     if (!keepass.isConnected && !keepass.keyExchange) {
