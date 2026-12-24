@@ -2,15 +2,17 @@
 
 // Words that make a field a one-time code's, read from its names, labels and hints split into words, so mfaCode, mfa_code and
 // "MFA code" read alike.
-const CODE_WORDS = /one.?time|\botp\b|\botc\b|2fa|\btfa\b|two.?factor|2.?step|totp|\bmfa\b|verification.?(code|pin)|verify.?code|auth(entication|enticator)?.?code|passcode|log.?in.?code|sign.?in.?code|security.?key.?code|\bidv.?pin\b|\b2fpin\b/i;
+const CODE_WORDS = /one.?time|\botp\b|\b(otp|sms).?code\b|\botc\b|2fa|\btfa\b|two.?factor|2.?step|totp|\bmfa\b|verification.?(code|pin)|verify.?code|auth(entication|enticator)?.?code|passcode|log.?in.?code|sign.?in.?code|security.?key.?code|\bidv.?pin\b|\b2fpin\b/i;
 // Words that say only "code", as Microsoft's (otc, "Code") and Nextcloud's (challenge) sign-ins do: a code field's only when the
 // field is also shaped as one, numeric or limited to a code's length.
 const BARE_CODE_WORDS = /\b(code|challenge|token|pin)\b/i;
-// Words that make a field some other code's.
-const OTHER_CODE_WORDS = /\b(bank|bar|coupon|post(al)?|user(name)?|zip|promo(tional)?|discount|gift|voucher|invite|invitation|referral|country|area|currency|language|captcha|comment|author|error)\b|(en|de)cod(e|ed|er|ing)\b/i;
+// Words that make a field some other code's. A user's code is one, but a site's form may name each field after the user it signs in.
+const OTHER_CODE_WORDS = /\b(bank|bar|coupon|post(al)?|username|zip|promo(tional)?|discount|gift|voucher|invite|invitation|referral|country|area|currency|language|captcha|comment|author|error)\b|(en|de)cod(e|ed|er|ing)\b|\bcard.?(code|number|security|verification)|\b(cvv|cvc|cvn)|\buser\b(?!\W?(one.?time|t?otp\b|2fa|tfa|mfa|two.?factor))/i;
 const CODE_FIELD_TYPES = [ 'text', 'tel', 'number', null, undefined ];
 // The lengths a field may be limited to and hold a code: Steam's five characters up to ten.
 const CODE_LENGTH = { min: 5, max: 10 };
+// The longest limit on a text field whose words ask for a one-time code and say "code": some sites leave room to spare, as Amazon's twenty.
+const LONGEST_CODE_LIMIT = 20;
 // How many one-character boxes a site splits a code into.
 const SPLIT_CODE_BOXES = { min: 4, max: 8 };
 
@@ -49,12 +51,13 @@ const isSingleCodeField = function(input) {
     }
 
     const words = kpxcCodeFields.describedAs(input);
+    const type = input.getLowerCaseAttribute('type');
+    const longest = type !== 'password' && CODE_WORDS.test(words) && /\bcode\b/i.test(words) ? LONGEST_CODE_LIMIT : CODE_LENGTH.max;
     const limited = input.maxLength > 0;
-    if ((limited && (input.maxLength < CODE_LENGTH.min || input.maxLength > CODE_LENGTH.max)) || input.readOnly || autocomplete.startsWith('cc-') || OTHER_CODE_WORDS.test(words)) {
+    if ((limited && (input.maxLength < CODE_LENGTH.min || input.maxLength > longest)) || input.readOnly || autocomplete.startsWith('cc-') || OTHER_CODE_WORDS.test(words)) {
         return false;
     }
 
-    const type = input.getLowerCaseAttribute('type');
     if (type === 'password') {
         return ![ 'current-password', 'new-password' ].includes(autocomplete) && CODE_WORDS.test(words);
     }

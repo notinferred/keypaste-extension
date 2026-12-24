@@ -827,3 +827,36 @@ test('A sign-in that becomes a change of password while keypaste is asked gets n
     await expect(page.locator('#username')).toHaveValue('dana');
     expect((await inputValues(page)).one).toBe('');
 });
+
+test('Code fields that allow more characters than a code has, are named inside a site\'s form or run their words together are found', async ({ page }) => {
+    await loadSite(page, `
+        <label>Enter code: <input id="auth-mfa-otpcode" type="tel" name="otpCode" maxlength="20" autocomplete="off" ${FIELD}></label>
+        <input id="sign_in_totp_code" type="password" name="user[totp_code]" maxlength="6" autocomplete="off" ${FIELD}>
+        <input id="user_otp_attempt" name="user[otp_attempt]" ${FIELD}>
+        <input id="joined" name="otpcode" ${FIELD}>
+        <input id="texted" name="smscode" type="tel" ${FIELD}>`);
+    expect(await page.evaluate(() => kpxcCodeFields.find().map(group => group.map(field => field.id)))).toEqual(
+        [ [ 'auth-mfa-otpcode' ], [ 'sign_in_totp_code' ], [ 'user_otp_attempt' ], [ 'joined' ], [ 'texted' ] ]);
+});
+
+test('Postcodes, coupons, card codes, usernames and passwords are not one-time codes', async ({ page }) => {
+    await loadSite(page, `
+        <input name="postcode" type="tel" maxlength="8" ${FIELD}>
+        <input name="user[postcode]" maxlength="8" ${FIELD}>
+        <input name="address[zip_code]" type="tel" maxlength="5" ${FIELD}>
+        <label>Coupon code <input name="code" maxlength="20" ${FIELD}></label>
+        <input name="user[coupon_code]" maxlength="10" ${FIELD}>
+        <input name="promocode" maxlength="20" ${FIELD}>
+        <input name="gift_card_code" type="tel" maxlength="20" ${FIELD}>
+        <input name="cvv_code" type="tel" maxlength="5" ${FIELD}>
+        <input name="cvc" type="tel" maxlength="5" ${FIELD}>
+        <label>Card security code <input name="code2" type="tel" ${FIELD}></label>
+        <label>Card verification code <input name="code3" type="tel" ${FIELD}></label>
+        <input name="user[login]" maxlength="20" ${FIELD}>
+        <input name="user_code" maxlength="8" ${FIELD}>
+        <input name="username" placeholder="Username or passcode" ${FIELD}>
+        <input name="user[password]" type="password" maxlength="20" ${FIELD}>
+        <input name="passcode" type="password" maxlength="20" ${FIELD}>
+        <input name="verification_code_notes" maxlength="200" ${FIELD}>`);
+    expect(await page.evaluate(() => [ ...document.querySelectorAll('input') ].filter(field => kpxcCodeFields.isCodeField(field)).map(field => field.name))).toEqual([]);
+});
