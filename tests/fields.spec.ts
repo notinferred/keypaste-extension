@@ -1132,3 +1132,81 @@ test('An Enter held down on the list\'s Unlock button never sends the form', asy
     expect((await sentWith(page, 'list_logins')).at(-1)!.at(-1)).toEqual({ askTrust: true, unlock: true });
     expect(await page.evaluate(() => window.submits)).toBeUndefined();
 });
+
+test('A password joined to its form from outside it is filled, and one whose confirmation is joined so is not', async ({ page }) => {
+    const joined = (id: string) => password(id, 'form="f"');
+    for (const [ body, filled ] of [
+        [ `<form id="f"><input id="username" ${FIELD}></form>${joined('one')}`, 's3cret' ],
+        [ `<form id="f"><button>Go</button></form><input id="username" form="f" ${FIELD}>${joined('one')}`, 's3cret' ],
+        [ `<form id="f"><input id="username" ${FIELD}>${password('one')}</form>${joined('two')}`, '' ],
+    ]) {
+        await loadSite(page, body, CHANGES_FILL);
+        await pickIn(page, 'username');
+        await expect(page.locator('#username')).toHaveValue('dana');
+        expect((await inputValues(page)).one, body).toBe(filled);
+    }
+});
+
+test('Use fills the new password\'s confirmation and no other field, seen or not', async ({ page }) => {
+    const fresh = labelled('fresh', 'New password', 'autocomplete="new-password"');
+    const far = '<div style="height:1500px"></div>';
+    for (const [ body, value, taken ] of [
+        [ `${fresh}${labelled('second', 'API secret')}`, 'kept', false ],
+        [ `${fresh}${labelled('second', 'API secret')}`, '', false ],
+        [ `${fresh}${far}${labelled('second', 'API secret')}`, 'kept', false ],
+        [ `<form>${fresh}<div style="height:0;overflow:hidden">${labelled('second', 'SMTP password')}</div></form>`, 'kept', false ],
+        [ `${fresh}${far}${labelled('second', 'Sign in password')}`, 'kept', false ],
+        [ `${fresh}${password('second')}`, 'kept', false ],
+        [ `${fresh}<input id="between" ${FIELD}>${password('second')}`, '', false ],
+        [ `${fresh}${password('second')}`, '', true ],
+        [ `${fresh}${labelled('second', 'Repeat it')}`, 'typed', true ],
+        [ `${fresh}${far}${labelled('second', 'Confirm password')}`, '', true ],
+    ] as const) {
+        await loadSite(page, body, { generate_password: { state: 'done', password: 'made-up', generated: 'g' }, keep_draft: { state: 'done', written: 'drafted' } });
+        await page.locator('#second').evaluate((input: HTMLInputElement, value) => (input.value = value), value);
+        await page.evaluate(() => kpxcPasswordOffer.open(document.getElementById('fresh')));
+        await settle(page);
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#fresh')).toHaveValue('made-up');
+        await expect.poll(() => sentWith(page, 'keep_draft')).toHaveLength(1);
+        expect((await inputValues(page)).second, body).toBe(taken ? 'made-up' : value);
+    }
+});
+
+test('A second password field the person cannot see or use, and a "new" that is not the password\'s, leave a sign-in filled', async ({ page }) => {
+    const styled = (style: string, rest = '') => `<input type="password" ${rest} style="width:240px;height:28px;${style}">`;
+    for (const trap of [ styled('', 'disabled'), styled('position:absolute;left:9999px'), `<div style="height:0;overflow:hidden">${styled('')}</div>`, styled('position:absolute;clip-path:inset(50%)'),
+        styled('position:absolute;top:0;z-index:-1'), `<details><summary>Change</summary>${styled('')}</details>` ]) {
+        await loadSite(page, `<form><input id="username" ${FIELD}>${password('one')}${trap}</form>`, CHANGES_FILL);
+        await pickIn(page, 'username');
+        await expect(page.locator('#one'), trap).toHaveValue('s3cret');
+    }
+    for (const field of [ labelled('one', 'New York Library password'), labelled('one', 'Password (new member? <a href="#">Join</a>)'), password('one', 'name="new_login_password"') ]) {
+        await loadSite(page, `<form><input id="username" ${FIELD}>${field}</form>`, CHANGES_FILL);
+        await pickIn(page, 'username');
+        await expect(page.locator('#one'), field).toHaveValue('s3cret');
+    }
+});
+
+test('An address that changes only within its origin does not keep a pick from filling', async ({ page }) => {
+    await loadSite(page, SIGN_IN.replace('<form', '<form action="/in?t=0"'), CHANGES_FILL);
+    await page.locator('#username').click();
+    await settle(page);
+    await page.evaluate(() => (document.forms[0].action = '/in?t=1'));
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#username')).toHaveValue('dana');
+    expect((await sentWith(page, 'fill_login'))[0][1]).toBe('https://site.test/in?t=1');
+});
+
+test('A security code longer than a card\'s is a one-time code, and a card\'s or bank\'s number is not', async ({ page }) => {
+    await loadSite(page, [ 'placeholder="Enter security code" maxlength="6"', 'type="tel" placeholder="6-digit security code"', 'placeholder="Code (expiry 10 minutes)" maxlength="6"', 'inputmode="numeric" placeholder="Code from your card reader"',
+        'inputmode="numeric" placeholder="Code on the back of your card"', 'inputmode="numeric" placeholder="Verification code on card"', 'name="cid" inputmode="numeric" placeholder="CID code"', 'inputmode="numeric" placeholder="Debit PIN"',
+        'inputmode="numeric" placeholder="ATM PIN"', 'name="swiftCode" maxlength="8"', 'name="bicCode" maxlength="8"', 'name="ibanCode" maxlength="8"', 'name="routingCode" maxlength="9"' ].map(attributes => `<input ${attributes} ${FIELD}>`).join(''));
+    expect(await page.evaluate(() => [ ...document.querySelectorAll('input') ].map(field => kpxcCodeFields.isCodeField(field)))).toEqual([ ...Array(4).fill(true), ...Array(9).fill(false) ]);
+});
+
+test('A password named new by aria-labelledby gets no saved password', async ({ page }) => {
+    await loadSite(page, `<form><span id="words">New password</span>${password('fresh', 'aria-labelledby="words"')}</form>`, CHANGES_FILL);
+    expect(await page.evaluate(() => kpxcNewPassword.takesLogin(document.getElementById('fresh')))).toBe(false);
+});
