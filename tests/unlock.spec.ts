@@ -222,7 +222,7 @@ test('A click elsewhere while keypaste is still being reached calls the list off
 
     // The fill shortcut goes on to another field only when told nothing was done here.
     await page.evaluate(() => {
-        window.shortcut = kpxcIcons.activate(document.querySelector('#username'), { continuing: true });
+        window.shortcut = kpxcIcons.activate(document.querySelector('#username'), { direct: true });
     });
     await page.mouse.click(700, 550);
     await page.evaluate(() => window.reached());

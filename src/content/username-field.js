@@ -1,8 +1,13 @@
 'use strict';
 
-// The attribute an icon's host carries once a click on it may continue a fill, naming when its showing began, as READY_ATTRIBUTE
+// The attribute an icon's host carries once a click on it may fill, naming when its showing began, as READY_ATTRIBUTE
 // does for the list, so whatever drives the page can wait for it rather than guess.
 const ICON_READY_ATTRIBUTE = 'data-keypaste-icon-ready';
+
+// How long the icons stay watched once the person last did something in the page, and how many are watched all together: with more in
+// the page, one is watched from when the pointer or the focus comes to its field.
+const WATCHED_AFTER_MS = 30 * 1000;
+const MOST_WATCHED = 12;
 
 const kpxcUsernameIcons = {};
 kpxcUsernameIcons.icons = [];
@@ -10,6 +15,7 @@ kpxcUsernameIcons.detectedFields = [];
 
 kpxcUsernameIcons.newIcon = function(field, databaseState = DatabaseState.DISCONNECTED, iconType = kpxcIcons.iconTypes.DEFAULT) {
     kpxcUsernameIcons.icons.push(new UsernameFieldIcon(field, databaseState, iconType));
+    kpxcUsernameIcons.watch();
 };
 
 kpxcUsernameIcons.switchIcon = function(state) {
@@ -80,7 +86,10 @@ UsernameFieldIcon.prototype.watchField = function(field) {
     this.fieldWatch = new AbortController();
     const recheck = () => kpxcIcons.showIfVisible(this);
     for (const event of [ 'focus', 'pointerenter' ]) {
-        field.addEventListener(event, recheck, { signal: this.fieldWatch.signal });
+        field.addEventListener(event, () => {
+            recheck();
+            this.watch();
+        }, { signal: this.fieldWatch.signal });
     }
 
     // Two frames after load, the first layout and paint that follow it have happened.
@@ -138,7 +147,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
         }
 
         e.stopPropagation();
-        iconClicked(field, icon, iconClass.mayContinue(e));
+        iconClicked(field, icon, iconClass.mayFill(e));
     });
 
     icon.addEventListener('mousedown', ev => ev.stopPropagation());
@@ -156,57 +165,48 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
 };
 
 /**
- * A click on the key icon can continue a fill with no list, so it counts as a pick on the list does (autocomplete.js): once the
- * icon has been seen, whole and unchanged, LIST_SETTLE_MS, so an icon a page slips under a click already on its way, or reveals
- * just before it, continues nothing, and, where the browser can tell, with nothing of the page's drawn over it. Watching costs the
- * page work, so the icons are watched only while the tab's last fill may continue here.
+ * A click on the icon can fill with no list, so it counts as a pick on the list does (autocomplete.js): once the icon has been seen,
+ * whole and unchanged, LIST_SETTLE_MS, so an icon a page slips under a click already on its way, or reveals just before it, fills
+ * nothing, and, where the browser can tell, with nothing of the page's drawn over it.
  */
 UsernameFieldIcon.prototype.watchPlace = function() {
-    // The icon grows with the page's zoom as its field does, but one the page has blown up or shrunk beyond that continues nothing.
+    // The icon grows with the page's zoom as its field does, but one the page has blown up or shrunk beyond that fills nothing.
     this.sight = new Sight(this.icon, this.shadowRoot.host, { attribute: ICON_READY_ATTRIBUTE, ownSize: false, home: () => kpxcUI.homeOf(this.inputField),
         fits: rect => rect.width >= MIN_ICON_SIZE - 1 && rect.width <= 2 * MAX_ICON_SIZE && isWhollyInWindow(rect) });
-    if (Date.now() < kpxcUsernameIcons.watchedUntil) {
+};
+
+// Watching costs the page work, so an icon the page has scrolled away is not watched.
+UsernameFieldIcon.prototype.watch = function() {
+    if (this.sight && !this.sight.watching && this.icon.style.display !== 'none') {
         this.sight.start();
-    } else {
-        kpxcUsernameIcons.watchContinuation();
     }
 };
 
 kpxcUsernameIcons.watchedUntil = 0;
 
-kpxcUsernameIcons.asks = 0;
-
-/**
- * Asks how long the tab's last fill may continue on this page, and watches the key icons until then. A new icon shares a question
- * already asked; again, on the background's word that a fill may now continue, asks anew, and only the latest answer counts.
- */
-kpxcUsernameIcons.watchContinuation = function({ again = false } = {}) {
-    if (kpxcUsernameIcons.asking && !again) {
-        return kpxcUsernameIcons.asking;
+// Watches the icons while the person is there: from when they are drawn or the person does anything in the page, for WATCHED_AFTER_MS.
+kpxcUsernameIcons.watch = function() {
+    kpxcUsernameIcons.watchedUntil = Date.now() + WATCHED_AFTER_MS;
+    if (kpxcUsernameIcons.icons.length <= MOST_WATCHED) {
+        kpxcUsernameIcons.icons.forEach(icon => icon.watch());
     }
 
-    const asked = ++kpxcUsernameIcons.asks;
-    kpxcUsernameIcons.asking = sendMessage('continuation_left').then(left => {
-        if (asked !== kpxcUsernameIcons.asks) {
-            return;
-        }
-
-        kpxcUsernameIcons.asking = undefined;
-        clearTimeout(kpxcUsernameIcons.watchTimer);
-        kpxcUsernameIcons.watchedUntil = Date.now() + (left > 0 ? left : 0);
-        const sights = kpxcUsernameIcons.icons.map(icon => icon.sight).filter(Boolean);
-        if (!(left > 0)) {
-            sights.forEach(sight => sight.stop());
-            return;
-        }
-
-        sights.filter(sight => !sight.watching).forEach(sight => sight.start());
-        kpxcUsernameIcons.watchTimer = setTimeout(() => kpxcUsernameIcons.icons.forEach(icon => icon.sight?.stop()), left);
-    });
-    return kpxcUsernameIcons.asking;
+    kpxcUsernameIcons.watchTimer ??= setTimeout(kpxcUsernameIcons.rest, WATCHED_AFTER_MS);
 };
 
-// Puts the icon back on top of top-layer content the page opened after it, in its field's dialog if that is what opened, and has it seen again before a click on it continues.
+kpxcUsernameIcons.rest = function() {
+    const left = kpxcUsernameIcons.watchedUntil - Date.now();
+    kpxcUsernameIcons.watchTimer = left > 0 ? setTimeout(kpxcUsernameIcons.rest, left) : undefined;
+    if (left <= 0) {
+        kpxcUsernameIcons.icons.forEach(icon => icon.sight?.stop());
+    }
+};
+
+for (const event of [ 'pointermove', 'pointerdown', 'keydown', 'focus' ]) {
+    window.addEventListener(event, e => e.isTrusted && kpxcUsernameIcons.watch(), { capture: true, passive: true });
+}
+
+// Puts the icon back on top of top-layer content the page opened after it, in its field's dialog if that is what opened, and has it seen again before a click on it fills.
 UsernameFieldIcon.prototype.raise = function() {
     if (!this.icon || !kpxcFields.popoverSupported || !this.icon.matches(':popover-open')) {
         return;
@@ -218,8 +218,8 @@ UsernameFieldIcon.prototype.raise = function() {
     this.sight.check({ restart: true });
 };
 
-// Whether a trusted click on the icon may continue the tab's last fill; any other click opens the list, where the person picks.
-UsernameFieldIcon.prototype.mayContinue = function(e) {
+// Whether a trusted click on the icon may fill with no list; any other click opens the list, where the person picks.
+UsernameFieldIcon.prototype.mayFill = function(e) {
     return this.sight.watching && this.sight.counts(e);
 };
 
@@ -237,14 +237,14 @@ UsernameFieldIcon.prototype.watchFieldBackground = function(field) {
     }
 };
 
-const iconClicked = async function(field, icon, continuing) {
+const iconClicked = async function(field, icon, direct) {
     if (!kpxcFields.isVisible(field)) {
         icon.parentNode.removeChild(icon);
         return;
     }
 
     // The person's click is the only thing that asks keypaste for this page's logins; the list says if keypaste is locked.
-    await kpxcIcons.activate(field, { continuing });
+    await kpxcIcons.activate(field, { direct });
 };
 
 // A code split into one box per digit has its icon beside its last box, which is too small to hold it.

@@ -75,16 +75,17 @@ kpxcIcons.offerOf = async function(field) {
 };
 
 /**
- * Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes. Continuing,
- * the person clicked keypaste's own key icon or pressed the fill shortcut, and a click that continues the tab's last fill, such as
- * the password page after the username's or the code page after the password's, fills with no list; a click in the field itself,
- * which a page can disguise, only opens the list. Reaching, the fill shortcut chose this frame's first login field, which the
- * person never pointed at, so only the login list may open there and only when keypaste already serves the frame. Says whether it
- * filled or showed anything, or the person called it off.
+ * Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes. Direct, the
+ * person clicked keypaste's own icon or pressed the fill shortcut, which fills with no list where nothing is left to choose: what
+ * continues the tab's last fill, such as the password page after the username's or the code page after the password's, or the page's
+ * one login. A click in the field itself, which a page can disguise, only opens the list. Reaching, the fill shortcut chose this
+ * frame's first login field, which the person never pointed at, so only the login list may open there and only when keypaste already
+ * serves the frame. Says whether it filled or showed anything, or the person called it off.
  */
-kpxcIcons.activate = async function(field, { continuing = false, reaching = false } = {}) {
+kpxcIcons.activate = async function(field, { direct = false, reaching = false } = {}) {
     const asked = kpxcIcons.asked = { field };
     const iconType = kpxcIcons.iconTypeOf(field) ?? await kpxcIcons.offerOf(field);
+    const openSince = direct && kpxc.databaseState === DatabaseState.UNLOCKED ? kpxc.databaseChanges : undefined;
     await kpxc.reconnect();
     // Connecting can wait behind an unlock, and the person may have clicked elsewhere meanwhile. That settles the request: the fill
     // shortcut must not go on to another field.
@@ -92,7 +93,7 @@ kpxcIcons.activate = async function(field, { continuing = false, reaching = fals
         return true;
     }
 
-    if (continuing && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field)) {
+    if (direct && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field)) {
         field.focus();
         return true;
     }
@@ -106,7 +107,7 @@ kpxcIcons.activate = async function(field, { continuing = false, reaching = fals
     } else if (iconType === kpxcIcons.iconTypes.ONE_TIME_CODE) {
         await kpxcCodeAutocomplete.open(field);
     } else {
-        await kpxcUserAutocomplete.open(field);
+        await kpxcUserAutocomplete.open(field, { openSince });
     }
     return true;
 };
@@ -290,8 +291,10 @@ kpxcIcons.updateFromIntersectionObserver = function(iconClass, entries) {
 
         if ((entry.intersectionRatio === 0 && !entry.isIntersecting) || (rect.some(x => x < -10))) {
             iconClass.icon.style.display = 'none';
+            iconClass.sight?.stop();
         } else if (entry.intersectionRatio > 0 && entry.isIntersecting) {
             iconClass.icon.style.display = 'block';
+            kpxcUsernameIcons.watch();
 
             // Wait for possible DOM animations
             setTimeout(() => {

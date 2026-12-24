@@ -78,8 +78,9 @@ class CredentialAutocomplete extends Autocomplete {
 
     // Asks keypaste for the field's logins by name and shows the list beside it, whatever the answer, so its state is always said.
     // Reaching, the fill shortcut chose this frame, which the person never pointed at: keypaste asks no trust, and unless it served
-    // the frame, as it does no frame it refuses and none while it is locked or out of reach, nothing shows. Says whether it showed.
-    async open(field, { reaching = false } = {}) {
+    // the frame, as it does no frame it refuses and none while it is locked or out of reach, nothing shows. With openSince, the change of
+    // keypaste's vaults the person's click on the icon came after, the page's one login is filled at once. Says whether it did anything.
+    async open(field, { reaching = false, openSince } = {}) {
         const opening = this.opening = {};
         const combination = await this.combinationFor(field);
         if (!combination) {
@@ -97,8 +98,22 @@ class CredentialAutocomplete extends Autocomplete {
         }
 
         await this.take(answer);
-        await this.showList(field);
+        if (this.isSettled(combination, openSince)) {
+            fieldMenus().forEach(menu => menu.closeList());
+            await this.fill(field, this.elements[0].uuid);
+        } else {
+            await this.showList(field);
+        }
         return true;
+    }
+
+    // Whether a click on the icon leaves nothing for the person to choose, read or see again: one login, in a field known to take it, with
+    // no warning, no locked vault that may hold another, no other site's frame, and no unlock since the click, as the page may have
+    // changed while the person was in keypaste.
+    isSettled(combination, openSince) {
+        const { state, warning, lockedVaults, otherSite } = this.answer;
+        return openSince !== undefined && openSince === kpxc.databaseChanges && kpxc.databaseState === DatabaseState.UNLOCKED && !combination.asked
+            && state === 'unlocked' && this.elements.length === 1 && !warning && !lockedVaults?.length && !otherSite;
     }
 
     async take(answer) {
@@ -200,11 +215,15 @@ class CredentialAutocomplete extends Autocomplete {
         }
     }
 
-    // Fills the one login picked into the field's form, which keypaste releases at once.
     async pick(uuid) {
         const field = this.input;
-        const { site } = this.answer;
         this.closeList();
+        await this.fill(field, uuid);
+    }
+
+    // Fills one login into the field's form, which keypaste releases at once.
+    async fill(field, uuid) {
+        const { site } = this.answer;
 
         const picked = this.opening = {};
         const combination = await this.combinationFor(field);

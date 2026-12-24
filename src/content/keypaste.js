@@ -18,6 +18,8 @@ kpxc.combinations = [];
 // The names of the logins the last list showed, never a password.
 kpxc.credentials = [];
 kpxc.databaseState = DatabaseState.DISCONNECTED;
+// How often keypaste's vaults may have been locked or unlocked since the page loaded.
+kpxc.databaseChanges = 0;
 kpxc.detectedFields = 0;
 // What keypaste advertised, as the background last heard it.
 kpxc.features = [];
@@ -62,6 +64,7 @@ kpxc.combinationAskedAt = function(field) {
 
 // Switch credentials if database is changed or closed
 kpxc.detectDatabaseChange = async function(response) {
+    kpxc.databaseChanges++;
     kpxc.databaseState = DatabaseState.LOCKED;
     kpxc.clearAllFromPage({ news: response.hash.new !== '' ? DatabaseNews.UNLOCKED : DatabaseNews.UNKNOWN });
     kpxcIcons.switchIcons();
@@ -341,8 +344,8 @@ kpxc.shortcutField = function() {
     return kpxcFields.isVisible(active) && !active.readOnly && !active.disabled ? active : undefined;
 };
 
-// The browser's own shortcut, which the page cannot press, does what a click on the field's key icon does: it continues the tab's
-// last fill there, or opens what the field offers. Reaching, the page's background found no field where the focus is, so this frame's
+// The browser's own shortcut, which the page cannot press, does what a click on the field's icon does: it continues the tab's last fill
+// or fills the page's one login there, or opens what the field offers. Reaching, the page's background found no field where the focus is, so this frame's
 // first login field is used, and a frame keypaste would not fill without asking shows nothing. Says whether it acted.
 kpxc.openFromShortcut = async function(reaching = false) {
     const field = reaching ? kpxc.firstLoginField() : kpxc.shortcutField();
@@ -350,7 +353,7 @@ kpxc.openFromShortcut = async function(reaching = false) {
         return false;
     }
 
-    return await kpxcIcons.activate(field, { continuing: true, reaching: reaching && window.self !== window.top });
+    return await kpxcIcons.activate(field, { direct: true, reaching: reaching && window.self !== window.top });
 };
 
 /**
@@ -408,8 +411,6 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
             kpxc.detectDatabaseChange(req);
         } else if (req.action === 'clear_credentials') {
             kpxc.clearAllFromPage({ news: databaseNewsOf(req.locked) });
-        } else if (req.action === 'continuation_changed') {
-            kpxcUsernameIcons.watchContinuation({ again: true });
         } else if (req.action === 'fill_user_pass_with_specific_login') {
             if (!await kpxc.reconnect()) {
                 kpxcUI.createNotification('error', tr('errorNotConnected'));

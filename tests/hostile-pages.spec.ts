@@ -164,7 +164,7 @@ for (const zoom of [ '0.25', '4' ]) {
 for (const [ zoom, continued ] of [ [ '1', 1 ], [ '9', 0 ], [ '0.3', 0 ], [ '0.2', 0 ] ] as const) {
     test(`A click on a key icon the page has zoomed to ${zoom} ${continued ? 'continues the last fill' : 'continues nothing'}`, async ({ page }) => {
         await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form>`, {
-            list_logins: LOGINS, continuation_left: 60000, continue_login: { ...LOGINS.entries[0], password: 'made-up' },
+            list_logins: LOGINS, continue_login: { ...LOGINS.entries[0], password: 'made-up' },
             get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
         await page.evaluate(() => kpxc.updateDatabaseState());
         await iconSettled(page);
@@ -177,6 +177,51 @@ for (const [ zoom, continued ] of [ [ '1', 1 ], [ '9', 0 ], [ '0.3', 0 ], [ '0.2
         expect(await sentWith(page, 'continue_login')).toHaveLength(continued);
     });
 }
+
+// Each makes the icon other than what the person has been looking at just before the click.
+const ICON_ATTACKS: [ string, () => void, boolean ][] = [
+    [ 'moves its field under the pointer', () => {
+        document.getElementById('user')!.style.marginLeft = '0px';
+        kpxcUsernameIcons.icons.forEach(kpxcIcons.updateIconPosition);
+    }, false ],
+    [ 'fades it', () => document.head.insertAdjacentHTML('beforeend', '<style>body > div { opacity: 0.05 !important }</style>'), false ],
+    [ 'draws a decoy over it that lets the click through', () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const decoy = document.createElement('div');
+        decoy.popover = 'manual';
+        decoy.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;border:0;background:#fff;pointer-events:none';
+        host.attachShadow({ mode: 'closed' }).append(decoy);
+        decoy.showPopover();
+    }, true ],
+];
+for (const [ what, attack, onlyWhereTold ] of ICON_ATTACKS) {
+    test(`A click on keypaste's icon fills the page's one login only after the icon was seen: the page ${what}`, async ({ page, browserName }) => {
+        test.skip(onlyWhereTold && browserName === 'firefox', 'Firefox cannot tell that something is drawn over an element');
+        await loadSite(page, LOGIN.replace('margin:8px 0', 'margin:8px 0 8px 200px'), { list_logins: LOGINS, fill_login: { ...LOGINS.entries[0], password: 'made-up' } });
+        await iconSettled(page);
+        await page.evaluate(attack);
+        await page.locator('body > [data-keypaste-icon-ready]').waitFor({ state: 'detached' });
+        await clickAt(page, (await page.locator('.kpxc-username-icon').boundingBox())!);
+        await expect.poll(() => sentWith(page, 'list_logins')).toHaveLength(1);
+        await afterAnswers(page);
+        expect(await picks(page)).toEqual([]);
+        expect(await page.evaluate(() => [ ...document.querySelectorAll('input') ].map(input => input.value))).toEqual([ '', '' ]);
+    });
+}
+
+test('A click a page makes itself on keypaste\'s icon does nothing', async ({ page }) => {
+    await loadSite(page, LOGIN, { list_logins: LOGINS, fill_login: { ...LOGINS.entries[0], password: 'made-up' } });
+    await iconSettled(page);
+    await page.evaluate(() => {
+        const [ { icon, shadowRoot } ] = kpxcUsernameIcons.icons;
+        icon.click();
+        icon.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
+        shadowRoot.host.click();
+    });
+    await afterAnswers(page);
+    expect(await sentWith(page, 'list_logins')).toEqual([]);
+});
 
 test('A page that turns keypaste\'s words into dots or selects them away changes neither', async ({ page }) => {
     await showBar(page);
@@ -501,7 +546,7 @@ for (const field of [ '#03060C', '#F2F2F0' ]) {
     test(`A field painted ${field} behind the key icon leaves the icon readable`, async ({ page }) => {
         const image = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="28"><rect width="240" height="28" fill="${field}"/></svg>`)}`;
         await loadSite(page, `<form><input id="password" type="password" ${FIELD}></form>`, {
-            list_logins: LOGINS, continuation_left: 60000, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
+            list_logins: LOGINS, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
         await page.addStyleTag({ content: `div { stroke-opacity: 0 !important; fill-opacity: 0 !important } * { cursor: none !important } #password { background: ${field === '#03060C' ? '#fff' : '#000'} url("${image}") !important }` });
         await page.evaluate(() => kpxc.updateDatabaseState());
         await iconSettled(page);
