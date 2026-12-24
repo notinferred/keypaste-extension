@@ -744,9 +744,6 @@ keepass.saveKey = function(hash, id, key) {
     browser.storage.local.set({ 'keyRing': keepass.keyRing });
 };
 
-// The promise of the connection the last unpair opens.
-keepass.unpairReconnected = null;
-
 /**
  * Forgets the pairing the person was asked about and all held under it. keypaste has no message for this, so its own list keeps
  * the pairing. The connection and memory go before storage, so no answer still on its way can write the pairing back.
@@ -766,7 +763,7 @@ keepass.unpair = async function(tab, { id, created } = {}) {
     keepass.associated.hash = null;
     page.clearAllLogins();
     page.forgetSubmittedLogins();
-    keepass.unpairReconnected = keepass.cancelWaiting(tab)
+    keepass.cancelWaiting(tab)
         .then(() => browserAction.showDefault(tab))
         .catch(err => logError(`unpair failed to reconnect: ${err}`));
 

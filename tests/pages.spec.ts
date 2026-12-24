@@ -544,6 +544,43 @@ test('The settings page pairs with the code keypaste shows, and says so when key
     await expect(page.locator('#pairing-code')).toHaveText('');
 });
 
+for (const [ name, file, button, answers ] of [
+    [ 'setup', 'welcome/welcome.html', '#pair-button', { get_setup_status: { keypasteAvailable: true, keypasteRunning: true, databaseClosed: false, paired: false, associated: false } } ],
+    [ 'settings', 'options/options.html', '#connect-button', { get_pairing: null, get_never_sites: [] } ],
+] as const) {
+    const open = async (page: Page, pairing: Record<string, unknown>) => {
+        await stubExtension(page, { ...answers, ...pairing });
+        await page.goto(pathToFileURL(`src/${file}`).toString());
+        await page.locator(button).click();
+    };
+
+    test(`The ${name} page asks to pair with the very code it shows`, async ({ page }) => {
+        await open(page, { begin_pairing: { code: '482 913' }, associate: 'pending' });
+        await expect(page.locator('#pairing-code')).toHaveText('482 913');
+        expect(await sentWith(page, 'associate')).toEqual([ [ '482 913' ] ]);
+    });
+
+    test(`The ${name} page says pairing failed, and asks nothing, when a newer press left it no code`, async ({ page }) => {
+        await open(page, { begin_pairing: {}, associate: 'pending' });
+        await expect(page.getByRole('alert')).toContainText(message('pairingFailed'));
+        await expect(page.locator('#pairing-check')).toBeHidden();
+        await expect(page.locator(button)).toBeVisible();
+        expect(await page.evaluate(() => window.sent)).not.toContain('associate');
+    });
+
+    test(`The ${name} page keeps its code shown whatever a website says of an unlock`, async ({ page }) => {
+        await open(page, { begin_pairing: { code: '482 913' }, associate: 'pending' });
+        await expect(page.locator('#pairing-code')).toBeVisible();
+        const tell = (senders: unknown[]) => page.evaluate((senders) => senders.forEach(sender =>
+            window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting: true }, sender ?? undefined))), senders);
+        await tell([ { id: 'test', url: 'https://github.com/login', tab: { id: 1 } }, { id: 'test', url: 'https://github.com/login' }, { id: 'another' }, null ]);
+        await expect(page.locator('#unlock-first')).toBeHidden();
+        await expect(page.locator('#pairing-code')).toBeVisible();
+        await tell([ { id: 'test' } ]);
+        await expect(page.locator('#unlock-first')).toBeVisible();
+    });
+}
+
 test('Unpair asks first, from the keyboard too, and unpairs only when confirmed', async ({ page }) => {
     await openOptions(page, { get_pairing: PAIRING, unpair: true });
     const button = page.locator('#unpair-button');
@@ -646,7 +683,7 @@ test('While keypaste asks, the setup page shows the code and asks nothing else; 
     await page.locator('#pair-button').click();
     await expect(page.locator('#pairing-code')).toHaveText('472 913');
     await expect(page.locator('#check-title')).toBeFocused();
-    const unlockWait = (waiting: boolean) => page.evaluate((waiting) => window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting })), waiting);
+    const unlockWait = (waiting: boolean) => page.evaluate((waiting) => window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting }, { id: 'test' })), waiting);
     await unlockWait(true);
     await expect(page.locator('#unlock-first')).toBeVisible();
     await expect(page.locator('#pairing-code')).toBeHidden();

@@ -122,8 +122,8 @@ kpxcEvent.passwordSetFilled = async function(tab, state) {
 
 // The setup page's status, which reaches again for a keypaste that only now allowed this browser, or whose host exited.
 kpxcEvent.onGetSetupStatus = async function(tab) {
-    // A second connection opened beside an unpair's would cut its key exchange short.
-    await keepass.unpairReconnected;
+    // A second connection opened beside one still being replaced would cut its key exchange short.
+    await keepass.endingWaits;
     if (!keepass.isConnected) {
         await keepass.reconnect(tab);
     }
@@ -143,7 +143,7 @@ kpxcEvent.onUnpair = async function(tab, [ asked ] = []) {
 
 // Answers the extension's own pages alone, by the browser's word for the sender; a website's content script gets nothing.
 const forOwnPages = (handler) => async function(tab, args, sender) {
-    return ownPageOf(sender) ? handler(tab, args, sender) : undefined;
+    return isOwnPage(sender) ? handler(tab, args, sender) : undefined;
 };
 
 kpxcEvent.pageClearLogins = async function(tab, alreadyCalled) {

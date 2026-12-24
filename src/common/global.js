@@ -211,6 +211,10 @@ const continuesOn = function(host, site) {
     return lowered === site || lowered.endsWith(`.${site}`);
 };
 
+// A website's content script reaches the extension's pages too: its sender has a tab, or the website's address where the site's page is in none. A browser
+// may give the background's own messages no address.
+const isFromBackground = ({ id, tab, url } = {}) => id === browser.runtime.id && !tab && (!url || url.startsWith(browser.runtime.getURL('')));
+
 // Exports for tests
 if (typeof module === 'object') {
     module.exports = {

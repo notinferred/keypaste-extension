@@ -457,10 +457,6 @@ const openChangelog = async function() {
     window.close();
 };
 
-// A website's content script reaches this page too: its sender has a tab, or the website's address where the page is in none. A browser
-// may give the background's own messages no address.
-const isFromBackground = ({ id, tab, url } = {}) => id === browser.runtime.id && !tab && (!url || url.startsWith(browser.runtime.getURL('')));
-
 // The background says when a request starts or stops waiting on an unlock, and when logins may no longer be shown, as keypaste locks.
 browser.runtime.onMessage.addListener((message, sender) => {
     if (!isFromBackground(sender)) {

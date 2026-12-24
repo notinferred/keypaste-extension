@@ -36,12 +36,16 @@ const pairBrowser = async function() {
     failed.hidden = true;
     let paired = false;
     try {
-        code.textContent = (await browser.runtime.sendMessage({ action: 'begin_pairing' })).code;
-        showUnlockFirst(false);
-        check.hidden = false;
-        // Digits apart are read one by one, as they are compared.
-        announce(`${tr('popupConfirmCode')} ${[ ...code.textContent.replace(' ', '') ].join(' ')}`);
-        paired = await browser.runtime.sendMessage({ action: 'associate' }) !== AssociatedAction.NOT_ASSOCIATED;
+        const begun = await browser.runtime.sendMessage({ action: 'begin_pairing' });
+        // A newer press, here or on another page, leaves this one without a code.
+        if (begun?.code) {
+            code.textContent = begun.code;
+            showUnlockFirst(false);
+            check.hidden = false;
+            // Digits apart are read one by one, as they are compared.
+            announce(`${tr('popupConfirmCode')} ${[ ...begun.code.replace(' ', '') ].join(' ')}`);
+            paired = await browser.runtime.sendMessage({ action: 'associate', args: [ begun.code ] }) !== AssociatedAction.NOT_ASSOCIATED;
+        }
     } catch (err) {
         logError(`Pairing failed: ${err}`);
     } finally {
@@ -54,8 +58,8 @@ const pairBrowser = async function() {
 };
 
 // Pairing a locked keypaste asks for its unlock first, and shows the code there only then.
-browser.runtime.onMessage.addListener((message) => {
-    if (message?.action === 'unlock_wait_changed' && pairingUnderway) {
+browser.runtime.onMessage.addListener((message, sender) => {
+    if (isFromBackground(sender) && message?.action === 'unlock_wait_changed' && pairingUnderway) {
         showUnlockFirst(message.waiting);
         if (message.waiting) {
             announce(tr('popupUnlockingDetail'));

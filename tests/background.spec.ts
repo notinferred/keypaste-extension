@@ -1039,7 +1039,7 @@ test('Unpair forgets the pairing, what is held under it and nothing else, and on
         const refused = await ask('https://app.example.com/');
         const kept = Boolean(window.stored.keyRing.hash);
         const done = await ask('chrome-extension://test/options/options.html');
-        await keepass.unpairReconnected;
+        await keepass.endingWaits;
         return { refused: refused === undefined, kept, done, heldBefore, held: page.submittedLogins.size, stored: window.stored, keyRing: keepass.keyRing, associated: Boolean(keepass.isAssociated()), reconnected };
     }, { TAB, SENDER });
     expect(result).toMatchObject({ refused: true, kept: true, done: true, heldBefore: 1, held: 0, keyRing: {}, associated: false, reconnected: 1 });

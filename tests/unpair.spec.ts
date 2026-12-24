@@ -90,7 +90,7 @@ const startBackground = async (page: Page, { locked = false, paired = true } = {
 
 // The names of the pairings held once every connection and write has settled.
 const held = async (page: Page) => {
-    await page.evaluate(() => keepass.unpairReconnected);
+    await page.evaluate(() => keepass.endingWaits);
     await page.waitForFunction(() => keepass.isConnected && !keepassClient.isWaiting());
     await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 150)));
     return page.evaluate(() => [ window.stored.keyRing, keepass.keyRing ].map(ring => Object.values(ring ?? {}).map((pairing: any) => pairing.id)));
@@ -108,7 +108,7 @@ for (const [ what, action, args, order ] of [
             window.hold = action === 'associate' ? 'associate' : 'get-logins';
             if (action === 'associate') {
                 keepass.associated = { value: false, hash: null };
-                await window.ask('begin_pairing', OWN);
+                args = [ (await window.ask('begin_pairing', OWN)).code ];
             }
             const asking = window.ask(action, action === 'associate' ? OWN : SITE, args);
             await window.until(() => window.release);
@@ -149,8 +149,8 @@ test('An unpair asked about another pairing, or none, changes nothing', async ({
 test('An unpair ends a pairing that waits for the unlock, so nothing asks to pair once keypaste opens', async ({ page }) => {
     await startBackground(page, { locked: true });
     const result = await page.evaluate(async ({ OWN, ASKED }) => {
-        await window.ask('begin_pairing', OWN);
-        const pairing = window.ask('associate', OWN);
+        const { code } = await window.ask('begin_pairing', OWN);
+        const pairing = window.ask('associate', OWN, [ code ]);
         await window.until(() => keepass.unlockWaits > 0);
         await window.ask('unpair', OWN, ASKED);
         // The setup page looks meanwhile, and its new connection must not carry the old pairing on.
