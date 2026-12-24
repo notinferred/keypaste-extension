@@ -331,7 +331,8 @@ kpxcNewPassword.usernameFor = function(passwordField, { sent = false } = {}) {
     return candidates.filter(kpxcForm.isShown).at(-1) ?? (sent ? candidates.filter(kpxcForm.wasSeen).at(-1) : undefined);
 };
 
-// The rules a page states for a new password, which keypaste generates to: passwordrules, minlength, maxlength and pattern.
+// The rules a page states for a new password, which keypaste generates to: passwordrules, minlength, maxlength and pattern. What the
+// field's own attributes leave open is read from the limits said beside it.
 kpxcNewPassword.rulesOf = function(field) {
     const rules = {};
     for (const name of [ 'passwordrules', 'minlength', 'maxlength', 'pattern' ]) {
@@ -340,5 +341,12 @@ kpxcNewPassword.rulesOf = function(field) {
             rules[name] = value;
         }
     }
-    return rules;
+
+    // passwordrules says all of it, and a pattern which characters.
+    if (!field || rules.passwordrules) {
+        return rules;
+    }
+
+    const { passwordrules, ...lengths } = kpxcPasswordLimits.saidOf(field);
+    return { ...lengths, ...(passwordrules && !rules.pattern ? { passwordrules } : {}), ...rules };
 };

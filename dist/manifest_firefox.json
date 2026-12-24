@@ -61,6 +61,7 @@
                 "content/fields.js",
                 "content/code-fields.js",
                 "content/new-password.js",
+                "content/password-limits.js",
                 "content/fill.js",
                 "content/form.js",
                 "content/save-bar.js",
