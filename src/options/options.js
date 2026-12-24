@@ -10,8 +10,13 @@ const formatTime = function(time, now = new Date()) {
     return date.toLocaleDateString(undefined, { dateStyle: 'medium' });
 };
 
+// The pairing on the page, and the one the open question is about.
+let shownPairing = null;
+let askedPairing = null;
+
 const showPairing = async function() {
     const pairing = await browser.runtime.sendMessage({ action: 'get_pairing' });
+    shownPairing = pairing;
     document.getElementById('paired').hidden = !pairing;
     document.getElementById('not-paired').hidden = Boolean(pairing);
 
@@ -75,29 +80,42 @@ const pair = async function() {
     }
 };
 
+// The question names the pairing shown as it was asked, and only that one is unpaired.
 const askUnpair = function() {
-    document.getElementById('unpair-failed').hidden = true;
+    askedPairing = shownPairing;
+    document.getElementById('unpair-title').textContent = tr('optionsUnpairTitle', [ askedPairing.id ]);
+    document.getElementById('unpair-problem').hidden = true;
     document.getElementById('unpair-dialog').showModal();
 };
 
 const unpair = async function() {
-    const unpaired = await browser.runtime.sendMessage({ action: 'unpair' }).catch((err) => {
+    const { id, created } = askedPairing;
+    let problem = '';
+    try {
+        if (!await browser.runtime.sendMessage({ action: 'unpair', args: [ { id, created } ] })) {
+            problem = 'optionsUnpairChanged';
+        }
+    } catch (err) {
         logError(`Unpairing failed: ${err}`);
-    });
-    document.getElementById('unpair-failed').hidden = Boolean(unpaired);
-    if (unpaired) {
-        document.getElementById('unpair-dialog').close();
-        await showPairing();
-        document.getElementById('connect-button').focus();
-        announce(tr('stateNotPaired'));
+        problem = 'optionsUnpairFailed';
     }
+
+    await showPairing();
+    document.getElementById('unpair-problem').hidden = !problem;
+    if (problem) {
+        document.getElementById('unpair-problem-text').textContent = tr(problem);
+        return;
+    }
+
+    document.getElementById('unpair-dialog').close();
+    document.getElementById('connect-button').focus();
+    announce(tr('stateNotPaired'));
 };
 
 (async () => {
     const name = browserName();
     document.getElementById('title').textContent = tr('optionsTitle', [ name ]);
     document.getElementById('version').textContent = browser.runtime.getManifest().version;
-    document.getElementById('unpair-title').textContent = tr('optionsUnpairTitle', [ name ]);
     document.getElementById('unpair-effect').textContent = tr('optionsUnpairEffect', [ name ]);
 
     document.getElementById('connect-button').addEventListener('click', pair);

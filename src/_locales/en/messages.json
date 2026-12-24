@@ -480,6 +480,9 @@
     "optionsUnpairTitle": {
         "message": "Unpair $1?"
     },
+    "optionsUnpairChanged": {
+        "message": "The pairing changed since you were asked, so nothing was unpaired."
+    },
     "optionsUnpairEffect": {
         "message": "keypaste stops filling logins in $1 until you pair again. keypaste's Settings › Browser lists the pairing until you unpair it there too."
     },

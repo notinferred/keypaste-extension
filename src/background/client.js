@@ -175,6 +175,11 @@ keepassClient.handleNativeMessage = async function(response) {
     // Parse through the message buffer to find the corresponding Promise.
     await navigator.locks.request('messageBuffer', async (lock) => {
         const message = messageBuffer.getMessage(response);
+        // An answer that arrived just before its port was closed counts as lost with it.
+        if (message && message.port !== keepassClient.nativePort) {
+            return;
+        }
+
         if (message) {
             message.resolve(response);
             messageBuffer.removeMessage(message);

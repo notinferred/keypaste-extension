@@ -567,8 +567,27 @@ test('Unpair asks first, from the keyboard too, and unpairs only when confirmed'
     await expect(page.getByRole('status')).toHaveText(message('stateNotPaired'));
 });
 
+test('The question names the pairing it was asked about, sends only that one, and says when it changed since', async ({ page }) => {
+    await openOptions(page, { get_pairing: PAIRING, unpair: false });
+    await page.locator('#unpair-button').click();
+    await expect(page.locator('#unpair-title')).toHaveText(message('optionsUnpairTitle', [ PAIRING.id ]));
+    await page.evaluate(() => {
+        window.answers.get_pairing = { id: 'Chrome, paired since', created: 9, lastUsed: 9 };
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.locator('#pairing-name')).toHaveText('Chrome, paired since');
+    await page.locator('#unpair-confirm').click();
+    await expect(page.getByRole('alert')).toContainText(message('optionsUnpairChanged'));
+    expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'unpair').map(m => m.args)))
+        .toEqual([ [ { id: PAIRING.id, created: PAIRING.created } ] ]);
+});
+
 test('An unpairing the browser could not store keeps the question open and says so', async ({ page }) => {
-    await openOptions(page, { get_pairing: PAIRING, unpair: undefined });
+    await openOptions(page, { get_pairing: PAIRING });
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = (m: { action: string }) => m.action === 'unpair' ? Promise.reject(new Error('Disk full')) : send(m);
+    });
     await page.locator('#unpair-button').click();
     await page.locator('#unpair-confirm').click();
     await expect(page.getByRole('alert')).toContainText(message('optionsUnpairFailed'));
@@ -581,9 +600,9 @@ test('A pairing\'s name is shown as text, never read as markup', async ({ page }
     await expect(page.locator('#paired img')).toHaveCount(0);
 });
 
-const UNREACHED = { keypasteAvailable: false, keypasteRunning: true, paired: false, associated: false, databaseClosed: true };
-const UNPAIRED = { ...UNREACHED, keypasteAvailable: true, databaseClosed: false };
-const PAIRED = { ...UNPAIRED, paired: true, associated: true };
+const SETUP_UNREACHED = { keypasteAvailable: false, keypasteRunning: true, paired: false, associated: false, databaseClosed: true };
+const SETUP_UNPAIRED = { ...SETUP_UNREACHED, keypasteAvailable: true, databaseClosed: false };
+const SETUP_PAIRED = { ...SETUP_UNPAIRED, paired: true, associated: true };
 
 const openWelcome = async (page: Page, answers: Record<string, unknown>) => {
     await page.clock.install();
@@ -597,22 +616,22 @@ const nextLook = async (page: Page, status: unknown) => {
 const stepsIn = (page: Page, state: string) => page.locator(`.step.${state}`).evaluateAll(steps => steps.map(step => step.id));
 
 test('The setup page ticks each step as it comes true, says it, and ends on keypaste is ready', async ({ page }) => {
-    await openWelcome(page, { get_setup_status: UNREACHED, begin_pairing: { code: '472 913' }, associate: 2 });
+    await openWelcome(page, { get_setup_status: SETUP_UNREACHED, begin_pairing: { code: '472 913' }, associate: 2 });
     await expect(page.locator('#step-open')).toHaveAttribute('aria-current', 'step');
     expect(await stepsIn(page, 'current')).toEqual([ 'step-open', 'step-allow' ]);
     expect(await stepsIn(page, 'done')).toEqual([]);
     await expect(page.getByRole('status')).toHaveText('');
 
-    await nextLook(page, { ...UNREACHED, keypasteAvailable: true, keypasteRunning: false });
+    await nextLook(page, { ...SETUP_UNREACHED, keypasteAvailable: true, keypasteRunning: false });
     await expect(page.getByRole('status')).toHaveText(`${message('welcomeAllow')}: ${message('welcomeAllowed')}`);
     expect(await stepsIn(page, 'current')).toEqual([ 'step-open' ]);
 
-    await nextLook(page, UNPAIRED);
+    await nextLook(page, SETUP_UNPAIRED);
     await expect(page.locator('#pair-button')).toBeVisible();
     expect(await stepsIn(page, 'done')).toEqual([ 'step-open', 'step-allow' ]);
     expect(await page.evaluate(() => window.sent)).not.toContain('begin_pairing');
 
-    await page.evaluate((status) => (window.answers.get_setup_status = status), PAIRED);
+    await page.evaluate((status) => (window.answers.get_setup_status = status), SETUP_PAIRED);
     await page.locator('#pair-button').click();
     await expect(page.locator('h1')).toHaveText(message('welcomeReady'));
     await expect(page.getByRole('status')).toContainText(message('welcomeReady'));
@@ -623,7 +642,7 @@ test('The setup page ticks each step as it comes true, says it, and ends on keyp
 });
 
 test('While keypaste asks, the setup page shows the code and asks nothing else; a locked keypaste is unlocked first', async ({ page }) => {
-    await openWelcome(page, { get_setup_status: { ...UNPAIRED, databaseClosed: true }, begin_pairing: { code: '472 913' }, associate: 'pending' });
+    await openWelcome(page, { get_setup_status: { ...SETUP_UNPAIRED, databaseClosed: true }, begin_pairing: { code: '472 913' }, associate: 'pending' });
     await page.locator('#pair-button').click();
     await expect(page.locator('#pairing-code')).toHaveText('472 913');
     await expect(page.locator('#check-title')).toBeFocused();
@@ -634,24 +653,24 @@ test('While keypaste asks, the setup page shows the code and asks nothing else; 
     await unlockWait(false);
     await expect(page.locator('#pairing-code')).toBeVisible();
     await page.clock.runFor(10000);
-    expect(await page.evaluate(() => window.sent.filter(action => action === 'get_setup_status'))).toHaveLength(1);
+    expect(await page.evaluate(() => window.sent.slice(window.sent.indexOf('begin_pairing') + 1))).toEqual([ 'associate' ]);
 });
 
 test('The setup page says when keypaste did not pair, or no longer knows the browser, and offers it again', async ({ page }) => {
-    await openWelcome(page, { get_setup_status: UNPAIRED, begin_pairing: { code: '472 913' }, associate: 0 });
+    await openWelcome(page, { get_setup_status: SETUP_UNPAIRED, begin_pairing: { code: '472 913' }, associate: 0 });
     await page.locator('#pair-button').click();
     await expect(page.getByRole('alert')).toContainText(message('pairingFailed'));
     await expect(page.locator('#pair-button')).toBeFocused();
 
-    await nextLook(page, { ...UNPAIRED, paired: true });
+    await nextLook(page, { ...SETUP_UNPAIRED, paired: true });
     await expect(page.locator('#pairing-lost')).toBeVisible();
     await expect(page.locator('#pair-button')).toHaveText(message('popupReconnectButton'));
 });
 
 test('A paired browser stays paired on the setup page while keypaste is locked or out of reach', async ({ page }) => {
-    await openWelcome(page, { get_setup_status: { ...PAIRED, associated: false, databaseClosed: true } });
+    await openWelcome(page, { get_setup_status: { ...SETUP_PAIRED, associated: false, databaseClosed: true } });
     await expect(page.locator('h1')).toHaveText(message('welcomeReady'));
-    await page.evaluate((status) => (window.answers.get_setup_status = status), { ...UNREACHED, paired: true });
+    await page.evaluate((status) => (window.answers.get_setup_status = status), { ...SETUP_UNREACHED, paired: true });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(page.locator('h1')).toHaveText(message('welcomeTitle'));
     expect(await stepsIn(page, 'done')).toEqual([ 'step-check' ]);
@@ -659,9 +678,9 @@ test('A paired browser stays paired on the setup page while keypaste is locked o
 
 // Each state of both pages, for what holds in all of them.
 const OWN_PAGES: [ string, string, Record<string, unknown> ][] = [
-    [ 'setup, out of reach', 'welcome/welcome.html', { get_setup_status: UNREACHED } ],
-    [ 'setup, pairing', 'welcome/welcome.html', { get_setup_status: UNPAIRED, begin_pairing: { code: '472 913' }, associate: 'pending' } ],
-    [ 'setup, ready', 'welcome/welcome.html', { get_setup_status: PAIRED } ],
+    [ 'setup, out of reach', 'welcome/welcome.html', { get_setup_status: SETUP_UNREACHED } ],
+    [ 'setup, pairing', 'welcome/welcome.html', { get_setup_status: SETUP_UNPAIRED, begin_pairing: { code: '472 913' }, associate: 'pending' } ],
+    [ 'setup, ready', 'welcome/welcome.html', { get_setup_status: SETUP_PAIRED } ],
     [ 'settings, paired', 'options/options.html', { get_pairing: { ...PAIRING, id: 'a-very-long-name-with-no-space-in-it-that-a-person-gave-0123456' }, get_never_sites: [ { site: 'a-rather-long-subdomain-name.example.com', added: PAIRING.created } ] } ],
     [ 'settings, not paired', 'options/options.html', { get_pairing: null } ],
 ];

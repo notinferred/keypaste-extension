@@ -952,6 +952,7 @@ test('An update to another version is kept for the popup to say; an install or a
         const installed = [];
         Object.assign(browser.runtime, { onInstalled: { addListener: (listener) => installed.push(listener) }, onMessage: { addListener: () => {} } });
         Object.assign(window, { installed });
+        browser.tabs.create = async () => {};
         return installed.length;
     });
     expect(kept).toBe(0);
@@ -1034,13 +1035,14 @@ test('Unpair forgets the pairing, what is held under it and nothing else, and on
         let reconnected = 0;
         keepass.reconnect = async () => (reconnected++, true);
 
-        const ask = (url: string) => kpxcEvent.messageHandlers['unpair'](TAB, undefined, { url });
+        const ask = (url: string) => kpxcEvent.messageHandlers['unpair'](TAB, [ { id: 'Chrome', created: 1 } ], { url });
         const refused = await ask('https://app.example.com/');
         const kept = Boolean(window.stored.keyRing.hash);
         const done = await ask('chrome-extension://test/options/options.html');
-        return { refused, kept, done, heldBefore, held: page.submittedLogins.size, stored: window.stored, keyRing: keepass.keyRing, associated: Boolean(keepass.isAssociated()), reconnected };
+        await keepass.unpairReconnected;
+        return { refused: refused === undefined, kept, done, heldBefore, held: page.submittedLogins.size, stored: window.stored, keyRing: keepass.keyRing, associated: Boolean(keepass.isAssociated()), reconnected };
     }, { TAB, SENDER });
-    expect(result).toMatchObject({ refused: false, kept: true, done: true, heldBefore: 1, held: 0, keyRing: {}, associated: false, reconnected: 1 });
+    expect(result).toMatchObject({ refused: true, kept: true, done: true, heldBefore: 1, held: 0, keyRing: {}, associated: false, reconnected: 1 });
     expect(result.stored.keyRing).toEqual({});
     expect(result.stored.neverSave).toEqual([ { site: 'example.com', added: 3 } ]);
 });

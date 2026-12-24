@@ -122,6 +122,8 @@ kpxcEvent.passwordSetFilled = async function(tab, state) {
 
 // The setup page's status, which reaches again for a keypaste that only now allowed this browser, or whose host exited.
 kpxcEvent.onGetSetupStatus = async function(tab) {
+    // A second connection opened beside an unpair's would cut its key exchange short.
+    await keepass.unpairReconnected;
     if (!keepass.isConnected) {
         await keepass.reconnect(tab);
     }
@@ -135,9 +137,13 @@ kpxcEvent.onGetPairing = async function() {
     return pairing ? { id: pairing.id, created: pairing.created, lastUsed: pairing.lastUsed } : null;
 };
 
-// Only the extension's own page unpairs, never a message from a website's.
-kpxcEvent.onUnpair = async function(tab, _args, sender) {
-    return sender?.url?.startsWith(browser.runtime.getURL('')) ? keepass.unpair(tab) : false;
+kpxcEvent.onUnpair = async function(tab, [ asked ] = []) {
+    return keepass.unpair(tab, asked);
+};
+
+// Answers the extension's own pages alone, by the browser's word for the sender; a website's content script gets nothing.
+const forOwnPages = (handler) => async function(tab, args, sender) {
+    return ownPageOf(sender) ? handler(tab, args, sender) : undefined;
 };
 
 kpxcEvent.pageClearLogins = async function(tab, alreadyCalled) {
@@ -165,9 +171,9 @@ kpxcEvent.messageHandlers = {
     'check_database_hash': keepass.checkDatabaseHash,
     'frame_message': kpxcEvent.sendBackToTabs,
     'get_connected_database': kpxcEvent.onGetConnectedDatabase,
-    'get_pairing': kpxcEvent.onGetPairing,
+    'get_pairing': forOwnPages(kpxcEvent.onGetPairing),
     'color_scheme': browserAction.useScheme,
-    'get_setup_status': kpxcEvent.onGetSetupStatus,
+    'get_setup_status': forOwnPages(kpxcEvent.onGetSetupStatus),
     'get_status': kpxcEvent.onGetStatus,
     'get_tab_information': kpxcEvent.onGetTabInformation,
     'iframe_detected': kpxcEvent.onIframeDetected,
@@ -184,7 +190,7 @@ kpxcEvent.messageHandlers = {
     'take_save_offer': page.takeSaveOffer,
     'answer_save_offer': page.answerSaveOffer,
     'undo_login': page.undoLogin,
-    'unpair': kpxcEvent.onUnpair,
+    'unpair': forOwnPages(kpxcEvent.onUnpair),
     'get_never_sites': page.getNeverSites,
     'remove_never_site': page.removeNeverSite,
     'continue_login': page.continueLogin,
