@@ -14,10 +14,11 @@ export const CONTENT_SCRIPTS = contentScripts();
 /**
  * The extension's pages over a browser.* that answers each runtime message from answers, which window.answers holds so a test
  * can change them, sends tabs' messages to tabAnswers, records each message sent in window.sent (actions) and window.sentMessages,
- * and keeps runtime.onMessage's listeners in window.runtimeListeners.
+ * those to tabs in window.sentToTabs and each tab opened in window.opened, and keeps runtime.onMessage's listeners in
+ * window.runtimeListeners. window.stored is its local storage, which starts with what stored holds.
  */
-export const stubExtension = async (page: Page, answers: Record<string, unknown>, tabAnswers: Record<string, unknown> = {}, base = pathToFileURL('src/').toString()) => {
-    await page.addInitScript(({ messages, answers, tabAnswers, base }) => {
+export const stubExtension = async (page: Page, answers: Record<string, unknown>, tabAnswers: Record<string, unknown> = {}, base = pathToFileURL('src/').toString(), stored: Record<string, unknown> = {}) => {
+    await page.addInitScript(({ messages, answers, tabAnswers, base, stored }) => {
         const getMessage = (key: string, subs?: unknown) => {
             const list = subs === undefined ? [] : Array.isArray(subs) ? subs : [ subs ];
             return (messages[key]?.message ?? '').replace(/\$(\d)/g, (_m: string, n: string) => String(list[Number(n) - 1] ?? ''));
@@ -25,10 +26,14 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
         const sent: string[] = [];
         const sentMessages: { action: string, args?: unknown[] }[] = [];
         const runtimeListeners: ((message: unknown) => unknown)[] = [];
-        const stored: Record<string, unknown> = {};
+        const sentToTabs: { action: string }[] = [];
+        const opened: string[] = [];
         Object.assign(globalThis, {
             sent,
             sentMessages,
+            sentToTabs,
+            opened,
+            stored,
             runtimeListeners,
             answers,
             chrome: { runtime: { id: 'test' } },
@@ -49,7 +54,11 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
                 i18n: { getMessage, getUILanguage: () => 'en' },
                 tabs: {
                     query: () => Promise.resolve([ { id: 1, url: 'https://github.com/login' } ]),
-                    sendMessage: (_id: number, m: { action: string }) => Promise.resolve(tabAnswers[m.action]),
+                    sendMessage: (_id: number, m: { action: string }) => {
+                        sentToTabs.push(m);
+                        return Promise.resolve(tabAnswers[m.action]);
+                    },
+                    create: ({ url }: { url: string }) => Promise.resolve(opened.push(url)),
                 },
                 // Chromium's dom API, as content scripts have it.
                 dom: { openOrClosedShadowRoot: (element: Element) => element.shadowRoot },
@@ -58,11 +67,12 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
                     local: {
                         get: (defaults: Record<string, unknown> = {}) => Promise.resolve({ ...defaults, ...stored }),
                         set: (items: Record<string, unknown>) => Promise.resolve(Object.assign(stored, items)),
+                        remove: (key: string) => Promise.resolve(void delete stored[key]),
                     },
                 },
             },
         });
-    }, { messages, answers, tabAnswers, base });
+    }, { messages, answers, tabAnswers, base, stored });
 };
 
 // The settings background/page.js fixes, as far as the content scripts read them.

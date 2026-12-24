@@ -343,12 +343,15 @@
     "pairingWaiting": {
         "message": "Waiting for keypaste…"
     },
+    "popupCancel": {
+        "message": "Cancel"
+    },
     "popupCheckingStatus": {
         "message": "Checking…",
         "description": "Checking status message in popup."
     },
-    "popupClearFilter": {
-        "message": "Clear search"
+    "popupCloseSearch": {
+        "message": "Close search"
     },
     "popupConfirmCode": {
         "message": "Pair in keypaste only if it shows this code."
@@ -360,9 +363,18 @@
     "popupErrorRetry": {
         "message": "Try again. If it keeps happening, restart keypaste."
     },
+    "popupFill": {
+        "message": "Fill"
+    },
     "popupFilterText": {
         "message": "Search",
         "description": "Placeholder and accessible name of the login popup's search field."
+    },
+    "popupFound": {
+        "message": "$1 logins match"
+    },
+    "popupFoundOne": {
+        "message": "1 login matches"
     },
     "popupGettingStartedText": {
         "message": "In keypaste, turn this browser on in Settings › Browser.",
@@ -372,28 +384,45 @@
         "message": "keypaste didn't fill a frame on this page.",
         "description": "Shown when keypaste wasn't asked about a frame on the page, or refused it."
     },
+    "popupLoginsOnceRunning": {
+        "message": "Logins show here once keypaste is running. Open it, then try again."
+    },
+    "popupLoginsOnceUnlocked": {
+        "message": "Logins show here once keypaste is unlocked."
+    },
+    "popupLoginsOnSites": {
+        "message": "Logins show here on a website."
+    },
     "popupNeedReconfigure": {
         "message": "keypaste no longer knows this browser."
     },
+    "popupNewLogin": {
+        "message": "New login"
+    },
+    "popupNoFields": {
+        "message": "No login fields on this page"
+    },
+    "popupNoLogins": {
+        "message": "No logins for this site yet."
+    },
+    "popupNoMatch": {
+        "message": "No login for $1 matches “$2”."
+    },
     "popupNotRunning": {
-        "message": "keypaste isn't running. Open keypaste, then try again."
+        "message": "keypaste isn't running"
+    },
+    "popupOutOfDate": {
+        "message": "keypaste is out of date"
+    },
+    "popupPairDetail": {
+        "message": "Pair it with keypaste to fill your logins here."
+    },
+    "popupPairTitle": {
+        "message": "Pair this browser"
     },
     "popupReconnectButton": {
         "message": "Pair again…",
         "description": "Popup Reconnect button text."
-    },
-    "popupRedetectButton": {
-        "message": "Find login fields again",
-        "description": "Popup Redetect login fields button text."
-    },
-    "popupRedetectFound": {
-        "message": "Found $1 login fields"
-    },
-    "popupRedetectFoundOne": {
-        "message": "Found 1 login field"
-    },
-    "popupRedetectNone": {
-        "message": "No login fields on this page"
     },
     "popupReloadButton": {
         "message": "Try again",
@@ -407,38 +436,23 @@
         "message": "keypaste",
         "description": "Popup window title."
     },
+    "popupUnlock": {
+        "message": "Unlock"
+    },
+    "popupUnlocked": {
+        "message": "keypaste is unlocked"
+    },
     "popupUnlockingDetail": {
         "message": "Unlock in keypaste's window. This updates by itself."
     },
-    "redetectButtonTitle": {
-        "message": "Looks for login fields on this page again.",
-        "description": "Redetect login fields button title text."
+    "popupUpdated": {
+        "message": "Updated to $1"
     },
-    "reloadButtonTitle": {
-        "message": "Connects to keypaste again.",
-        "description": "Reload button title text."
-    },
-    "reopenDatabaseButtonTitle": {
-        "message": "Brings keypaste forward to unlock the vault.",
-        "description": "Reopen database button title text."
-    },
-    "stateLocked": {
-        "message": "Locked"
+    "popupWhatsNew": {
+        "message": "What's new"
     },
     "stateNotPaired": {
         "message": "Not paired"
-    },
-    "stateNotRunning": {
-        "message": "Not running"
-    },
-    "statePaired": {
-        "message": "Paired"
-    },
-    "statePairing": {
-        "message": "Pairing"
-    },
-    "stateUnlocking": {
-        "message": "Waiting"
     },
     "unlockingInKeypaste": {
         "message": "Waiting for keypaste…"

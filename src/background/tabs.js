@@ -5,7 +5,7 @@ const TAB_OBJECT = {
     credentialsOrigin: '',
     errorMessage: null,
     iframeDetected: false,
-    loginList: [],
+    loginCount: 0,
     loginId: undefined
 };
 

@@ -1,7 +1,7 @@
 /* keypaste's backdrop on the extension's own pages, drawn with no picture: six gradients fitted to the artwork, a dimming layer over
    them, and grain. The shares are worked out for a 1280 x 800 page and a 360 x 560 popup, and hold at other sizes. */
 .kp-backdrop {
-    --kp-dim: .38;
+    --kp-backdrop-dim: .38;
     --kp-grain: .64;
     --kp-1: rgba(5,32,72,.5376), rgba(5,32,72,.5005), rgba(5,32,72,.3579), rgba(5,32,72,.2116), rgba(5,32,72,.1043), rgba(5,32,72,.054), rgba(5,32,72,.0233), rgba(5,32,72,0), rgba(5,32,72,0), rgba(5,32,72,0);
     --kp-2: rgba(1,24,58,.6495), rgba(1,24,58,.5701), rgba(1,24,58,.432), rgba(1,24,58,.3043), rgba(1,24,58,.2032), rgba(1,24,58,.1293), rgba(1,24,58,.0774), rgba(1,24,58,.0403), rgba(1,24,58,.0185), rgba(1,24,58,0);
@@ -15,7 +15,7 @@
 }
 
 .kp-backdrop--page {
-    background: linear-gradient(rgba(5,9,17,var(--kp-dim)) 0 0),
+    background: linear-gradient(rgba(5,9,17,var(--kp-backdrop-dim)) 0 0),
         radial-gradient(18.13% 112.74% at 48.58% 108.17%, var(--kp-1)),
         radial-gradient(31.53% 112.71% at -7.84% 95.09%, var(--kp-2)),
         radial-gradient(44.29% 100.42% at 56.19% 86.38%, var(--kp-3)),
@@ -26,7 +26,7 @@
 
 .kp-backdrop--popup {
     --kp-grain: .53;
-    background: linear-gradient(rgba(5,9,17,var(--kp-dim)) 0 0),
+    background: linear-gradient(rgba(5,9,17,var(--kp-backdrop-dim)) 0 0),
         radial-gradient(40.28% 100.66% at 0.17% 98.19%, var(--kp-1)),
         radial-gradient(70.08% 100.64% at -125.2% 86.51%, var(--kp-2)),
         radial-gradient(98.43% 89.66% at 17.09% 78.73%, var(--kp-3)),
@@ -43,7 +43,7 @@
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    opacity: calc(var(--kp-grain) * (1 - var(--kp-dim)));
+    opacity: calc(var(--kp-grain) * (1 - var(--kp-backdrop-dim)));
     background-size: 256px;
 }
 .kp-grain::before {

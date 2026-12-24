@@ -95,6 +95,14 @@ const initialized = (async () => {
 // With no listener, Chrome applies a downloaded update only once the worker stops, which the open native port can put off for days.
 browser.runtime.onUpdateAvailable?.addListener(() => keepass.reloadWhenIdle());
 
+// Kept for the popup to say once; a browser also reports a reload of the same version as an update.
+browser.runtime.onInstalled?.addListener(({ reason, previousVersion }) => {
+    const { version } = browser.runtime.getManifest();
+    if (reason === 'update' && previousVersion !== version) {
+        browser.storage.local.set({ updatedTo: version });
+    }
+});
+
 browser.runtime.onMessage.addListener(async (request, sender) => {
     await initialized;
     return kpxcEvent.onMessage(request, sender);

@@ -38,11 +38,6 @@ page.menuContexts = [ 'editable' ];
 page.passwordFilled = false;
 page.settings = Object.freeze({ ...defaultSettings });
 
-page.popupData = {
-    iconType: 'normal',
-    popup: 'popup'
-};
-
 page.initBrowser = async function() {
     page.isFirefox = isFirefox();
 };
@@ -78,7 +73,7 @@ page.clearLogins = async function(tabId) {
 
     tabs.updateTabValues(tabId, {
         credentials: [],
-        loginList: []
+        loginCount: 0
     });
 
     page.currentRequest = {};
@@ -131,6 +126,22 @@ page.listLogins = async function(tab, args = [], sender) {
     const [ submitUrl, options ] = args;
     const answer = await keepass.listLogins(tab, [ request.url, submitUrl, request.topUrl, options ]);
     return { ...answer, site: answer.site || new URL(request.url).hostname };
+};
+
+// Whether a message came from the toolbar popup, by the browser's word for its sender, which no page or content script can give.
+const isFromPopup = (sender) => sender?.url === browser.runtime.getURL('popups/popup.html');
+
+// The names of the logins of the tab the popup opened over, which only the popup may name.
+page.popupLogins = async function(_tab, [ tabId ] = [], sender) {
+    const url = isFromPopup(sender) ? await browser.tabs.get(tabId).then(found => found?.url).catch(() => undefined) : undefined;
+    return /^https?:/.test(url ?? '') ? await keepass.listLogins({ id: tabId }, [ url ]) : { state: 'refused' };
+};
+
+// The popup's Cancel, for whatever waits on the person in keypaste.
+page.cancelWaiting = async function(tab, _args, sender) {
+    if (isFromPopup(sender)) {
+        await keepass.cancelWaiting(tab);
+    }
 };
 
 // The toolbar popup's Unlock: asks as the page's list does, for the page of the tab it opened over, so keypaste knows which browser asks.
@@ -663,8 +674,10 @@ const hostOf = function(url) {
     }
 };
 
-page.openKeypaste = async function(tab, args = []) {
-    return await keepass.openKeypaste(tab, args);
+// The popup names the tab it opened over, since the background may have last seen another window's.
+page.openKeypaste = async function(tab, args = [], sender) {
+    const [ what, vault, tabId ] = args;
+    return await keepass.openKeypaste(isFromPopup(sender) && tabId ? { id: tabId } : tab, [ what, vault ]);
 };
 
 page.getLoginId = async function(tab, returnSingle = true) {
@@ -705,10 +718,6 @@ page.setAutoSubmitPerformed = async function(tab) {
 };
 
 // Returns login list for the extension popup
-page.getLoginList = async function(tab) {
-    return tabs.getTabFromId(tab.id)?.loginList ?? [];
-};
-
 // Whether the asking frame may ask keypaste at all: the tab's own origin, or, when keypaste decides frames, an https frame that is not sandboxed.
 page.isIframeAllowed = async function(tab, args = [], sender) {
     return await freshRequestOf(tab, sender) !== null;

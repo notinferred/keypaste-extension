@@ -100,15 +100,11 @@ kpxcEvent.onGetConnectedDatabase = async function() {
     });
 };
 
-kpxcEvent.onLoginPopup = async function(tab, logins) {
-    const popupData = {
-        iconType: 'normal',
-        popup: 'popup_login'
-    };
-
+// The page's list opened with these logins, of which the toolbar shows how many.
+kpxcEvent.onLoginPopup = async function(tab, logins = []) {
     if (tab?.id) {
-        tabs.updateTabValues(tab?.id, { loginList: logins });
-        await browserAction.show(tab, popupData);
+        tabs.updateTabValues(tab.id, { loginCount: logins.length });
+        await browserAction.show(tab, 'normal');
     }
 };
 
@@ -150,10 +146,10 @@ kpxcEvent.sendBackToTabs = async function(tab, args = []) {
 kpxcEvent.messageHandlers = {
     'associate': keepass.associate,
     'begin_pairing': keepass.beginPairing,
+    'cancel_waiting': page.cancelWaiting,
     'check_database_hash': keepass.checkDatabaseHash,
     'frame_message': kpxcEvent.sendBackToTabs,
     'get_connected_database': kpxcEvent.onGetConnectedDatabase,
-    'get_login_list': page.getLoginList,
     'get_pairing': kpxcEvent.onGetPairing,
     'color_scheme': browserAction.useScheme,
     'get_status': kpxcEvent.onGetStatus,
@@ -189,6 +185,7 @@ kpxcEvent.messageHandlers = {
     'page_set_manual_fill': page.setManualFill,
     'password_get_filled': kpxcEvent.passwordGetFilled,
     'password_set_filled': kpxcEvent.passwordSetFilled,
+    'popup_logins': page.popupLogins,
     'popup_login': kpxcEvent.onLoginPopup,
     'reconnect': kpxcEvent.onReconnect,
     'show_default_browseraction': browserAction.showDefault

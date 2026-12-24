@@ -46,7 +46,6 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             FillPart: "readonly",
             frameRequest: "readonly",
             getCurrentTab: "readonly",
-            getLoginData: "readonly",
             Icon: "readonly",
             importScripts: "readonly",
             IMPROVED_DETECTION_PREDEFINED_SITELIST: "readonly",

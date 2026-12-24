@@ -1,91 +1,398 @@
 'use strict';
 
-const REDETECT_RESULT_MS = 4000;
+const $ = (selector) => document.querySelector(selector);
+const ask = (action, args) => browser.runtime.sendMessage(args ? { action, args } : { action });
 
-const VIEWS = [ '#initial-state', '#not-configured', '#need-reconfigure', '#checking-keypaste', '#configured-and-associated',
-    '#keypaste-unreachable', '#keypaste-not-running', '#unlocking', '#error-encountered', '#database-not-opened' ];
+const CHANGELOG = 'https://github.com/notinferred/keypaste/blob/main/CHANGELOG.md';
+// Cancel appears where Unlock was, so a double click there must not press it.
+const CANCEL_DELAY_MS = 500;
 
-// Shows one view and names its state in the header, with the pairing's name after it while paired.
-function showView(view, state, detail = '') {
-    for (const selector of VIEWS) {
-        $(selector).hidden = selector !== view;
-    }
+const popup = {
+    tab: undefined,
+    // The tab's website, or '' for a page that is none.
+    site: '',
+    // The names of the site's logins, never a password.
+    logins: [],
+    // The pairing that waits on keypaste, which may first ask the person to unlock.
+    pairing: null,
+    cancelling: false,
+    filling: false,
+    code: '',
+    waitingSince: 0,
+    // Counts what was shown and asked, so an answer that comes after something newer is dropped.
+    turn: 0,
+};
 
-    $('#state').textContent = state;
-    $('#state-detail').textContent = detail ? ` · ${detail}` : '';
-    $('#lock-database-button').classList.toggle('concealed', view !== '#configured-and-associated');
-}
+//--------------------------------------------------------------------------
+// What the popup shows
+//--------------------------------------------------------------------------
 
-function statusResponse(r, pairingFailed = false) {
-    $('#pairing-failed').hidden = !pairingFailed;
-    $('#iframe-detected').hidden = !r.iframeDetected;
-    $('#error-problem').title = r.error ?? '';
+/**
+ * Shows one state: its title, its body and its strip, with everything another state showed gone.
+ * @param {object} state  { title, detail, problem, code, text, tone, icon, action: [ label, act ], ready }
+ */
+const show = function({ title = popup.site || tr('popupTitle'), detail = '', problem = '', code = '', ...strip }) {
+    popup.turn++;
+    popup.logins = [];
+    closeSearch();
+    $('#title').textContent = title;
+    $('#count').textContent = '';
+    $('#search-button').hidden = true;
+    $('#new-login-button').hidden = true;
+    $('#logins').hidden = true;
+    $('#logins').replaceChildren();
+    $('#locked-vaults').replaceChildren();
+    $('#warning').hidden = true;
+    $('#frame-note').hidden = true;
+    $('#announcement').textContent = '';
+    $('#problem').textContent = problem;
+    $('#detail').textContent = detail;
+    $('#pairing-code').textContent = code;
+    showStrip(strip);
+};
 
-    if (r.unlockWaiting) {
-        showView('#unlocking', tr('stateUnlocking'));
-    } else if (!r.keypasteAvailable || r.error === tr('errorMessageTimeout')) {
-        showView('#keypaste-unreachable', tr('errorNotConnected'));
-    } else if (r.keypasteRunning === false) {
-        showView('#keypaste-not-running', tr('stateNotRunning'));
-    } else if (r.databaseClosed && r.paired === false) {
+const showStrip = function({ text, tone = '', icon, action, ready = false, dismiss = false }) {
+    $('#strip').className = `strip ${tone}`;
+    $('#strip-icon').replaceChildren(...(icon ? [ createIcon(icon) ] : []));
+    $('#strip-text').textContent = text;
+    $('#strip-action').hidden = !action;
+    $('#strip-action').textContent = action?.[0] ?? '';
+    $('#strip-action').onclick = action?.[1] ?? null;
+    $('#dismiss-button').hidden = !dismiss;
+    $('#lock-button').hidden = !ready;
+    $('#options-button').hidden = !ready;
+};
+
+const showWaiting = function(state) {
+    popup.waitingSince = Date.now();
+    show({ ...state, text: tr('pairingWaiting'), tone: 'waiting-strip', action: [ tr('popupCancel'), cancelWaiting ] });
+};
+
+const showPairing = () => showWaiting({ title: tr('popupPairTitle'), detail: tr('popupConfirmCode'), code: popup.code });
+
+const showStatus = async function(status, pairingFailed = false) {
+    const tryAgain = [ tr('popupReloadButton'), reconnect ];
+    const pair = (detail, label) => show({ title: tr('popupPairTitle'), detail, problem: pairingFailed ? tr('pairingFailed') : '',
+        text: tr('loginListNotPaired'), action: [ label, connect ] });
+
+    if (status.unlockWaiting) {
+        showWaiting({ detail: tr('popupUnlockingDetail') });
+    } else if (!status.keypasteAvailable || status.error === tr('errorMessageTimeout')) {
+        show({ detail: tr('popupGettingStartedText'), text: tr('errorNotConnected'), action: tryAgain });
+    } else if (status.keypasteRunning === false) {
+        show({ detail: tr('popupLoginsOnceRunning'), text: tr('popupNotRunning'), action: tryAgain });
+    } else if (status.databaseClosed && status.paired !== false) {
+        show({ detail: tr('popupLoginsOnceUnlocked'), text: tr('loginListKeypasteLocked'), icon: 'lock', action: [ tr('popupUnlock'), unlock ] });
+    } else if (status.databaseClosed || !status.configured) {
         // Pairing a locked keypaste is still one step: Pair this browser… asks keypaste to unlock first.
-        showView('#not-configured', tr('stateNotPaired'));
-    } else if (r.databaseClosed) {
-        showView('#database-not-opened', tr('stateLocked'));
-    } else if (!r.configured) {
-        showView('#not-configured', tr('stateNotPaired'));
-    } else if (r.encryptionKeyUnrecognized || !r.associated) {
-        showView('#need-reconfigure', tr('stateNotPaired'));
-    } else if (r.error) {
-        showView('#error-encountered', tr('loginListRefused'));
+        pair(tr('popupPairDetail'), tr('popupConnectButton'));
+    } else if (status.encryptionKeyUnrecognized || !status.associated) {
+        pair(tr('popupNeedReconfigure'), tr('popupReconnectButton'));
+    } else if (status.error || status.refused) {
+        show({ problem: status.error, detail: tr('popupErrorRetry'), text: tr('loginListRefused'), action: tryAgain });
     } else {
-        showView('#configured-and-associated', tr('statePaired'), r.identifier);
+        await showLogins(status);
     }
-}
+};
 
-// Re-runs field detection in every frame of the tab and says how many login fields it found.
-const redetectFields = async function() {
-    const tab = await getCurrentTab();
-    if (!tab) {
+const showLogins = async function(status) {
+    show({ text: tr('popupCheckingStatus') });
+    if (!popup.site) {
+        $('#detail').textContent = tr('popupLoginsOnSites');
+        await showReadyStrip(status);
         return;
     }
 
-    const frames = await browser.webNavigation.getAllFrames({ tabId: tab.id });
-    const counts = await Promise.all(frames.map(frame =>
-        browser.tabs.sendMessage(tab.id, { action: 'redetect_fields' }, { frameId: frame.frameId }).catch(() => 0)));
-    const found = counts.reduce((sum, count) => sum + (count ?? 0), 0);
+    const turn = popup.turn;
+    const answer = await ask('popup_logins', [ popup.tab.id ]).catch(() => undefined);
+    if (turn !== popup.turn) {
+        return;
+    }
 
-    const result = $('#redetect-result');
-    result.textContent = found === 0 ? tr('popupRedetectNone') : found === 1 ? tr('popupRedetectFoundOne') : tr('popupRedetectFound', [ found ]);
-    clearTimeout(result.timeout);
-    result.timeout = setTimeout(() => (result.textContent = ''), REDETECT_RESULT_MS);
+    if (answer?.state !== 'unlocked') {
+        // What stopped the list, shown as the status that says the same.
+        await showStatus({ ...status, ...{
+            locked: { databaseClosed: true },
+            disconnected: { keypasteAvailable: false },
+            unpaired: { associated: false },
+        }[answer?.state] ?? { refused: true } });
+        return;
+    }
+
+    popup.logins = answer.entries;
+    $('#count').textContent = popup.logins.length;
+    $('#search-button').hidden = popup.logins.length === 0;
+    $('#new-login-button').hidden = false;
+    $('#warning').hidden = !answer.warning;
+    $('#warning-text').textContent = answer.warning;
+    $('#frame-note').hidden = !status.iframeDetected;
+    $('#locked-vaults').append(...answer.lockedVaults.map(createLockedVault));
+    listLogins();
+    if (popup.logins.length > 0) {
+        $('#logins').focus();
+    }
+
+    await showReadyStrip(status);
+};
+
+// The strip while keypaste is unlocked: an update of the extension once, then that keypaste is out of date, or nothing amiss.
+const showReadyStrip = async function(status) {
+    const turn = popup.turn;
+    const { version } = browser.runtime.getManifest();
+    const { updatedTo } = await browser.storage.local.get({ updatedTo: '' });
+    if (turn !== popup.turn) {
+        return;
+    }
+
+    if (updatedTo === version) {
+        await browser.storage.local.remove('updatedTo');
+        if (turn === popup.turn) {
+            showStrip({ text: tr('popupUpdated', [ version ]), tone: 'ready', icon: 'check', dismiss: true, action: [ tr('popupWhatsNew'), openChangelog ] });
+            $('#dismiss-button').onclick = () => showReadyStrip(status).then(() => $('#options-button').focus());
+        }
+        return;
+    }
+
+    // Every keypaste since these features came offers all of them once paired, so one missing means an older keypaste.
+    if (Object.values(Feature).some(feature => !status.features?.includes(feature))) {
+        showStrip({ text: tr('popupOutOfDate'), tone: 'warn', icon: 'alert-triangle', ready: true, action: [ tr('loginListOpenKeypaste'), () => openKeypaste('open') ] });
+        return;
+    }
+
+    showStrip({ text: tr('popupUnlocked'), tone: 'ready', ready: true });
+};
+
+//--------------------------------------------------------------------------
+// The site's logins
+//--------------------------------------------------------------------------
+
+const span = (className, ...content) => {
+    const element = document.createElement('span');
+    element.className = className;
+    element.append(...content);
+    return element;
+};
+
+// The text with each match of the query marked.
+const marked = function(text, query) {
+    const lowered = text.toLowerCase();
+    // A letter whose lower case is longer would shift every match after it.
+    if (!query || lowered.length !== text.length) {
+        return [ text ];
+    }
+
+    const parts = [];
+    let from = 0;
+    for (let at = lowered.indexOf(query); at >= 0; at = lowered.indexOf(query, from)) {
+        const mark = document.createElement('mark');
+        mark.textContent = text.slice(at, at + query.length);
+        parts.push(text.slice(from, at), mark);
+        from = at + query.length;
+    }
+    return [ ...parts, text.slice(from) ];
+};
+
+const createLogin = function(login, index, query) {
+    const row = document.createElement('li');
+    row.id = `login-${index}`;
+    row.className = 'login';
+    row.setAttribute('role', 'option');
+    row.dataset.uuid = login.uuid;
+
+    const title = span('login-title', ...marked(login.name, query));
+    title.title = login.name;
+    const username = span('login-username', ...(login.login ? marked(login.login, query) : [ tr('credentialsNoUsername') ]));
+    username.title = login.login;
+    const hint = span('fill', tr('popupFill'), createIcon('return'));
+    hint.setAttribute('aria-hidden', 'true');
+    row.append(createIcon('user'), span('login-names', title, ' ', username), ...(login.vault ? [ span('login-vault', login.vault) ] : []), hint);
+
+    row.addEventListener('pointermove', () => highlight(row));
+    row.addEventListener('click', (e) => e.isTrusted && fill(row));
+    return row;
+};
+
+const createLockedVault = function(vault) {
+    const row = document.createElement('div');
+    row.className = 'locked-vault';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'link';
+    button.textContent = tr('loginListUnlock');
+    button.setAttribute('aria-label', `${tr('loginListUnlock')} ${vault}`);
+    button.addEventListener('click', () => openKeypaste('unlock', vault));
+    row.append(createIcon('lock'), span('', tr('loginListVaultLocked', [ vault ])), button);
+    return row;
+};
+
+// Lists the site's logins whose title or username holds the words searched for.
+const listLogins = function() {
+    const words = $('#search').value.trim();
+    const query = words.toLowerCase();
+    const found = popup.logins.filter(login => [ login.name, login.login ].some(name => name.toLowerCase().includes(query)));
+    $('#logins').replaceChildren(...found.map((login, i) => createLogin(login, i, query)));
+    $('#logins').hidden = found.length === 0;
+    $('#search').setAttribute('aria-expanded', String(found.length > 0));
+    $('#problem').textContent = '';
+    $('#detail').textContent = found.length > 0 ? '' : popup.logins.length === 0 ? tr('popupNoLogins') : tr('popupNoMatch', [ popup.site, words ]);
+    $('#announcement').textContent = !query || found.length === 0 ? '' : found.length === 1 ? tr('popupFoundOne') : tr('popupFound', [ found.length ]);
+    highlight($('#logins').firstElementChild);
+};
+
+const highlighted = () => $('.login[aria-selected="true"]');
+
+const highlight = function(row) {
+    if (row && row === highlighted()) {
+        return;
+    }
+
+    for (const other of $('#logins').children) {
+        other.setAttribute('aria-selected', String(other === row));
+    }
+    for (const holder of [ $('#logins'), $('#search') ]) {
+        if (row) {
+            holder.setAttribute('aria-activedescendant', row.id);
+        } else {
+            holder.removeAttribute('aria-activedescendant');
+        }
+    }
+    row?.scrollIntoView({ block: 'nearest' });
+};
+
+const onListKey = function(e) {
+    const row = highlighted();
+    if (!e.isTrusted || e.isComposing || !row) {
+        return;
+    }
+
+    const rows = $('#logins').children;
+    const at = [ ...rows ].indexOf(row);
+    const inSearch = e.currentTarget === $('#search');
+    if (e.key === 'ArrowDown') {
+        highlight(rows[(at + 1) % rows.length]);
+    } else if (e.key === 'ArrowUp') {
+        highlight(rows[(at - 1 + rows.length) % rows.length]);
+    } else if (e.key === 'Home' && !inSearch) {
+        highlight(rows[0]);
+    } else if (e.key === 'End' && !inSearch) {
+        highlight(rows[rows.length - 1]);
+    } else if (e.key === 'Enter') {
+        // A key still held from opening the popup picks nothing.
+        if (!e.repeat) {
+            fill(row);
+        }
+    } else {
+        return;
+    }
+    e.preventDefault();
+};
+
+// Has the page ask keypaste for the picked login and fill it, once it has looked for its login fields again.
+const fill = async function(row) {
+    if (popup.filling) {
+        return;
+    }
+
+    popup.filling = true;
+    const { id } = popup.tab;
+    const uuid = row.dataset.uuid;
+    const frames = await browser.webNavigation.getAllFrames({ tabId: id }).catch(() => null) ?? [];
+    const counts = await Promise.all(frames.map(({ frameId }) =>
+        browser.tabs.sendMessage(id, { action: 'redetect_fields' }, { frameId }).catch(() => 0)));
+    if (!counts.some(count => count > 0)) {
+        $('#problem').textContent = tr('popupNoFields');
+        popup.filling = false;
+        return;
+    }
+
+    browser.tabs.sendMessage(id, { action: 'fill_user_pass_with_specific_login', uuid }).catch(() => {});
+    window.close();
+};
+
+const openSearch = function() {
+    $('#title-row').hidden = true;
+    $('#search-row').hidden = false;
+    $('#search').focus();
+};
+
+const closeSearch = function() {
+    $('#search').value = '';
+    $('#title-row').hidden = false;
+    $('#search-row').hidden = true;
+};
+
+const leaveSearch = function() {
+    closeSearch();
+    listLogins();
+    $('#logins').focus();
+};
+
+//--------------------------------------------------------------------------
+// What the person presses
+//--------------------------------------------------------------------------
+
+const refreshStatus = async function() {
+    if (popup.cancelling) {
+        return;
+    }
+
+    const turn = ++popup.turn;
+    // While a request waits on an unlock, the status comes from the background alone, since keypaste answers nothing else until then.
+    const known = await ask('get_status', [ true ]).catch(() => undefined);
+    const status = known?.unlockWaiting ? known : await ask('get_status').catch((err) => logError('Could not get status: ' + err));
+    if (turn === popup.turn) {
+        await showStatus(status ?? { keypasteAvailable: false });
+    }
+};
+
+const reconnect = async function() {
+    await showStatus(await ask('reconnect') ?? { keypasteAvailable: false });
+};
+
+// The popup says it is waiting once the request waits; keypaste taking the focus closes it, which ends nothing.
+const unlock = async function() {
+    await ask('unlock_keypaste', [ popup.tab?.id ].filter(Boolean));
+    await refreshStatus();
 };
 
 // Shows the code keypaste shows too while it asks the person, then what pairing came to.
-// Whether Pair this browser… is waiting on keypaste, which may first ask the person to unlock.
-let pairing = false;
-
 const connect = async function() {
-    const { code } = await browser.runtime.sendMessage({ action: 'begin_pairing' });
-    $('#pairing-code').textContent = code;
-    showView('#checking-keypaste', tr('statePairing'));
+    popup.code = (await ask('begin_pairing')).code;
+    const pairing = popup.pairing = {};
+    showPairing();
 
-    pairing = true;
-    const result = await browser.runtime.sendMessage({ action: 'associate' }).finally(() => (pairing = false));
-    statusResponse(await browser.runtime.sendMessage({ action: 'get_status' }), result === AssociatedAction.NOT_ASSOCIATED);
-};
-
-// While a request waits on an unlock, the status comes from the background alone, since keypaste answers nothing else until then.
-const refreshStatus = async function() {
-    const known = await browser.runtime.sendMessage({ action: 'get_status', args: [ true ] }).catch(() => undefined);
-    if (known?.unlockWaiting) {
-        statusResponse(known);
+    const result = await ask('associate').catch(() => AssociatedAction.NOT_ASSOCIATED);
+    if (popup.pairing !== pairing) {
         return;
     }
 
-    statusResponse(await browser.runtime.sendMessage({ action: 'get_status' }).catch((err) => {
-        logError('Could not get status: ' + err);
-    }) ?? { keypasteAvailable: false });
+    popup.pairing = null;
+    await showStatus(await ask('get_status') ?? { keypasteAvailable: false }, result === AssociatedAction.NOT_ASSOCIATED);
+};
+
+const cancelWaiting = async function() {
+    if (Date.now() - popup.waitingSince < CANCEL_DELAY_MS) {
+        return;
+    }
+
+    popup.pairing = null;
+    popup.cancelling = true;
+    show({ text: tr('popupCheckingStatus') });
+    await ask('cancel_waiting').finally(() => (popup.cancelling = false));
+    await refreshStatus();
+};
+
+const openKeypaste = async function(what, vault = '') {
+    if (await ask('open_keypaste', [ what, vault, popup.tab?.id ])) {
+        window.close();
+    } else {
+        $('#problem').textContent = tr('loginListRefused');
+    }
+};
+
+const openChangelog = async function() {
+    await browser.tabs.create({ url: CHANGELOG });
+    window.close();
 };
 
 // The background says when a request starts or stops waiting on an unlock, so the popup updates itself.
@@ -94,40 +401,41 @@ browser.runtime.onMessage.addListener((message) => {
         return;
     }
 
-    if (pairing && !message.waiting) {
-        showView('#checking-keypaste', tr('statePairing'));
+    if (popup.pairing && !message.waiting) {
+        showPairing();
     } else {
         refreshStatus();
     }
 });
 
 (async () => {
-    showView('#initial-state', tr('popupTitle'));
-    $('#connect-button').addEventListener('click', connect);
+    reportColorScheme();
 
-    $('#reconnect-button').addEventListener('click', connect);
+    $('#search-button').addEventListener('click', openSearch);
+    $('#close-search').addEventListener('click', leaveSearch);
+    $('#new-login-button').addEventListener('click', () => openKeypaste('new-login', popup.logins[0]?.vault));
+    $('#lock-button').addEventListener('click', async () => {
+        const status = await ask('lock_database');
+        await (status ? showStatus(status) : refreshStatus());
+    });
+    $('#options-button').addEventListener('click', () => browser.runtime.openOptionsPage().then(() => window.close()));
 
-    for (const button of document.querySelectorAll('.reload-status-button')) {
-        button.addEventListener('click', async () => {
-            statusResponse(await browser.runtime.sendMessage({
-                action: 'reconnect'
-            }));
-        });
-    }
-
-    // The popup says it is waiting once the request waits; keypaste taking the focus closes it, which ends nothing.
-    $('#reopen-database-button').addEventListener('click', async () => {
-        await unlockKeypaste();
-        await refreshStatus();
+    $('#search').addEventListener('input', listLogins);
+    $('#search').addEventListener('keydown', onListKey);
+    $('#logins').addEventListener('keydown', onListKey);
+    document.addEventListener('keydown', (e) => {
+        const searching = !$('#search-row').hidden;
+        if (e.key === '/' && !searching && !$('#search-button').hidden && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            openSearch();
+        } else if (e.key === 'Escape' && searching && !e.isComposing) {
+            e.preventDefault();
+            leaveSearch();
+        }
     });
 
-    $('#redetect-fields-button').addEventListener('click', redetectFields);
-
-    $('#lock-database-button').addEventListener('click', async () => {
-        statusResponse(await browser.runtime.sendMessage({
-            action: 'lock_database'
-        }));
-    });
-
+    popup.tab = await getCurrentTab();
+    popup.site = /^https?:/.test(popup.tab?.url ?? '') ? new URL(popup.tab.url).hostname : '';
+    $('#title').textContent = popup.site || tr('popupTitle');
     await refreshStatus();
 })();

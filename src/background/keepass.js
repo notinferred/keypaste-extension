@@ -323,7 +323,9 @@ keepass.associate = async function(tab) {
 
         await keepass.getDatabaseHash(tab);
         if (keepass.isDatabaseClosed && keepass.isKeypasteAvailable && keepass.isKeypasteRunning) {
-            await keepass.waitForUnlock(tab);
+            if (!await keepass.waitForUnlock(tab)) {
+                return AssociatedAction.NOT_ASSOCIATED;
+            }
         }
 
         if (keepass.isDatabaseClosed || !keepass.isKeypasteAvailable) {
@@ -370,18 +372,40 @@ const PAIRING_UNLOCK_WAIT_MS = 2 * 60 * 1000;
 const PAIRING_UNLOCK_POLL_MS = 1500;
 
 // Brings keypaste's unlock forward and waits until a vault is open or the wait ends, so pairing a locked keypaste is one step.
+// False when the person cancelled, whatever keypaste did meanwhile.
 keepass.waitForUnlock = async function(tab) {
+    let cancelled = false;
+    const cancel = new Promise(resolve => {
+        keepass.cancelUnlockWait = () => {
+            cancelled = true;
+            resolve();
+        };
+    });
     keepass.setUnlockWaits(keepass.unlockWaits + 1);
     try {
         await keepass.getDatabaseHash(tab, [ false, true ]);
         const deadline = Date.now() + PAIRING_UNLOCK_WAIT_MS;
-        while (keepass.isDatabaseClosed && keepass.isConnected && keepass.isKeypasteRunning && Date.now() < deadline) {
-            await new Promise(resolve => setTimeout(resolve, PAIRING_UNLOCK_POLL_MS));
-            await keepass.getDatabaseHash(tab);
+        while (!cancelled && keepass.isDatabaseClosed && keepass.isConnected && keepass.isKeypasteRunning && Date.now() < deadline) {
+            await Promise.race([ cancel, new Promise(resolve => setTimeout(resolve, PAIRING_UNLOCK_POLL_MS)) ]);
+            if (!cancelled) {
+                await keepass.getDatabaseHash(tab);
+            }
         }
     } finally {
+        keepass.cancelUnlockWait = null;
         keepass.setUnlockWaits(keepass.unlockWaits - 1);
     }
+    return !cancelled;
+};
+
+// Ends what waits on the person in keypaste, a pairing or an unlock. No message says so: closing the port does, and a new one opens.
+keepass.cancelWaiting = async function(tab) {
+    keepass.cancelUnlockWait?.();
+    keepass.pendingIdKeyPair = null;
+    await keepassClient.disconnectNative();
+    // Each request let go finishes first, since it takes its answer to mean keypaste is out of reach.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await keepass.reconnect(tab);
 };
 
 keepass.testAssociation = async function(tab, args = []) {

@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
                     get: (defaults = {}) => Promise.resolve({ ...defaults, ...stored }),
                     set: (items) => Promise.resolve(Object.assign(stored, items)),
                 } },
-                runtime: { getManifest: () => ({ version: '1.0.0' }), sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
+                runtime: { getURL: (path) => `chrome-extension://keypaste/${path}`, getManifest: () => ({ version: '1.0.0' }), sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
                 tabs: { sendMessage: () => Promise.resolve(), query: () => Promise.resolve([]) },
             },
         });
@@ -635,4 +635,111 @@ test('Unlock with no pairing says so and asks keypaste nothing', async ({ page }
     }, { TAB });
     expect(answer).toEqual({ state: 'unpaired' });
     expect(asked).toBe(0);
+});
+
+const POPUP = { url: 'chrome-extension://keypaste/popups/popup.html' };
+
+test('Only the popup is given the logins of a tab it names, by the browser\'s address for it, and each without a password', async ({ page }) => {
+    const { popup, asked, others, noSite } = await page.evaluate(async ({ TAB, POPUP }) => {
+        const asked = [];
+        browser.tabs.get = async (id) => ({ id, url: id === 7 ? TAB.url : 'chrome://newtab/' });
+        keepass.testAssociation = async () => true;
+        keepass.isConnected = true;
+        keepass.keyRing = {};
+        keepass.ask = async (action, tab, data, triggerUnlock) => {
+            asked.push({ action, url: data.url, topUrl: data.topUrl, triggerUnlock });
+            return { message: { entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1', password: 'never-passed-on' } ], site: 'example.com' } };
+        };
+        const popup = await page.popupLogins({ id: 3 }, [ 7 ], POPUP);
+        const others = [];
+        for (const sender of [ { url: 'https://evil.test/' }, { url: 'https://evil.test/chrome-extension://keypaste/popups/popup.html' }, {}, undefined ]) {
+            others.push(await page.popupLogins({ id: 3 }, [ 7 ], sender));
+        }
+        return { popup, others, noSite: await page.popupLogins({ id: 3 }, [ 8 ], POPUP), asked };
+    }, { TAB, POPUP });
+    expect(popup).toMatchObject({ state: 'unlocked', entries: [ { login: 'dana', uuid: 'uuid-1' } ] });
+    expect(JSON.stringify(popup)).not.toContain('never-passed-on');
+    expect(asked).toEqual([ { action: 'get-logins', url: TAB.url } ]);
+    expect([ ...others, noSite ]).toEqual(Array(5).fill({ state: 'refused' }));
+});
+
+test('New login from the popup is for the tab it opened over, and a page can name no other tab', async ({ page }) => {
+    const tabs = await page.evaluate(async ({ POPUP }) => {
+        const asked = [];
+        keepass.openKeypaste = async (tab, args) => asked.push([ tab.id, args ]);
+        await page.openKeypaste({ id: 3 }, [ 'new-login', '', 7 ], POPUP);
+        await page.openKeypaste({ id: 3 }, [ 'new-login', '', 7 ], { url: 'https://evil.test/' });
+        return asked;
+    }, { POPUP });
+    expect(tabs).toEqual([ [ 7, [ 'new-login', '' ] ], [ 3, [ 'new-login', '' ] ] ]);
+});
+
+test('Cancel while pairing waits on an unlock pairs nothing, even if keypaste unlocks at that moment', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, POPUP }) => {
+        const sent = [];
+        let closed = 0;
+        keepassClient.nativePort = { disconnect: () => closed++ };
+        keepass.isConnected = keepass.isKeypasteAvailable = keepass.isKeypasteRunning = keepass.isDatabaseClosed = true;
+        keepass.serverPublicKey = 'server-key';
+        keepass.getDatabaseHash = async () => '';
+        keepassClient.sendMessage = async (action) => (sent.push(action), { id: 'Chrome', hash: 'H' });
+        keepass.reconnect = async () => (keepass.isDatabaseClosed = false, keepass.isConnected = true);
+        await keepass.beginPairing();
+        const pairing = keepass.associate(TAB);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const waits = keepass.unlockWaits;
+        await page.cancelWaiting(TAB, [], { url: 'https://evil.test/' });
+        const closedByPage = closed;
+        await page.cancelWaiting(TAB, [], POPUP);
+        return { waits, closedByPage, closed, answer: await pairing, sent, after: keepass.unlockWaits, keyRing: keepass.keyRing };
+    }, { TAB, POPUP });
+    expect(result).toEqual({ waits: 1, closedByPage: 0, closed: 1, answer: 0, sent: [], after: 0, keyRing: {} });
+});
+
+test('Cancel lets go of a pairing keypaste is asking about, and the browser stays unpaired', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, POPUP }) => {
+        const ports = [];
+        const port = () => {
+            const made = { sent: [], closed: false, postMessage: (m) => made.sent.push(m.action), disconnect: () => (made.closed = true),
+                onMessage: { addListener: () => {} }, onDisconnect: { addListener: () => {} } };
+            ports.push(made);
+            return made;
+        };
+        browser.runtime.connectNative = port;
+        keepassClient.connectToNative();
+        keepass.generateNewKeyPair();
+        keepass.serverPublicKey = nacl.box.keyPair().publicKey;
+        keepass.isKeypasteAvailable = true;
+        keepass.isDatabaseClosed = false;
+        keepass.getDatabaseHash = async () => 'H';
+        keepass.changePublicKeys = async () => keepass.isConnected;
+        keepass.testAssociation = async () => false;
+        await keepass.beginPairing();
+        const pairing = keepass.associate(TAB);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        await page.cancelWaiting(TAB, [], POPUP);
+        return { answer: await pairing, ports: ports.map(({ sent, closed }) => ({ sent, closed })), connected: keepass.isConnected,
+            waiting: keepassClient.isWaiting(), keyRing: keepass.keyRing };
+    }, { TAB, POPUP });
+    expect(result).toEqual({ answer: 0, ports: [ { sent: [ 'associate' ], closed: true }, { sent: [], closed: false } ], connected: true, waiting: false, keyRing: {} });
+});
+
+test('An update to another version is kept for the popup to say; an install or a reload of the same one is not', async ({ page }) => {
+    const kept = await page.evaluate(async () => {
+        const installed = [];
+        Object.assign(browser.runtime, { onInstalled: { addListener: (listener) => installed.push(listener) }, onMessage: { addListener: () => {} } });
+        Object.assign(window, { installed });
+        return installed.length;
+    });
+    expect(kept).toBe(0);
+    await page.addScriptTag({ path: 'src/background/init.js' });
+    const said = await page.evaluate(async () => {
+        const results = [];
+        for (const details of [ { reason: 'install' }, { reason: 'update', previousVersion: '1.0.0' }, { reason: 'browser_update' }, { reason: 'update', previousVersion: '0.9.0' } ]) {
+            installed.forEach(listener => listener(details));
+            results.push(stored.updatedTo ?? null);
+        }
+        return results;
+    });
+    expect(said).toEqual([ null, null, null, '1.0.0' ]);
 });

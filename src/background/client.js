@@ -374,6 +374,15 @@ keepassClient.connectToNative = function() {
     keepassClient.nativeConnect();
 };
 
+// Closes the port, so keypaste lets go of what it asks the person there, and answers what waited on it as not connected.
+keepassClient.disconnectNative = async function() {
+    const port = keepassClient.nativePort;
+    keepassClient.nativePort = null;
+    keepass.isConnected = false;
+    port?.disconnect();
+    await navigator.locks.request('messageBuffer', () => messageBuffer.dropPort(port));
+};
+
 keepassClient.nativeConnect = function() {
     console.log(`${EXTENSION_NAME}: Connecting to native messaging host ${keepassClient.nativeHostName}`);
     keepassClient.nativePort = browser.runtime.connectNative(keepassClient.nativeHostName);
