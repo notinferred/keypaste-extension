@@ -1180,6 +1180,10 @@ test('Use fills the new password\'s confirmation and no other field, seen or not
         [ `${fresh}${labelled('second', 'Repeat it')}`, '', true ],
         [ `${fresh}${labelled('second', 'API secret', 'autocomplete="new-password"')}`, 'kept', false ],
         [ `${labelled('second', 'SMTP password', 'autocomplete="new-password"')}${fresh}`, 'kept', false ],
+        [ `${fresh}${labelled('second', 'SMTP password (leave blank to keep)', 'autocomplete="new-password"')}`, '', false ],
+        [ `${labelled('second', 'Mail password', 'autocomplete="new-password"')}${fresh}`, '', false ],
+        [ `${fresh}${labelled('second', 'Re-enter webhook secret to change it')}`, '', false ],
+        [ `${password('second', 'autocomplete="new-password"')}${labelled('fresh', 'Confirm password', 'autocomplete="new-password"')}`, '', true ],
         [ `${fresh}${far}${labelled('second', 'Re-enter webhook secret to change it')}`, 'kept', false ],
         [ `${fresh}${far}${labelled('second', 'Confirm password')}`, '', true ],
     ] as const) {
