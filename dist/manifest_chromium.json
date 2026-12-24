@@ -82,7 +82,7 @@
     ],
     "commands": {
         "fill_username_password": {
-            "description": "__MSG_contextMenuFillUsernameAndPassword__",
+            "description": "__MSG_contextMenuFillLogin__",
             "suggested_key": {
                 "default": "Alt+Shift+U",
                 "mac": "MacCtrl+Shift+U"

@@ -782,7 +782,7 @@
     },
     "contextMenuFillLogin": {
         "message": "Fill login",
-        "description": "In the browser's right-click menu of a field, under keypaste."
+        "description": "In the browser's right-click menu of a field, under keypaste, and the fill shortcut's name in the browser's list of shortcuts."
     },
     "contextMenuFillCode": {
         "message": "Fill one-time code"
