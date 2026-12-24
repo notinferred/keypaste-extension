@@ -28,7 +28,7 @@ const chosen = (page: Page) => page.getByRole('option', { selected: true });
 const toTabs = (page: Page) => page.evaluate(() => window.sentToTabs);
 const waitChanged = (page: Page, waiting: boolean) => page.evaluate((waiting) => {
     window.answers.get_status = { ...window.answers.get_status, unlockWaiting: waiting };
-    window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting }));
+    window.runtimeListeners.forEach(listener => listener({ action: 'unlock_wait_changed', waiting }, { id: 'test', url: browser.runtime.getURL('background/background_service.js') }));
 }, waiting);
 
 test('The popup heads the site\'s logins with their count, lists each by username, and says keypaste is unlocked', async ({ page }) => {
@@ -147,7 +147,7 @@ test('A lock while the popup is open takes the names off it at once, a search\'s
     await page.keyboard.type('dana');
     const left = await page.evaluate(() => {
         window.answers.get_status = { ...window.answers.get_status, databaseClosed: true, associated: false };
-        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }));
+        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }, { id: 'test' }));
         return [ document.querySelectorAll('.login').length, (document.querySelector('#search') as HTMLInputElement).value ];
     });
     expect(left).toEqual([ 0, '' ]);
@@ -157,17 +157,35 @@ test('A lock while the popup is open takes the names off it at once, a search\'s
     await page.evaluate(() => {
         const send = browser.runtime.sendMessage;
         browser.runtime.sendMessage = m => (m.action === 'popup_logins' ? new Promise(resolve => (window.answerLate = () => send(m).then(resolve))) : send(m));
-        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }));
+        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }, { id: 'test' }));
     });
     await page.waitForFunction(() => window.answerLate);
     await page.evaluate(async () => {
         const late = window.answerLate;
         window.answers.get_status = { ...window.answers.get_status, databaseClosed: true, associated: false };
-        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }));
+        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }, { id: 'test' }));
         await late();
     });
     await expect(strip(page)).toHaveText(message('loginListKeypasteLocked'));
     await expect(rows(page)).toHaveCount(0);
+});
+
+test('News of locks and waits counts only from the background, never from a website\'s content script', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS() });
+    await expect(strip(page)).toHaveText(message('popupUnlocked'));
+    const asked = await page.evaluate(async () => {
+        const before = window.sent.length;
+        for (const sender of [ { id: 'test', url: 'https://github.com/login', tab: { id: 1 } }, { id: 'test', url: 'https://github.com/login' },
+            { id: 'test', url: browser.runtime.getURL('options/options.html'), tab: { id: 2 } }, { id: 'another' }, undefined ]) {
+            for (const action of [ 'logins_cleared', 'unlock_wait_changed' ]) {
+                window.runtimeListeners.forEach(listener => listener({ action, waiting: true }, sender));
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
+        }
+        return window.sent.length - before;
+    });
+    expect(asked).toBe(0);
+    await expect(rows(page)).toHaveCount(2);
 });
 
 test('Search opens by its button or /, narrows the site\'s logins, marks the match, and Enter fills the highlighted one', async ({ page }) => {
@@ -332,7 +350,8 @@ test('A second press on Pair begins no second pairing, so the code shown is the 
     await page.waitForTimeout(200);
     await expect(page.locator('#pairing-code')).toHaveText('code 1');
     await expect(action(page)).toBeFocused();
-    expect(await page.evaluate(() => window.sent.filter(sent => [ 'begin_pairing', 'associate' ].includes(sent)))).toEqual([ 'begin_pairing', 'associate' ]);
+    expect(await page.evaluate(() => window.sentMessages.filter(({ action }) => [ 'begin_pairing', 'associate' ].includes(action))))
+        .toEqual([ { action: 'begin_pairing' }, { action: 'associate', args: [ 'code 1' ] } ]);
 });
 
 test('A pairing given no code asks keypaste nothing and says it did not pair', async ({ page }) => {
@@ -503,6 +522,14 @@ test('The options page lists the sites set to Never for this site, and Remove ta
     await page.getByRole('button', { name: `${message('optionsNeverRemove')} app.example.com` }).click();
     expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'remove_never_site').map(m => m.args))).toEqual([ [ 'app.example.com' ] ]);
     await expect(page.locator('#never-sites')).toContainText(message('optionsNeverNone'));
+});
+
+test('The options page sends back the code it shows as it asks to pair', async ({ page }) => {
+    await stubExtension(page, { get_pairing: null, get_never_sites: [], begin_pairing: { code: '482 913' }, associate: 'pending' });
+    await page.goto(pathToFileURL('src/options/options.html').toString());
+    await page.locator('#connect-button').click();
+    await expect(page.locator('#pairing-code')).toHaveText('482 913');
+    expect(await sentWith(page, 'associate')).toEqual([ [ '482 913' ] ]);
 });
 
 test('The options page offers pairing while unpaired', async ({ page }) => {

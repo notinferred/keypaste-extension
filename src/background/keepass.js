@@ -16,8 +16,12 @@ keepass.isKeypasteRunning = true;
 keepass.unlockWaits = 0;
 // Counts the popup's Cancels, so a request that was still on its way to keypaste is not sent after one.
 keepass.cancels = 0;
-// The one pairing under way across the extension's pages: { asker, idKeyPair, started, ended, end }.
+// The one pairing under way across the extension's pages: { idKeyPair, code, started, ended, end }.
 keepass.pairing = null;
+// While the connection is replaced to end what waited on it, the promise of the new one.
+keepass.endingWaits = null;
+// While a new connection's keys are exchanged, the promise of whether they were.
+keepass.keyExchange = null;
 keepass.keyPair = { publicKey: null, secretKey: null };
 keepass.previousDatabaseHash = '';
 keepass.serverPublicKey = '';
@@ -313,31 +317,34 @@ keepass.pairingCode = async function(publicKey) {
     return `${digits.slice(0, 3)} ${digits.slice(3)}`;
 };
 
-// The extension's own page a message came from, by the browser's word for its sender, or null for a website's.
-const ownPageOf = function(sender) {
-    if (!sender?.url?.startsWith(browser.runtime.getURL(''))) {
-        return null;
-    }
+// Whether a message came from one of the extension's own pages, by the browser's word for its sender, and not from a website's.
+const isOwnPage = (sender) => Boolean(sender?.url?.startsWith(browser.runtime.getURL('')));
 
-    // The popup is in no tab, and the background fills in the current one.
-    return isFromPopup(sender) ? sender.url : `${sender.tab?.id} ${sender.url}`;
-};
-
-// Makes the identification key the same page's associate sends, so the page can show its code while keypaste asks. The latest press
-// wins: a pairing already under way, on whichever page, ends first.
+// Makes the identification key a pairing sends and gives its code, which the page shows while keypaste asks and sends back with
+// associate. The latest press wins: it ends the pairing before it, on whichever page, and one pressed meanwhile gets no code.
 keepass.beginPairing = async function(tab, _args, sender) {
-    const asker = ownPageOf(sender);
-    if (!asker) {
+    if (!isOwnPage(sender)) {
         return {};
     }
 
-    if (keepass.pairing?.started) {
-        await keepass.cancelWaiting(tab);
+    const wasAsking = keepass.pairing?.started;
+    endPairing();
+    const idKeyPair = nacl.box.keyPair();
+    const pairing = keepass.pairing = { idKeyPair, code: '', started: false };
+    pairing.ended = new Promise(resolve => (pairing.end = resolve));
+    if (wasAsking) {
+        keepass.endWaits(tab);
     }
 
-    const pairing = keepass.pairing = { asker, idKeyPair: nacl.box.keyPair(), started: false };
-    pairing.ended = new Promise(resolve => (pairing.end = resolve));
-    return { code: await keepass.pairingCode(pairing.idKeyPair.publicKey) };
+    // A connection still being replaced would take this pairing's request down with it.
+    await keepass.endingWaits;
+    const code = await keepass.pairingCode(idKeyPair.publicKey);
+    if (keepass.pairing !== pairing) {
+        return {};
+    }
+
+    pairing.code = code;
+    return { code };
 };
 
 const endPairing = function() {
@@ -345,14 +352,14 @@ const endPairing = function() {
     keepass.pairing = null;
 };
 
-// Pairs with the key whose code this page's begin_pairing gave, and with no other.
-keepass.associate = async function(tab, _args, sender) {
+// Pairs with the key whose code the page shows and sends, and with no other.
+keepass.associate = async function(tab, [ code ] = [], sender) {
     if (keepass.isAssociated()) {
         return AssociatedAction.ASSOCIATED;
     }
 
     const pairing = keepass.pairing;
-    if (!pairing || pairing.started || pairing.asker !== ownPageOf(sender)) {
+    if (!isOwnPage(sender) || !pairing || pairing.started || !code || pairing.code !== code) {
         return AssociatedAction.NOT_ASSOCIATED;
     }
 
@@ -439,12 +446,23 @@ keepass.waitForUnlock = async function(tab, pairing) {
 // Ends all that waits on the person in keypaste: the pairing, whichever page began it, and every unlock. No message says so: closing the
 // port does, and a new one opens. keypaste may show an unlock it was asked for a while longer, since its app is not told.
 keepass.cancelWaiting = async function(tab) {
-    keepass.cancels++;
     endPairing();
-    await keepassClient.disconnectNative();
-    // Each request let go finishes first, since it takes its answer to mean keypaste is out of reach.
-    await new Promise(resolve => setTimeout(resolve, 0));
-    await keepass.reconnect(tab);
+    await keepass.endWaits(tab);
+};
+
+// Replaces the connection, which ends every request that waited on the old one.
+keepass.endWaits = async function(tab) {
+    keepass.cancels++;
+    const ending = keepass.endingWaits = (async () => {
+        await keepassClient.disconnectNative();
+        // Each request let go finishes first, since it takes its answer to mean keypaste is out of reach.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await keepass.reconnect(tab);
+    })().catch(err => logError(`endWaits failed: ${err}`));
+    await ending;
+    if (keepass.endingWaits === ending) {
+        keepass.endingWaits = null;
+    }
 };
 
 keepass.testAssociation = async function(tab, args = []) {
@@ -521,7 +539,7 @@ keepass.getDatabaseHash = async function(tab, args = []) {
     }
 
     // A request sealed before the key exchange has answered would go to keypaste with no key to open it.
-    if (!keepass.serverPublicKey && !await keepass.changePublicKeys(tab)) {
+    if (!keepass.serverPublicKey && !await (keepass.keyExchange ?? keepass.changePublicKeys(tab))) {
         return '';
     }
 
@@ -795,9 +813,13 @@ keepass.reconnect = async function(tab = null, connectionTimeout = 1500) {
     keepass.features = [];
 
     keepass.generateNewKeyPair();
-    const keyChangeResult = await keepass
+    const keyExchange = keepass.keyExchange = keepass
         .changePublicKeys(tab, !!connectionTimeout, connectionTimeout)
         .catch(() => false);
+    const keyChangeResult = await keyExchange;
+    if (keepass.keyExchange === keyExchange) {
+        keepass.keyExchange = null;
+    }
 
     // Change public keys timeout
     if (!keyChangeResult) {

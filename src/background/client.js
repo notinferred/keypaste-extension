@@ -355,6 +355,11 @@ keepassClient.encrypt = function(input, nonce) {
 };
 
 keepassClient.decrypt = function(input, nonce) {
+    // An answer read as its connection closed has no key left to open it.
+    if (!keepass.serverPublicKey) {
+        return null;
+    }
+
     const m = nacl.util.decodeBase64(input);
     const n = nacl.util.decodeBase64(nonce);
     const res = nacl.box.open(m, n, keepass.serverPublicKey, keepass.keyPair.secretKey);
@@ -367,6 +372,8 @@ keepassClient.decrypt = function(input, nonce) {
 
 keepassClient.connectToNative = function() {
     const previous = keepassClient.nativePort;
+    // Each connection has keys of its own.
+    keepass.serverPublicKey = '';
     if (previous) {
         previous.disconnect();
         navigator.locks.request('messageBuffer', () => messageBuffer.dropPort(previous));
@@ -379,6 +386,7 @@ keepassClient.disconnectNative = async function() {
     const port = keepassClient.nativePort;
     keepassClient.nativePort = null;
     keepass.isConnected = false;
+    keepass.serverPublicKey = '';
     port?.disconnect();
     await navigator.locks.request('messageBuffer', () => messageBuffer.dropPort(port));
 };
@@ -397,6 +405,7 @@ function onDisconnected(port) {
     navigator.locks.request('messageBuffer', () => messageBuffer.dropPort(port));
     keepassClient.nativePort = null;
     keepass.isConnected = false;
+    keepass.serverPublicKey = '';
     keepass.isDatabaseClosed = true;
     keepass.isKeypasteAvailable = false;
     keepass.associated.value = false;

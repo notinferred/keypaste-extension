@@ -762,8 +762,8 @@ test('Cancel while pairing waits on an unlock pairs nothing, even if keypaste un
         keepass.getDatabaseHash = async () => '';
         keepassClient.sendMessage = async (action) => (sent.push(action), { id: 'Chrome', hash: 'H' });
         keepass.reconnect = async () => (keepass.isDatabaseClosed = false, keepass.isConnected = true);
-        await keepass.beginPairing(TAB, undefined, POPUP);
-        const pairing = keepass.associate(TAB, undefined, POPUP);
+        const { code } = await keepass.beginPairing(TAB, undefined, POPUP);
+        const pairing = keepass.associate(TAB, [ code ], POPUP);
         await new Promise(resolve => setTimeout(resolve, 0));
         const waits = keepass.unlockWaits;
         await page.cancelWaiting(TAB, [], { url: 'https://evil.test/' });
@@ -778,7 +778,7 @@ const OPTIONS = { url: 'chrome-extension://keypaste/options/options.html', tab: 
 
 // A connected keypaste that asks the person about each pairing and never answers, over real keys; window.asked holds the codes it shows.
 const pairingAsks = (page: Page, locked: boolean) => page.evaluate(({ locked }) => {
-    Object.assign(window, { asked: [], answers: [], from: (action, sender) => kpxcEvent.onMessage({ action }, { ...sender }) });
+    Object.assign(window, { asked: [], answers: [], from: (action, sender, args) => kpxcEvent.onMessage({ action, args }, { ...sender }) });
     keepass.isConnected = keepass.isKeypasteAvailable = keepass.isKeypasteRunning = true;
     keepass.isDatabaseClosed = locked;
     keepass.keyPair = nacl.box.keyPair();
@@ -797,11 +797,11 @@ test('Cancel ends the pairing under way whichever page began it, and a second pa
     await pairingAsks(page, true);
     const result = await page.evaluate(async ({ POPUP, OPTIONS }) => {
         const task = () => new Promise(resolve => setTimeout(resolve, 0));
-        await from('begin_pairing', OPTIONS);
-        const first = from('associate', OPTIONS);
+        const options = await from('begin_pairing', OPTIONS);
+        const first = from('associate', OPTIONS, [ options.code ]);
         await task();
-        await from('begin_pairing', POPUP);
-        const second = from('associate', POPUP);
+        const popup = await from('begin_pairing', POPUP);
+        const second = from('associate', POPUP, [ popup.code ]);
         await task();
         const waits = keepass.unlockWaits;
         await from('cancel_waiting', POPUP);
@@ -811,32 +811,93 @@ test('Cancel ends the pairing under way whichever page began it, and a second pa
     expect(result).toEqual({ waits: 1, answers: [ 0, 0 ], after: 0, asked: [], keyRing: {} });
 });
 
-test('Each pairing asks with the code its own page showed, and one with no code of its own asks nothing', async ({ page }) => {
+test('A pairing asks only with the code its own page shows, two popups at once among them', async ({ page }) => {
     await pairingAsks(page, false);
     const result = await page.evaluate(async ({ POPUP, OPTIONS }) => {
         const task = () => new Promise(resolve => setTimeout(resolve, 20));
-        const uncoded = await from('associate', POPUP);
         const site = { url: 'https://evil.test/', tab: { id: 9 } };
-        const website = [ await from('begin_pairing', site), await from('associate', site) ];
-
-        await from('begin_pairing', OPTIONS);
-        const popup = await from('begin_pairing', POPUP);
-        const options = await from('associate', OPTIONS);
-        const pairing = from('associate', POPUP);
+        const uncoded = await from('associate', POPUP);
+        const one = await from('begin_pairing', POPUP);
+        const other = await from('begin_pairing', POPUP);
+        const refused = [ uncoded, await from('associate', POPUP), await from('associate', POPUP, [ '' ]), await from('associate', POPUP, [ one.code ]),
+            await from('associate', site, [ other.code ]) ];
+        const website = await from('begin_pairing', site);
+        const pairing = from('associate', POPUP, [ other.code ]);
         await task();
-        const twice = await from('associate', POPUP);
+        refused.push(await from('associate', POPUP, [ other.code ]));
 
         const settings = await from('begin_pairing', OPTIONS);
-        const ended = await pairing;
-        const paired = from('associate', OPTIONS);
+        refused.push(await pairing);
+        const paired = from('associate', OPTIONS, [ settings.code ]);
         await task();
         window.answers.splice(0).forEach(answer => answer({ id: 'Chrome', hash: 'H' }));
-        return { refused: [ uncoded, options, twice, ended ], website, codes: [ popup.code, settings.code ], asked: window.asked, paired: await paired,
+        return { refused, website, codes: [ other.code, settings.code ], asked: window.asked, paired: await paired,
             keys: Object.values(keepass.keyRing).map(({ id }) => id), left: keepass.pairing };
     }, { POPUP, OPTIONS });
-    expect(result).toMatchObject({ refused: [ 0, 0, 0, 0 ], website: [ {}, 0 ], keys: [ 'Chrome' ], left: null });
+    expect(result).toMatchObject({ refused: Array(7).fill(0), website: {}, keys: [ 'Chrome' ], left: null });
     expect(result.paired).not.toBe(0);
     expect(result.asked).toEqual(result.codes);
+});
+
+test('The latest press pairs, even one that lands while an earlier press still ends the pairing before it', async ({ page }) => {
+    await pairingAsks(page, false);
+    const result = await page.evaluate(async ({ POPUP, OPTIONS }) => {
+        const task = () => new Promise(resolve => setTimeout(resolve, 20));
+        let connected;
+        keepass.reconnect = () => new Promise(resolve => (connected = () => resolve(keepass.isConnected = true)));
+        const first = await from('begin_pairing', OPTIONS);
+        from('associate', OPTIONS, [ first.code ]);
+        await task();
+        const earlier = from('begin_pairing', { ...OPTIONS, tab: { id: 10 } });
+        await task();
+        const latest = from('begin_pairing', POPUP);
+        await task();
+        connected();
+        const { code } = await latest;
+        const pairing = from('associate', POPUP, [ code ]);
+        await task();
+        window.answers.splice(0).forEach(answer => answer({ id: 'Chrome', hash: 'H' }));
+        return { earlier: await earlier, codes: [ first.code, code ], asked: window.asked, paired: await pairing };
+    }, { POPUP, OPTIONS });
+    expect(result.earlier).toEqual({});
+    expect(result.asked).toEqual(result.codes);
+    expect(result.paired).not.toBe(0);
+});
+
+test('A closed connection\'s key seals nothing after it: a request then waits for the new connection\'s keys', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const kept = [];
+        const lost = [];
+        let exchanged;
+        let exchanges = 0;
+        browser.runtime.lastError = null;
+        browser.runtime.connectNative = () => ({ disconnect: () => {}, onMessage: { addListener: () => {} }, onDisconnect: { addListener: listener => lost.push(listener) } });
+        const connect = () => { keepassClient.connectToNative(); keepass.serverPublicKey = nacl.box.keyPair().publicKey; };
+        connect();
+        await keepassClient.disconnectNative();
+        kept.push(keepass.serverPublicKey);
+        connect();
+        lost.at(-1)(keepassClient.nativePort);
+        kept.push(keepass.serverPublicKey);
+
+        connect();
+        keepass.testAssociation = async () => false;
+        keepass.changePublicKeys = () => (exchanges++, new Promise(resolve => (exchanged = () => {
+            keepass.serverPublicKey = nacl.box.keyPair().publicKey;
+            resolve(true);
+        })));
+        const sent = [];
+        keepassClient.sendNativeMessage = async (request) => (sent.push(request.action), { errorCode: '1' });
+        const reconnecting = keepass.reconnect();
+        kept.push(keepass.serverPublicKey);
+        const asking = keepass.getDatabaseHash();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const early = sent.length;
+        exchanged();
+        await Promise.all([ reconnecting, asking ]);
+        return { kept, early, exchanges, sent };
+    });
+    expect(result).toEqual({ kept: [ '', '', '' ], early: 0, exchanges: 1, sent: [ 'get-databasehash', 'get-databasehash' ] });
 });
 
 test('An unlock cancelled while its first question to keypaste is out asks for no unlock after it', async ({ page }) => {
@@ -876,8 +937,8 @@ test('Cancel lets go of a pairing keypaste is asking about, and the browser stay
         keepass.getDatabaseHash = async () => 'H';
         keepass.changePublicKeys = async () => keepass.isConnected;
         keepass.testAssociation = async () => false;
-        await keepass.beginPairing(TAB, undefined, POPUP);
-        const pairing = keepass.associate(TAB, undefined, POPUP);
+        const { code } = await keepass.beginPairing(TAB, undefined, POPUP);
+        const pairing = keepass.associate(TAB, [ code ], POPUP);
         await new Promise(resolve => setTimeout(resolve, 20));
         await page.cancelWaiting(TAB, [], POPUP);
         return { answer: await pairing, ports: ports.map(({ sent, closed }) => ({ sent, closed })), connected: keepass.isConnected,

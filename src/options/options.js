@@ -64,7 +64,7 @@ const showNeverSites = async function() {
         document.getElementById('connect-actions').hidden = true;
         document.getElementById('connect-result').hidden = true;
 
-        const result = await browser.runtime.sendMessage({ action: 'associate' });
+        const result = await browser.runtime.sendMessage({ action: 'associate', args: [ code ] });
         document.getElementById('pairing-check').hidden = true;
         document.getElementById('connect-result').hidden = result !== AssociatedAction.NOT_ASSOCIATED;
         await showPairing();
