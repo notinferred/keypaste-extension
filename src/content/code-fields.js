@@ -4,10 +4,13 @@
 // "MFA code" read alike.
 const CODE_WORDS = /one.?time|\botp\b|\b(otp|sms).?code\b|\botc\b|2fa|\btfa\b|two.?factor|2.?step|totp|\bmfa\b|verification.?(code|pin)|verify.?code|auth(entication|enticator)?.?code|passcode|log.?in.?code|sign.?in.?code|security.?key.?code|\bidv.?pin\b|\b2fpin\b/i;
 // Words that say only "code", as Microsoft's (otc, "Code") and Nextcloud's (challenge) sign-ins do: a code field's only when the
-// field is also shaped as one, numeric or limited to a code's length. "Security code" is a card's as often, so it says too little.
-const BARE_CODE_WORDS = /(?<!\bsecurity.?)\bcode\b|\b(challenge|token|pin)\b/i;
+// field is also shaped as one, numeric or limited to a code's length.
+const BARE_CODE_WORDS = /\b(code|challenge|token|pin)\b/i;
+// A card's code as often as a one-time one, which is longer than a card's three or four digits.
+const SECURITY_CODE_WORDS = /\bsecurity.?code/i;
+const LONGER_THAN_A_CARDS = /\b([5-8]|five|six|seven|eight).?digit/i;
 // Words that make a field some other code's. A user's code is one, but a site's form may name each field after the user it signs in.
-const OTHER_CODE_WORDS = /\b(bank|bar|coupon|post(al)?|username|zip|promo(tional)?|discount|gift|voucher|invite|invitation|referral|country|area|currency|language|captcha|comment|author|error|cc|sort|branch|dial|expiry)\b|(en|de)cod(e|ed|er|ing)\b|\bcard.?(code|number|pin|security|verification)|\bpin\b.*\bcard\b|\b(3|three).?digit|\b(cvv|cvc|cvn|csc)|\buser\b(?!\W?(one.?time|t?otp\b|2fa|tfa|mfa|two.?factor))/i;
+const OTHER_CODE_WORDS = /\b(bank|bar|coupon|post(al)?|username|zip|promo(tional)?|discount|gift|voucher|invite|invitation|referral|country|area|currency|language|captcha|comment|author|error|cc|cid|debit|atm|swift|bic|iban|routing|sort|branch|dial)\b|(en|de)cod(e|ed|er|ing)\b|\bcard(?!.?reader)|\b(3|three).?digit|\b(cvv|cvc|cvn|csc)|\buser\b(?!\W?(one.?time|t?otp\b|2fa|tfa|mfa|two.?factor))/i;
 const CODE_FIELD_TYPES = [ 'text', 'tel', 'number', null, undefined ];
 // The lengths a field may be limited to and hold a code: Steam's five characters up to ten.
 const CODE_LENGTH = { min: 5, max: 10 };
@@ -23,14 +26,18 @@ const SPLIT_CODE_BOXES = { min: 4, max: 8 };
  */
 const kpxcCodeFields = {};
 
-// A field's names, labels and hints as words: camelCase and snake_case split, so each part is a word of its own.
-kpxcCodeFields.describedAs = function(input) {
-    const labels = Array.from(input.labels ?? []).map(label => label.textContent);
-    return [ input.name, input.id, input.getAttribute('placeholder'), input.getAttribute('aria-label'), input.getAttribute('title'), ...labels ]
-        .filter(Boolean).join(' ')
-        .replace(/([a-z])([A-Z])/g, '$1 $2')
-        .replace(/[_.-]+/g, ' ');
+// Words as they read: camelCase and snake_case split, so each part is a word of its own.
+const asWords = (texts) => texts.filter(Boolean).map(text => text.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.-]+/g, ' '));
+
+// What the page's code calls a field, and what the page tells the person it is.
+kpxcCodeFields.namesOf = (input) => asWords([ input.name, input.id ]);
+kpxcCodeFields.labelsOf = function(input) {
+    const root = input.getRootNode();
+    const labelledBy = (input.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => id && root.getElementById?.(id)?.textContent);
+    return asWords([ ...[ 'placeholder', 'aria-label', 'title' ].map(name => input.getAttribute(name)), ...labelledBy, ...Array.from(input.labels ?? []).map(label => label.textContent) ]);
 };
+
+kpxcCodeFields.describedAs = (input) => [ ...kpxcCodeFields.namesOf(input), ...kpxcCodeFields.labelsOf(input) ].join(' ');
 
 const isBox = (input) => CODE_FIELD_TYPES.includes(input.getLowerCaseAttribute('type')) && input.maxLength === 1 && !input.disabled;
 
@@ -62,7 +69,8 @@ const isSingleCodeField = function(input) {
         return ![ 'current-password', 'new-password' ].some(token => autocomplete.includes(token)) && CODE_WORDS.test(words);
     }
 
-    return CODE_FIELD_TYPES.includes(type) && (CODE_WORDS.test(words) || (BARE_CODE_WORDS.test(words) && isCodeShaped(input)));
+    const isCards = SECURITY_CODE_WORDS.test(words) && !limited && !LONGER_THAN_A_CARDS.test(words);
+    return CODE_FIELD_TYPES.includes(type) && (CODE_WORDS.test(words) || (BARE_CODE_WORDS.test(words) && isCodeShaped(input) && !isCards));
 };
 
 // The boxes a code is split into that hold input, in the page's order: siblings, or each the only field of sibling wrappers.

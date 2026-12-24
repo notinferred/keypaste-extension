@@ -50,6 +50,12 @@ class CredentialAutocomplete extends Autocomplete {
         this.address = null;
     }
 
+    // Whether the form now sends a login to another origin than keypaste was told, whose warning the person has not seen.
+    sendsElsewhere(combination) {
+        const [ now, then ] = [ kpxc.getFormActionUrl(combination), this.address ].map(address => new URL(address));
+        return now.protocol !== then.protocol || now.host !== then.host;
+    }
+
     // What Enter does, by what the field the list opened in takes.
     hint() {
         return tr(this.part === FillPart.PASSWORD ? 'fillHintPassword' : 'fillHint');
@@ -202,7 +208,7 @@ class CredentialAutocomplete extends Autocomplete {
 
         const picked = this.opening = {};
         const combination = await this.combinationFor(field);
-        if (combination && kpxc.getFormActionUrl(combination) !== this.address) {
+        if (combination && this.sendsElsewhere(combination)) {
             await this.open(field);
             return;
         }
@@ -270,12 +276,13 @@ class CodeAutocomplete extends CredentialAutocomplete {
     async pick(uuid) {
         const [ field, fields ] = [ this.input, this.codeFields ];
         this.closeList();
-        if (kpxc.getFormActionUrl(this.combinationOf(field)) !== this.address) {
+        const combination = this.combinationOf(field);
+        if (this.sendsElsewhere(combination)) {
             await this.open(field);
             return;
         }
 
-        const answer = await sendMessage('fill_totp', [ uuid, this.address ]);
+        const answer = await sendMessage('fill_totp', [ uuid, kpxc.getFormActionUrl(combination) ]);
         if (answer?.state !== 'done' || !await kpxcCodeFields.fill(fields, answer.totp)) {
             const words = { locked: 'loginListKeypasteLocked', disconnected: 'errorNotConnected' }[answer?.state] ?? 'codeNotFilled';
             kpxcUI.createNotification('warning', tr(words));

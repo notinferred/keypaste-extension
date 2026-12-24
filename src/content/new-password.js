@@ -23,15 +23,63 @@ const isRendered = function(input) {
         && getComputedStyle(input).visibility === 'visible' && !kpxcForm.isFaded(input);
 };
 
-// The password fields of a field's form, or of the page or shadow root outside any form, in the page's order, with those now shown as
-// text; a masked one-time code field is not one, so a code is never offered as a password to save.
+// Whether a field out of view can come into it by scrolling down or as what covers it goes: not one disabled, clipped away, off to a side or
+// drawn behind the page, as a trap for scripts or another panel's field is.
+const isReachable = function(input) {
+    const rect = input.getBoundingClientRect();
+    if (input.disabled || input.checkVisibility?.() === false || rect.right <= 0 || rect.left >= document.documentElement.clientWidth) {
+        return false;
+    }
+
+    for (let node = input; node; node = node.parentElement ?? node.getRootNode().host) {
+        const { clipPath, overflowX, overflowY, zIndex } = getComputedStyle(node);
+        const box = node.getBoundingClientRect();
+        const cuts = (overflow) => [ 'hidden', 'clip' ].includes(overflow);
+        if (clipPath !== 'none' || Number(zIndex) < 0 || cuts(overflowX) && (rect.left >= box.right || rect.right <= box.left)
+            || cuts(overflowY) && (rect.top >= box.bottom || rect.bottom <= box.top)) {
+            return false;
+        }
+    }
+
+    return true;
+};
+
+/**
+ * The password fields that say what a field is for: its own, and in the page's order those of its form, or of the page or shadow root
+ * outside any form, with those now shown as text. One the person cannot see or use counts only when it hints at a new password: it is
+ * marked or named as one or as its repeat, or stands right beside one, neither saying what it is. A masked one-time code field is not
+ * one, so a code is never offered as a password to save.
+ */
 kpxcNewPassword.passwordFields = function(field) {
-    const scope = field.form ?? field.getRootNode();
-    return Array.from(scope.querySelectorAll('input')).filter(input => input.form === field.form && isPasswordLike(input)
-        && isRendered(input) && !isCardField(input) && !kpxcCodeFields.isCodeField(input));
+    const inputs = Array.from(field.getRootNode().querySelectorAll('input')).filter(input => input.form === field.form && input.getLowerCaseAttribute('type') !== 'hidden');
+    const passwords = inputs.filter(input => isPasswordLike(input) && isRendered(input) && !isCardField(input) && !kpxcCodeFields.isCodeField(input));
+    const seen = passwords.filter(input => input === field || !input.disabled && kpxcFields.isVisible(input));
+    const isBesideSeen = (input) => [ -1, 1 ].some(step => {
+        const beside = inputs[inputs.indexOf(input) + step];
+        return seen.includes(beside) && kpxcNewPassword.isUnlabelled(beside);
+    });
+    return passwords.filter(input => seen.includes(input) || isMarkedNew(input) || says(input, NEW_WORDS) || says(input, REPEAT_WORDS)
+        || kpxcNewPassword.isUnlabelled(input) && isBesideSeen(input) && isReachable(input));
+};
+
+// Whether a field a generated password asked for in its repeat goes in too: named or marked as new, or holding nothing of its own.
+kpxcNewPassword.isRepeated = (field) => isMarkedNew(field) || says(field, NEW_WORDS) || !field.value;
+
+/**
+ * Whether a field repeats the new password of the one before it, and so takes the generated one too: marked as new, named as its repeat
+ * or as new, or right after it and saying nothing, while it holds nothing of its own.
+ */
+kpxcNewPassword.repeats = function(field, first) {
+    if (isMarkedNew(field) || says(field, NEW_WORDS) || says(field, REPEAT_WORDS)) {
+        return true;
+    }
+
+    const inputs = Array.from(first.getRootNode().querySelectorAll('input')).filter(input => input.getLowerCaseAttribute('type') !== 'hidden');
+    return kpxcNewPassword.isUnlabelled(field) && inputs[inputs.indexOf(first) + 1] === field && [ '', first.value ].includes(field.value);
 };
 
 const autocompleteOf = (input) => input.getLowerCaseAttribute('autocomplete') ?? '';
+const isMarkedNew = (input) => autocompleteOf(input).split(/\s+/).includes('new-password');
 const isCardField = (input) => autocompleteOf(input).split(/\s+/).some(token => token.startsWith('cc-'));
 // Whether a field holds, held or says it takes a password, whatever its type is now.
 const isPasswordLike = (input) => kpxcForm.isPasswordField(input) || kpxcForm.chosenByPerson.has(input) || kpxcForm.heldPassword.has(input)
@@ -106,10 +154,14 @@ const isSignUpForm = function(form) {
 
 // Words in a password field's names, labels and hints that say whether it takes the password in use, a new one or a repeat of it.
 const CURRENT_WORDS = /\b(current|old|existing|previous)/i;
-const NEW_WORDS = /\bnew(?!s|.?(user|customer|account|session|here))/i;
+// "new" says so only beside the word for a password or as all there is: New York Library's password is not a new one.
+const NEW_WORDS = /\bnew\s*(pass|pwd|pw\b|pin\b)|\b(pass\w*?|pwd|pw|pin)\s?new\d*$|^\W*new\W*$/i;
 const REPEAT_WORDS = /\b(confirm|repeat|re.?(type|enter)|again|verif)/i;
 
-const says = (input, words) => words.test(kpxcCodeFields.describedAs(input));
+const says = (input, words) => [ ...kpxcCodeFields.namesOf(input), ...kpxcCodeFields.labelsOf(input) ].some(text => words.test(text));
+
+// Whether what a field shows beside it says nothing, or just "password".
+kpxcNewPassword.isUnlabelled = (input) => kpxcCodeFields.labelsOf(input).every(text => /^\W*((pass(word|code)?|pwd|pin)\W*)?$/i.test(text));
 
 /**
  * The field of several that takes the password in use, when they say so: the one marked or named as it, or a first field that says
@@ -117,7 +169,6 @@ const says = (input, words) => words.test(kpxcCodeFields.describedAs(input));
  * three fields in an order of the page's own, look the same.
  */
 const currentAmong = function(fields) {
-    const isMarkedNew = (input) => autocompleteOf(input) === 'new-password';
     const marked = fields.filter(input => autocompleteOf(input) === 'current-password');
     if (marked.length === 1) {
         return marked[0];

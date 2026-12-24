@@ -22,11 +22,13 @@ class PasswordOffer extends Autocomplete {
         await this.generate();
     }
 
-    // The fields Use fills: the new password and its confirmation where the page shows neither as text, or the field alone.
+    // The fields Use fills: the one asked in, with its confirmation or the new password it repeats, where the page shows neither as text
+    // and each is one, since another field holding something of the person's may stand beside it.
     formFor(field) {
-        const form = kpxcNewPassword.formOf(field);
-        const isMasked = (input) => input?.getLowerCaseAttribute('type') === 'password';
-        return isMasked(form.newField) ? { ...form, confirmField: isMasked(form.confirmField) ? form.confirmField : undefined } : { kind: 'new', newField: field };
+        const { newField, confirmField } = kpxcNewPassword.formOf(field);
+        const isPair = [ newField, confirmField ].every(input => input?.getLowerCaseAttribute('type') === 'password') && kpxcNewPassword.repeats(confirmField, newField);
+        const takesBoth = isPair && (field === newField || kpxcNewPassword.isRepeated(newField));
+        return takesBoth ? { newField, confirmField } : { newField: field };
     }
 
     // Asks keypaste for a password to the new-password field's rules; a locked keypaste asks the person to unlock and then answers.
