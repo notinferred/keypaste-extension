@@ -27,6 +27,8 @@ test('New-password fields, by their autocomplete, as a confirmation pair or in a
 const HELD = { ...GENERATED, password: 'vT4r-qe9X-mB2k-Lp7wZ', generated: 'held-1', adjustable: true, bits: 119, limits: '' };
 const KEEPS = { use_generated: { state: 'done', generated: 'history-1' }, keep_draft: { state: 'done', written: 'drafted' } };
 const popup = (page: Page) => page.getByRole('dialog', { name: message('generatorTitle') });
+// The password on screen, which is drawn from attributes so that no page can search it.
+const shown = (page: Page) => page.locator('.kpxcPopup-run').evaluateAll(runs => runs.map(run => run.getAttribute('data-run')).join(''));
 const press = (page: Page, text: string) => page.locator('.kpxcAutocomplete-container--popup').getByText(message(text), { exact: true }).click();
 const answer = (page: Page, action: string, value: unknown) => page.evaluate(([ action, value ]) => (window.answers[action as string] = value), [ action, value ]);
 const ask = 'password length=20 upper lower digits symbols';
@@ -36,13 +38,13 @@ test('Apply has keypaste keep the password on screen, fills it into the field an
     await page.locator('#email').fill('dana@example.com');
     await page.locator('#password').click();
 
-    await expect(page.locator('.kpxcPopup-value__text')).toHaveText(HELD.password);
+    await expect.poll(() => shown(page)).toBe(HELD.password);
     expect(await sentWith(page, 'generate_password')).toEqual([ [ { passwordrules: 'required: lower; required: digit;', minlength: '12', maxlength: '40' }, ask ] ]);
 
     await settle(page);
     await answer(page, 'generate_password', { ...HELD, password: 'another-Made-up-1', generated: 'held-2' });
     await page.getByRole('button', { name: message('generatorAnother') }).click();
-    await expect(page.locator('.kpxcPopup-value__text')).toHaveText('another-Made-up-1');
+    await expect.poll(() => shown(page)).toBe('another-Made-up-1');
     await settle(page);
     await press(page, 'generatorApply');
 
@@ -186,7 +188,7 @@ test('Settings that make no password say why and give nothing to apply or copy',
     await expect(popup(page)).toContainText(message('generatorPassphraseRefused'));
     await answer(page, 'generate_password', HELD);
     await page.getByRole('radio', { name: message('generatorPassword'), exact: true }).click();
-    await expect(page.locator('.kpxcPopup-value__text')).toHaveText(HELD.password);
+    await expect.poll(() => shown(page)).toBe(HELD.password);
 });
 
 test('The keyboard goes round the popup and Escape gives it back to the field, filling and keeping nothing', async ({ page }) => {
@@ -223,8 +225,76 @@ test('Close drops the password from the page, fills nothing and keeps no draft',
     await press(page, 'generatorClose');
     await expect(popup(page)).toBeHidden();
     expect(await values(page)).toEqual([ '', '', '' ]);
-    expect(await page.evaluate(() => kpxcPasswordOffer.container.textContent + JSON.stringify(kpxcPasswordOffer.offer))).not.toContain(HELD.password);
+    expect(await page.evaluate(() => kpxcPasswordOffer.container.innerHTML + JSON.stringify(kpxcPasswordOffer.offer))).not.toContain(HELD.password);
     expect([ await sentWith(page, 'use_generated'), await sentWith(page, 'keep_draft') ]).toEqual([ [], [] ]);
+});
+
+test('A page can neither search nor select the password the popup shows', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: HELD });
+    await page.locator('#password').click();
+    await expect.poll(() => shown(page)).toBe(HELD.password);
+    // Apply, whose label the search does reach, shows that it looks inside the popup.
+    const found = await page.evaluate(words => words.filter(word => {
+        getSelection().removeAllRanges();
+        return window.find(word, false, false, true);
+    }), [ 'vT', '4', '7', 'X', 'wZ', 'Apply' ]);
+    expect(found).toEqual([ 'Apply' ]);
+    expect(await page.evaluate(() => kpxcPasswordOffer.container.textContent)).not.toContain('vT');
+});
+
+test('A length being typed is taken before Apply counts, and closing on one asks for no password', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: HELD });
+    await page.locator('#password').click();
+    await press(page, 'generatorChange');
+    const number = page.getByRole('spinbutton', { name: message('generatorLengthLabel') });
+    await settle(page);
+    const longer = `${HELD.password.slice(0, 20)}-longer-30`;
+    await answer(page, 'generate_password', { ...HELD, password: longer, generated: 'held-30' });
+    await number.fill('3');
+    await expect(page.getByRole('button', { name: message('generatorApply') })).toHaveAttribute('aria-disabled', 'true');
+    await number.fill('30');
+    await expect.poll(() => shown(page)).toBe(longer);
+    await expect(number).toBeFocused();
+    await settle(page);
+    await press(page, 'generatorApply');
+    await expect.poll(() => values(page)).toEqual([ '', longer, longer ]);
+    expect(await sentWith(page, 'use_generated')).toEqual([ [ 'held-30' ] ]);
+
+    await page.locator('#password').fill('');
+    await page.locator('#confirm').fill('');
+    await page.locator('#password').click();
+    await press(page, 'generatorChange');
+    await number.fill('5');
+    const asked = (await sentWith(page, 'generate_password')).length;
+    await page.keyboard.press('Escape');
+    await afterAnswers(page);
+    expect((await sentWith(page, 'generate_password')).length).toBe(asked);
+    expect(await page.evaluate(() => kpxcPasswordOffer.container.innerHTML)).not.toContain('data-run');
+});
+
+test('A page that keeps the focus in its own dialog leaves the popup its keyboard, and Try again gives it back', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: { state: 'disconnected' } });
+    await page.evaluate(() => document.addEventListener('focusin', e => document.getElementById('signup').contains(e.target as Node) || document.getElementById('password').focus()));
+    await page.locator('#password').click();
+    await expect(popup(page)).toContainText(message('errorNotConnected'));
+    await settle(page);
+    await answer(page, 'generate_password', HELD);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => shown(page)).toBe(HELD.password);
+    await expect(page.getByRole('button', { name: message('generatorApply') })).toBeFocused();
+});
+
+test('A keypaste that stops answering leaves Apply ready to press again, in this popup and the next', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: HELD, use_generated: 'pending' });
+    const apply = page.getByRole('button', { name: message('generatorApply') });
+    await page.locator('#password').click();
+    await settle(page);
+    await press(page, 'generatorApply');
+    await expect(apply).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await page.locator('#password').click();
+    await expect(apply).toHaveAttribute('aria-disabled', 'false');
 });
 
 test('Copy keeps the password once and says it was copied, and Apply then keeps it no second time', async ({ page }) => {

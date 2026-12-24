@@ -65,9 +65,12 @@ class PasswordOffer extends Autocomplete {
         this.list.removeAttribute('aria-label');
         this.container.addEventListener('keydown', e => this.keyInside(e));
         // What is typed in the popup is not the page's; a listener of the page's own would take a digit for a shortcut.
-        for (const event of [ 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'change', 'pointerdown', 'mousedown' ]) {
+        // Nor is the focus, which a page's dialog that keeps it would take back.
+        for (const event of [ 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'change', 'pointerdown', 'mousedown', 'focusin', 'focusout' ]) {
             this.container.addEventListener(event, e => e.stopPropagation());
         }
+        this.container.addEventListener('focusin', () => (this.hasKeyboard = true));
+        this.container.addEventListener('focusout', e => (this.hasKeyboard &&= !e.relatedTarget || this.container.contains(e.relatedTarget)));
     }
 
     // As wide as it is drawn, whatever the field's width.
@@ -99,10 +102,22 @@ class PasswordOffer extends Autocomplete {
     // Only the last one asked for is shown.
     async generate() {
         clearTimeout(this.adjusting);
+        // Taking a typed number out of a closing popup still reports it changed.
+        if (!this.isOpen()) {
+            return;
+        }
+
         const field = this.input;
         const asked = this.asked = Symbol('asked');
         this.waiting = true;
-        const answer = await sendMessage('generate_password', [ kpxcNewPassword.rulesOf(this.form.newField), this.settingsText() ]) ?? { state: 'refused' };
+        if (kpxc.databaseState === DatabaseState.LOCKED && this.offer.state === 'done') {
+            this.told = tr('unlockingInKeypaste');
+            this.draw();
+            this.updatePosition();
+        }
+
+        const answer = await sendMessage('generate_password', [ kpxcNewPassword.rulesOf(this.form.newField), this.settingsText() ]).catch(() => undefined)
+            ?? { state: 'refused' };
         if (this.input !== field || this.asked !== asked) {
             return;
         }
@@ -168,6 +183,7 @@ class PasswordOffer extends Autocomplete {
     }
 
     draw() {
+        const { hasKeyboard } = this;
         const focused = this.shadowRoot.activeElement?.dataset.part;
         this.choices = [];
         this.index = -1;
@@ -175,15 +191,15 @@ class PasswordOffer extends Autocomplete {
         this.putBody(this.drawBody());
         this.footer.replaceChildren(this.drawActions());
         this.followOffer();
-        if (focused) {
-            (this.part(focused) ?? this.first())?.focus({ preventScroll: true });
+        if (hasKeyboard) {
+            (this.part(focused) ?? this.first() ?? this.part('close'))?.focus({ preventScroll: true });
         }
 
         // What the open popup now says must itself be seen before an act on it counts.
         this.sight.check({ restart: true });
     }
 
-    // Puts the body in place around a slider the pointer still holds, which a new one would take from it.
+    // Puts the body in place around a slider the pointer still holds or a number being typed, which a new one would take from the person.
     putBody(body) {
         const held = this.sliding && this.part(this.sliding)?.parentElement;
         const at = held ? body.findIndex(row => row.querySelector(`[data-part="${this.sliding}"]`)) : -1;
@@ -234,16 +250,17 @@ class PasswordOffer extends Autocomplete {
             locked: { icon: 'lock', text: tr('loginListKeypasteLocked'), button: tr('popupReloadButton'), act: 'another' },
             disconnected: { icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'another' },
             unpaired: { icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
-        }[state] ?? { icon: 'alert-triangle', text: tr('generatorRefused'), button: tr('popupReloadButton'), act: 'another' };
+        }[state] ?? { icon: 'alert-triangle', text: tr('generatorNoneMade'), button: tr('popupReloadButton'), act: 'another' };
     }
 
     drawValue() {
         const box = kpxcUI.createElement('div', `kpxcPopup-value${this.level === 'ready' ? '' : ' kpxcPopup-value--steady'}`);
         const text = kpxcUI.createElement('div', 'kpxcPopup-value__text', { 'data-part': 'value', tabindex: '0', role: 'group', 'aria-label': tr('generatorValue') });
+        // Drawn by the stylesheet from an attribute, since a page can search the text of a closed shadow root, and select and read it.
         // Each run in its own colour, and a passphrase breaks after what stands between its words.
         for (const [ run ] of (this.offer.password ?? '').matchAll(/[A-Za-z]+|[0-9]+|[^A-Za-z0-9]/g)) {
             const kind = /[0-9]/.test(run) ? 'digit' : /[A-Za-z]/.test(run) ? 'letter' : 'symbol';
-            text.append(kpxcUI.createElement('span', `kpxcPopup-${kind}`, {}, run));
+            text.append(kpxcUI.createElement('span', `kpxcPopup-run kpxcPopup-${kind}`, { 'data-run': run }));
             if (this.settings.passphrase && run === this.settings.separator) {
                 text.append(document.createElement('wbr'));
             }
@@ -308,11 +325,12 @@ class PasswordOffer extends Autocomplete {
 
     drawActions() {
         const actions = kpxcUI.createElement('div', 'kpxcPopup-actions');
-        if (this.level === 'settings') {
+        const showsSettings = this.offer.state === 'done' || this.offer.adjustable;
+        if (this.level === 'settings' && showsSettings) {
             actions.append(this.link('more', tr('generatorMore'), () => this.goTo('more')));
         }
         actions.append(kpxcUI.createElement('span', 'kpxcPopup-actions__space'), this.button({ part: 'close', text: tr('generatorClose'), act: 'close' }));
-        if (this.offer.state === 'done' || this.offer.adjustable) {
+        if (showsSettings) {
             const fills = tr(this.form.confirmField ? 'generatorFillsBoth' : 'generatorFillsOne');
             actions.append(this.button({ part: 'apply', text: tr('generatorApply'), label: `${tr('generatorApply')}, ${fills}`, act: 'apply', primary: true }));
         }
@@ -333,8 +351,13 @@ class PasswordOffer extends Autocomplete {
             button.append(createIcon(icon));
             button.title = label;
         }
-        // The page's field keeps the keyboard when the pointer presses a button.
-        button.addEventListener('mousedown', e => e.preventDefault());
+        // The page's field keeps the keyboard when the pointer presses a button, and a number still being typed is taken before the press counts.
+        button.addEventListener('mousedown', e => {
+            e.preventDefault();
+            if (this.sliding) {
+                this.shadowRoot.activeElement?.blur();
+            }
+        });
         return this.answering(button, button, { kind: 'button', text, label, act });
     }
 
@@ -385,11 +408,34 @@ class PasswordOffer extends Autocomplete {
                 this.change({ [name]: Number(slide.value) }, { rest: true });
             }
         });
+        const taken = () => clamp(Math.round(Number(typed.value)) || this.settings[name], range);
+        typed.addEventListener('input', e => {
+            if (!e.isTrusted) {
+                return;
+            }
+
+            this.sliding = typed.dataset.part;
+            if (Number(typed.value) === taken()) {
+                show(taken());
+                this.change({ [name]: taken() }, { rest: true });
+            } else {
+                // Half a number: what is on screen no longer is what the person asks for.
+                clearTimeout(this.adjusting);
+                this.asked = undefined;
+                this.waiting = true;
+                this.followOffer();
+            }
+        });
         typed.addEventListener('change', e => {
-            if (e.isTrusted) {
-                const wanted = clamp(Math.round(Number(typed.value)) || value, range);
-                typed.value = wanted;
-                show(wanted);
+            this.sliding = undefined;
+            if (!e.isTrusted || !this.isOpen()) {
+                return;
+            }
+
+            const wanted = taken();
+            typed.value = wanted;
+            show(wanted);
+            if (this.waiting || wanted !== this.settings[name]) {
                 this.change({ [name]: wanted });
             }
         });
@@ -411,6 +457,10 @@ class PasswordOffer extends Autocomplete {
 
     // Takes a setting and asks for a password with it. While a slider moves, its row stays as it is so the pointer keeps it.
     async change(settings, { rest = false } = {}) {
+        if (!this.isOpen()) {
+            return;
+        }
+
         Object.assign(this.settings, settings);
         this.failed = false;
         this.told = '';
@@ -474,10 +524,12 @@ class PasswordOffer extends Autocomplete {
             return offer.kept ?? offer.generated;
         }
 
-        this.keeping = true;
+        this.keeping = offer;
         this.followOffer();
-        const kept = await sendMessage('use_generated', [ offer.generated ]);
-        this.keeping = false;
+        const kept = await sendMessage('use_generated', [ offer.generated ]).catch(() => undefined);
+        if (this.keeping === offer) {
+            this.keeping = undefined;
+        }
         if (kept?.state === 'done') {
             offer.kept = kept.generated;
         }
@@ -511,6 +563,7 @@ class PasswordOffer extends Autocomplete {
         const { password } = this.offer;
         if (!this.stillNew(form.newField)) {
             this.closeList();
+            kpxcUI.createNotification('warning', tr('generatorPageChanged'));
             return;
         }
 
@@ -522,6 +575,7 @@ class PasswordOffer extends Autocomplete {
         const username = kpxcNewPassword.usernameFor(form.newField)?.value ?? '';
         this.closeList();
         if (!this.stillFills(form)) {
+            kpxcUI.createNotification('warning', tr('generatorPageChanged'));
             return;
         }
 
@@ -607,6 +661,8 @@ class PasswordOffer extends Autocomplete {
         clearTimeout(this.adjusting);
         this.sliding = undefined;
         this.asked = undefined;
+        this.keeping = undefined;
+        this.hasKeyboard = false;
         this.offer = { state: 'asking' };
         this.failed = false;
         this.told = '';

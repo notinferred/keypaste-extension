@@ -565,7 +565,6 @@
     overflow-wrap: anywhere;
     overflow-y: auto;
     padding: 4px 0;
-    user-select: text;
 }
 
 .kpxcPopup-value__text:where(.kp-on-dark, .kp-on-dark *) {
@@ -580,6 +579,10 @@
     .kpxcPopup-value__text:where(.kp-on-dark, .kp-on-dark *) {
         color: #FFFFFF;
     }
+}
+
+.kpxcPopup-run::before {
+    content: attr(data-run);
 }
 
 .kpxcPopup-value__text:focus-visible,

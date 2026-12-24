@@ -293,7 +293,10 @@
     overflow-wrap: anywhere;
     overflow-y: auto;
     padding: 4px 0;
-    user-select: text;
+}
+
+.kpxcPopup-run::before {
+    content: attr(data-run);
 }
 
 .kpxcPopup-value__text:focus-visible,

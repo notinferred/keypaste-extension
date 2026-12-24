@@ -650,6 +650,12 @@
     "generatorRefused": {
         "message": "keypaste didn't make a password. Try again, or change its length or characters."
     },
+    "generatorNoneMade": {
+        "message": "keypaste didn't make a password. Try again."
+    },
+    "generatorPageChanged": {
+        "message": "The page changed, so nothing was filled."
+    },
     "generatorPassphraseRefused": {
         "message": "This site can't take this passphrase. Change it, or choose Password."
     },
