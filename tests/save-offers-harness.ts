@@ -1,4 +1,4 @@
-import { Page, BrowserContext, Route } from '@playwright/test';
+import { Page, BrowserContext, Frame, Route } from '@playwright/test';
 import fs from 'node:fs';
 import { contentScripts, message, settle } from './extension-stub';
 
@@ -73,14 +73,19 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
     };
     await context.route(/https:\/\/([a-z]+\.)?(site|other)\.test\//, serve);
 
-    // Answers and messages reach a document by a request it keeps open, since the test driver's own evaluate stalls while a
-    // navigation is pending, when a real extension's message still arrives.
-    const documents = new Map<string, { top: boolean, queue: unknown[], poll?: Route }>();
+    // Answers and messages reach a document while its next page is still loading, as a real extension's do: in Chromium by a request
+    // the document keeps open, since the test driver's evaluate stalls then; in Firefox, which cancels such a request, by evaluate.
+    const byRequest = context.browser()?.browserType().name() !== 'firefox';
+    const documents = new Map<string, { frame: Frame, top: boolean, queue: unknown[], poll?: Route }>();
     let topDocument = '';
     const deliver = (key: string, item: unknown) => {
         const doc = documents.get(key);
-        doc?.queue.push(item);
-        flush(key);
+        if (byRequest) {
+            doc?.queue.push(item);
+            flush(key);
+        } else {
+            doc?.frame.evaluate(({ key, item }) => window.fromBackground?.(key, item), { key, item }).catch(() => {});
+        }
     };
     const flush = (key: string) => {
         const doc = documents.get(key);
@@ -107,7 +112,7 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
     });
     await tab.exposeBinding('hello', ({ frame }, key: string) => {
         const top = frame === tab.mainFrame();
-        documents.set(key, { top, queue: [] });
+        documents.set(key, { frame, top, queue: [] });
         topDocument = top ? key : topDocument;
     });
     await tab.exposeBinding('toBackground', async ({ frame }, key: string, id: number, m: { action: string, args: unknown[] }, href: string) => {
@@ -126,7 +131,11 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
         }
     });
 
-    await tab.addInitScript(({ code, messages }) => {
+    const load = ({ code, messages, byRequest }) => {
+        if (location.protocol !== 'https:' || window.fromBackground) {
+            return;
+        }
+
         // keypaste's shadow roots are closed: left open here for the test to read, and still kept from the document's listeners.
         const attach = Element.prototype.attachShadow;
         const closed = new WeakSet();
@@ -146,16 +155,23 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
         const key = crypto.randomUUID();
         const waiting = new Map();
         let calls = 0;
-        if (location.protocol === 'https:') {
-            window.hello(key);
+        window.fromBackground = (to, item) => {
+            if (to !== key) {
+                return;
+            }
+
+            if (item.message) {
+                listeners.forEach(l => l(item.message, {}));
+            } else {
+                waiting.get(item.id)?.(item.answer);
+            }
+        };
+        window.hello(key);
+        if (byRequest) {
             (async () => {
                 for (;;) {
                     for (const item of await (await fetch(`/__poll?${key}`)).json()) {
-                        if (item.message) {
-                            listeners.forEach(l => l(item.message, {}));
-                        } else {
-                            waiting.get(item.id)?.(item.answer);
-                        }
+                        window.fromBackground(key, item);
                     }
                 }
             })().catch(() => {});
@@ -173,16 +189,25 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
                 dom: { openOrClosedShadowRoot: (e) => e.shadowRoot },
             },
         });
-        document.addEventListener('DOMContentLoaded', () => {
-            if (location.protocol !== 'https:') {
-                return;
-            }
+        const run = () => {
             const script = document.createElement('script');
             script.textContent = code;
             document.documentElement.append(script);
             script.remove();
-        });
-    }, { code, messages });
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', run);
+        } else {
+            run();
+        }
+    };
+    await tab.addInitScript(load, { code, messages, byRequest });
+    // Firefox runs an init script in a frame before the frame has its address, so a frame is loaded again once it does.
+    tab.on('framenavigated', async frame => {
+        if (frame !== tab.mainFrame()) {
+            await frame.waitForLoadState('domcontentloaded').then(() => frame.evaluate(load, { code, messages, byRequest })).catch(() => {});
+        }
+    });
     await loadBackground(bg, keypaste);
     await tab.setViewportSize({ width: 800, height: 600 });
 

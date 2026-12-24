@@ -74,8 +74,9 @@ kpxcForm.valueMarks = new WeakMap();
 kpxcForm.seenFields = new WeakMap();
 // Every field that was ever a password's, which is never a username whatever the page makes of it since.
 kpxcForm.heldPassword = new WeakSet();
-// The fields each form showed at the person's last keystroke in it.
+// The fields each form showed at the person's last keystroke in it, and the last password field they typed in there.
 kpxcForm.shownAtInput = new WeakMap();
+kpxcForm.lastPassword = new WeakMap();
 // The usernames the person typed or keypaste filled, by field, and the one each form otherwise showed at the last keystroke in it,
 // { field, value }: a value a script put there since is not the person's.
 kpxcForm.namesGiven = new WeakMap();
@@ -108,15 +109,28 @@ kpxcForm.isScrolledAway = function(input) {
 kpxcForm.inputsOf = (scope) => Array.from(scope.querySelectorAll('input')).filter(input => scope !== document || !input.form);
 
 /**
- * Notes, as the person fills a field, the fields its form shows and the username among them. One noted before stays while it is
- * only scrolled away or disabled, and goes once another panel covers it.
+ * Notes, as the person fills a field, the fields its form shows and the username among them. A keystroke in a field out of view
+ * comes before the browser scrolls to it, always in Firefox, so what surrounds the field is noted once it has.
  */
 kpxcForm.noteFilled = function(field) {
     kpxcForm.valueMarks.set(field, markOf(field.value));
+    if (field.getLowerCaseAttribute('type') === 'password') {
+        kpxcForm.lastPassword.set(scopeOf(field), field);
+    }
+
+    noteShown(field);
+    if (kpxcForm.isScrolledAway(field)) {
+        requestAnimationFrame(() => noteShown(field));
+    }
+};
+
+// Notes the fields a form shows. The one being filled counts while it is out of view, and one noted before stays while it is only
+// scrolled away or disabled, and goes once another panel covers it.
+const noteShown = function(field) {
     const scope = scopeOf(field);
     const before = kpxcForm.shownAtInput.get(scope);
     const shown = kpxcForm.inputsOf(scope).filter(input => kpxcForm.isShown(input)
-        || (before?.has(input) && !isFaded(input) && (kpxcForm.isScrolledAway(input) || kpxcFields.isVisible(input))));
+        || ((before?.has(input) || input === field) && !isFaded(input) && (kpxcForm.isScrolledAway(input) || kpxcFields.isVisible(input))));
     kpxcForm.shownAtInput.set(scope, new Set(shown));
     for (const input of shown) {
         const identity = identityOf(input);
@@ -271,6 +285,12 @@ kpxcForm.submitted = function(scope, { kind, from } = {}) {
 
     const form = kpxcNewPassword.sentFormOf(scope);
     if (!form || (kind && form.kind !== kind)) {
+        return;
+    }
+
+    // The password the person typed last is part of what they send, so a reading without it is of another login.
+    const last = kpxcForm.lastPassword.get(scope);
+    if (last?.value && !form.fields.includes(last) && kpxcForm.inputsOf(scope).includes(last)) {
         return;
     }
 

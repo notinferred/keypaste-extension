@@ -451,13 +451,14 @@ test('A login waiting for its answer, and the names kept for it, go when keypast
 });
 
 test('An unanswered offer is shown on five pages and no more', async ({ context }) => {
-    const r = await run(context, signIn());
-    const shown = [ r.bar ];
-    for (let i = 0; i < 5; i++) {
+    const r = await run(context, signIn(), { wait: 1000 });
+    expect(r.bar).toBe(SAVE);
+    for (let i = 0; i < 4; i++) {
         await r.open(`${HOME}/welcome`);
-        shown.push(await r.barAfter(600));
+        await expect(r.tab.locator('.kpxc-bar--visible')).toBeVisible();
     }
-    expect(shown).toEqual([ SAVE, SAVE, SAVE, SAVE, SAVE, null ]);
+    await r.open(`${HOME}/welcome`);
+    expect(await r.barAfter(600)).toBeNull();
     expect(await r.held()).toBe(false);
 });
 
@@ -619,4 +620,39 @@ test('A password change is sent after an earlier sign-in the page has removed', 
     await fillAll(page, { old: 'dana-1', new: 'made-up-new', again: 'made-up-new' });
     await page.locator('#again').press('Enter');
     expect(await sent(page)).toEqual([ 'change||made-up-new' ]);
+});
+
+// Types into a field that is out of view, which the browser scrolls to only after the keystroke.
+const typeOutOfView = async (page, values: Record<string, string>) => {
+    for (const [ id, value ] of Object.entries(values)) {
+        await page.locator(`#${id}`).focus();
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.keyboard.insertText(value);
+    }
+};
+
+test('A sign-up typed out of view, far below a sign-in, never sends the sign-in once its fields are disabled', async ({ page }) => {
+    for (const [ name, values ] of [ [ JOIN, SAM ], [ JOIN.replace('id="u2"', 'id="u2" value="sam"'), { p2: 'sam-new', p3: 'sam-new' } ] ] as const) {
+        await loadSite(page, inForm(`${NAME}${PASS}<div style="height:900px"></div>${name}<button id="go">Continue</button>`));
+        await fillAll(page, { user: 'dana', pass: 'dana-1' });
+        await typeOutOfView(page, values);
+        await page.evaluate(disableAtPress);
+        await page.locator('#go').click();
+        expect(await sent(page)).toEqual([]);
+    }
+});
+
+test('A sign-up typed out of view is sent once its fields are disabled', async ({ page }) => {
+    await loadSite(page, inForm(`<div style="height:1200px"></div>${JOIN}<button id="go">Create account</button>`));
+    await typeOutOfView(page, SAM);
+    await page.evaluate(disableAtPress);
+    await page.locator('#go').click();
+    expect(await sent(page)).toEqual([ 'new|sam|sam-new' ]);
+});
+
+test('A sign-in beside a password typed in a field the page covers is not sent for it', async ({ page }) => {
+    await loadSite(page, inForm(`${NAME}${PASS}<div style="position:relative"><input id="p2" name="newpass" type="password" ${F}><div style="position:absolute;inset:0;pointer-events:auto"></div></div><button id="go">Continue</button>`));
+    await fillAll(page, { user: 'dana', pass: 'dana-1', p2: 'sam-new' });
+    await page.locator('#go').click();
+    expect(await sent(page)).toEqual([]);
 });
