@@ -9,7 +9,7 @@ function cancelEvent(e) {
     e.stopImmediatePropagation();
 }
 
-// Words only the person may read, such as a username, drawn by the stylesheet from an attribute: a page's own search finds the text of a
+// Words only the person may read, such as a username or that there is none, drawn by the stylesheet from an attribute: a page's own search finds the text of a
 // closed shadow root.
 const createPrivateText = (className, text) => kpxcUI.createElement('span', `kpxcAutocomplete-private ${className}`, { 'data-text': text });
 
@@ -176,7 +176,7 @@ class Autocomplete {
             const title = kpxcUI.createElement('div', 'kpxcAutocomplete-title', { role: 'heading', 'aria-level': '2' });
             title.append(createSymbol(), kpxcUI.createElement('span', 'kpxcAutocomplete-title__text', {}, row.text));
             if (row.count) {
-                title.append(kpxcUI.createElement('span', 'kpxcAutocomplete-title__count', {}, String(row.count)));
+                title.append(createPrivateText('kpxcAutocomplete-title__count', String(row.count)));
             }
             return title;
         }
@@ -188,7 +188,7 @@ class Autocomplete {
         }
 
         if (row.kind === 'note') {
-            return kpxcUI.createElement('div', 'kpxcAutocomplete-note', { role: 'note' }, row.text);
+            return kpxcUI.createElement('div', 'kpxcAutocomplete-private kpxcAutocomplete-note', { role: 'note', 'aria-label': row.text, 'data-text': row.text });
         }
 
         if (row.kind === 'choice') {

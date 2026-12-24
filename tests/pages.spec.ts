@@ -813,7 +813,7 @@ const openList = async (page: Page, answer: Record<string, unknown>, left = 40) 
         const container = root.querySelector('.kpxcAutocomplete-container').getBoundingClientRect();
         return {
             rows: [ ...root.querySelectorAll('.kpxcAutocomplete-status, .kpxcAutocomplete-foot, .kpxcAutocomplete-warning, .kpxcAutocomplete-note') ]
-                .map(row => [ row.textContent, row.querySelector('button')?.textContent ?? null ]),
+                .map(row => [ row.textContent || (row.dataset.text ?? row.querySelector('[data-text]')?.getAttribute('data-text')), row.querySelector('button')?.textContent ?? null ]),
             left: container.left,
             right: container.right,
         };

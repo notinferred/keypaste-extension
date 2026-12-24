@@ -573,7 +573,8 @@ const listWords = (page: Page) => page.evaluate(() => {
     const root = [ ...document.body.children ].map(host => host.shadowRoot).find(r => r?.querySelector('.kpxcAutocomplete-container--visible'));
     const words = (row: Element, selector: string) => [ ...row.querySelectorAll(selector) ].map(element => element.getAttribute('data-text') ?? element.textContent);
     return {
-        title: root.querySelector('.kpxcAutocomplete-title').textContent,
+        title: root.querySelector('.kpxcAutocomplete-title__text').textContent,
+        count: root.querySelector('.kpxcAutocomplete-title__count')?.getAttribute('data-text'),
         rows: [ ...root.querySelectorAll('.kpxcAutocomplete-item') ].map(row => [
             ...words(row, '.kpxcAutocomplete-item__label, .kpxcAutocomplete-item__detail'), row.querySelector('.kpxcAutocomplete-item__hint').textContent, row.getAttribute('aria-label') ]),
         foot: words(root as unknown as Element, '.kpxcAutocomplete-foot span'),
@@ -587,7 +588,7 @@ test('The login list names the site, counts its logins and shows each by its use
     await page.locator('#username').click();
     await expect.poll(() => listOpened(page)).toBe(1);
     const fill = message('fillHint');
-    expect(await listWords(page)).toEqual({ title: 'site.test2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [] });
+    expect(await listWords(page)).toEqual({ title: 'site.test', count: '2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [] });
 });
 
 test('Logins of one username are told apart by title, and by vault while several are open', async ({ page }) => {
@@ -624,7 +625,7 @@ test('A code field\'s list says it fills a code, never a value', async ({ page }
     await page.locator('#code').click();
     await expect.poll(() => listOpened(page)).toBe(1);
     const fill = message('fillHintCode');
-    expect(await listWords(page)).toEqual({ title: 'site.test2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [] });
+    expect(await listWords(page)).toEqual({ title: 'site.test', count: '2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [] });
 
     await settle(page);
     await page.keyboard.press('Enter');
@@ -636,7 +637,7 @@ test('Where no login is saved, the list says how one gets there and offers nothi
     await loadSite(page, SIGN_IN, { list_logins: { ...LOGINS, entries: [] } });
     await page.locator('#username').click();
     const list = page.locator('.kpxcAutocomplete-container--visible');
-    await expect(list).toContainText('No login saved here yet. Sign in, and keypaste saves it.');
+    await expect(list.getByRole('note', { name: 'No login saved here yet. Sign in, and keypaste saves it.' })).toBeVisible();
     await expect(list.locator('button, [role=button], [role=option]')).toHaveCount(0);
 });
 

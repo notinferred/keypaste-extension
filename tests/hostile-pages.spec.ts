@@ -744,7 +744,7 @@ test('A list takes no pick while the page draws a view transition over it', asyn
     expect(await picks(page)).toEqual([]);
 });
 
-test('A page\'s text search finds no name in the open list: not a username, a title, a vault, nor the login chosen', async ({ page }) => {
+test('A page\'s text search finds no name in the open list, nor how many logins there are: not a username, a title, a vault, nor the login chosen', async ({ page }) => {
     const entry = LOGINS.entries[0];
     await loadSite(page, LOGIN, { list_logins: { ...LOGINS, lockedVaults: [ 'Attic' ], entries: [ { ...entry, login: 'zelda@site.test', name: 'Harbour', vault: 'Cellar' },
         { ...entry, login: 'zelda@site.test', name: 'Lantern', vault: 'Cellar', uuid: 'f123456789abcdef0123456789abcdef' } ] } });
@@ -760,4 +760,12 @@ test('A page\'s text search finds no name in the open list: not a username, a ti
     // Said to the person all the same.
     await expect(page.getByRole('option', { selected: true })).toHaveAccessibleName(/zelda@site\.test, Lantern$/);
     await expect(page.locator('.kpxcAutocomplete-announcer').getByRole('img')).toHaveAccessibleName(/zelda@site\.test, Lantern$/);
+    // A count as short as this could be found anywhere, so it is looked for in the list itself.
+    expect(await page.locator('.kpxcAutocomplete-title').textContent()).toBe('site.test');
+
+    await loadSite(page, LOGIN, { list_logins: { ...LOGINS, entries: [] } });
+    await page.locator('#user').click();
+    await settle(page);
+    expect(await page.evaluate(() => window.find('No login', false, false, true))).toBe(false);
+    await expect(page.getByRole('note')).toBeVisible();
 });
