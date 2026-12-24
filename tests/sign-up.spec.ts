@@ -272,6 +272,45 @@ test('A length being typed is taken before Apply counts, and closing on one asks
     expect(await page.evaluate(() => kpxcPasswordOffer.container.innerHTML)).not.toContain('data-run');
 });
 
+test('A button pressed while a password is on its way still counts, and Close gives the field its keyboard', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: HELD });
+    await page.locator('#password').click();
+    await press(page, 'generatorChange');
+    const number = page.getByRole('spinbutton', { name: message('generatorLengthLabel') });
+    const asked = async () => (await sentWith(page, 'generate_password')).map(([ , settings ]) => settings);
+    const hold = async (part: string) => {
+        await page.locator(`[data-part="${part}"]`).hover();
+        await page.mouse.down();
+        await page.waitForTimeout(100);
+        await page.mouse.up();
+    };
+    await settle(page);
+    await number.fill('5');
+    await hold('symbols');
+    await expect.poll(async () => (await asked()).at(-1)).toBe('password length=8 upper lower digits');
+
+    await settle(page);
+    await number.fill('5');
+    const before = (await asked()).length;
+    await hold('close');
+    await expect(popup(page)).toBeHidden();
+    await expect(page.locator('#password')).toBeFocused();
+    expect((await asked()).length).toBe(before);
+});
+
+test('A password that comes once the page took the keyboard leaves it there', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: HELD });
+    await page.locator('#password').click();
+    await expect.poll(() => shown(page)).toBe(HELD.password);
+    await page.keyboard.press('Tab');
+    await page.evaluate(() => {
+        kpxcPasswordOffer.shadowRoot.activeElement.blur();
+        document.getElementById('email').focus();
+        kpxcPasswordOffer.draw();
+    });
+    await expect(page.locator('#email')).toBeFocused();
+});
+
 test('A page that keeps the focus in its own dialog leaves the popup its keyboard, and Try again gives it back', async ({ page }) => {
     await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: { state: 'disconnected' } });
     await page.evaluate(() => document.addEventListener('focusin', e => document.getElementById('signup').contains(e.target as Node) || document.getElementById('password').focus()));

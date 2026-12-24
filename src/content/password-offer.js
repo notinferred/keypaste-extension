@@ -69,8 +69,24 @@ class PasswordOffer extends Autocomplete {
         for (const event of [ 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'change', 'pointerdown', 'mousedown', 'focusin', 'focusout' ]) {
             this.container.addEventListener(event, e => e.stopPropagation());
         }
+        this.container.addEventListener('pointerdown', e => e.target.closest('button') && this.holdPress());
         this.container.addEventListener('focusin', () => (this.hasKeyboard = true));
         this.container.addEventListener('focusout', e => (this.hasKeyboard &&= !e.relatedTarget || this.container.contains(e.relatedTarget)));
+    }
+
+    // While a button is pressed no answer redraws the popup, which would take the button away before its click.
+    holdPress() {
+        this.pressed = new Promise(resolve => {
+            const release = () => setTimeout(resolve);
+            for (const event of [ 'pointerup', 'pointercancel' ]) {
+                window.addEventListener(event, release, { capture: true, once: true });
+            }
+        });
+    }
+
+    // The popup has the keyboard also while a redraw or a press left it on nothing, and not once the page took it.
+    get holdsKeyboard() {
+        return Boolean(this.shadowRoot?.activeElement) || (this.hasKeyboard && document.activeElement === document.body);
     }
 
     // As wide as it is drawn, whatever the field's width.
@@ -118,6 +134,7 @@ class PasswordOffer extends Autocomplete {
 
         const answer = await sendMessage('generate_password', [ kpxcNewPassword.rulesOf(this.form.newField), this.settingsText() ]).catch(() => undefined)
             ?? { state: 'refused' };
+        await this.pressed;
         if (this.input !== field || this.asked !== asked) {
             return;
         }
@@ -183,7 +200,7 @@ class PasswordOffer extends Autocomplete {
     }
 
     draw() {
-        const { hasKeyboard } = this;
+        const { holdsKeyboard } = this;
         const focused = this.shadowRoot.activeElement?.dataset.part;
         this.choices = [];
         this.index = -1;
@@ -191,7 +208,7 @@ class PasswordOffer extends Autocomplete {
         this.putBody(this.drawBody());
         this.footer.replaceChildren(this.drawActions());
         this.followOffer();
-        if (hasKeyboard) {
+        if (holdsKeyboard) {
             (this.part(focused) ?? this.first() ?? this.part('close'))?.focus({ preventScroll: true });
         }
 
@@ -354,7 +371,7 @@ class PasswordOffer extends Autocomplete {
         // The page's field keeps the keyboard when the pointer presses a button, and a number still being typed is taken before the press counts.
         button.addEventListener('mousedown', e => {
             e.preventDefault();
-            if (this.sliding) {
+            if (this.sliding && act !== 'close') {
                 this.shadowRoot.activeElement?.blur();
             }
         });
@@ -653,7 +670,7 @@ class PasswordOffer extends Autocomplete {
     // However the popup closes, the password it held is dropped, and the field gets back a keyboard the popup had.
     closeList(options) {
         const field = this.input;
-        const focused = Boolean(this.shadowRoot?.activeElement);
+        const { holdsKeyboard } = this;
         if (!field) {
             return;
         }
@@ -670,7 +687,7 @@ class PasswordOffer extends Autocomplete {
         super.closeList(options);
         this.list?.replaceChildren();
         this.footer?.replaceChildren();
-        if (focused) {
+        if (holdsKeyboard) {
             field?.focus({ preventScroll: true });
         }
     }
