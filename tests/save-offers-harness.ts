@@ -179,7 +179,7 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
         }
         Object.assign(window, {
             runtimeListeners: listeners,
-            chrome: { runtime: { id: 'test' } },
+            chrome: { runtime: { id: 'test' }, dom: { openOrClosedShadowRoot: (e) => e.shadowRoot } },
             browser: {
                 runtime: { id: 'test', getURL: (p) => `https://extension.test/${p}`, getManifest: () => ({ version: '1.0.3' }),
                     sendMessage: (m) => new Promise(done => { waiting.set(++calls, done); window.toBackground(key, calls, JSON.parse(JSON.stringify(m)), location.href); }), onMessage: { addListener: (l) => listeners.push(l) } },
@@ -187,7 +187,6 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
                     const list = subs === undefined ? [] : [ subs ].flat();
                     return (messages[k]?.message ?? '').replace(/\$(\d)/g, (_m, n) => String(list[Number(n) - 1] ?? ''));
                 } },
-                dom: { openOrClosedShadowRoot: (e) => e.shadowRoot },
             },
         });
         const run = () => {

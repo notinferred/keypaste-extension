@@ -9,7 +9,7 @@ const kpxcFill = {};
 // What a field's form shows, and so what a pick there asks keypaste to release: only the fields the person can see and type in,
 // since a fill skips a read-only one, as a page that reveals its password field after the username's keeps it until then.
 kpxcFill.partFor = function(combination) {
-    const shown = (input) => Boolean(input) && kpxcFields.isVisible(input) && !input.readOnly;
+    const shown = (input) => Boolean(input) && kpxcForm.isShown(input) && !input.readOnly;
     if (combination?.password && !kpxcNewPassword.takesLogin(combination.password, combination)) {
         return FillPart.USERNAME;
     }
@@ -165,7 +165,7 @@ kpxcFill.fillLogin = async function(combination, login) {
     checkReadOnlyUsernameField(combination);
 
     // The page may have changed its form since the pick, and may again as the fill focuses the field.
-    const takesPassword = () => kpxcNewPassword.takesLogin(combination.password, combination);
+    const takesPassword = () => kpxcForm.isShown(combination.password) && kpxcNewPassword.takesLogin(combination.password, combination);
     if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT') && takesPassword()) {
         // Show a notification if password length exceeds the length defined in input
         if (combination.password.maxLength

@@ -110,7 +110,7 @@ kpxcCodeFields.groupOf = function(input) {
 // The fields a code goes in from where the person asked: a code's own, or the one field they chose Fill one-time code for in the menu.
 kpxcCodeFields.fieldsFor = function(input, { chosen = false } = {}) {
     const group = kpxcCodeFields.groupOf(input);
-    return group.length === 0 && chosen && input instanceof HTMLInputElement ? [ input ] : group;
+    return group.length === 0 && chosen && input instanceof HTMLInputElement && !input.readOnly && kpxcForm.isShown(input) ? [ input ] : group;
 };
 
 kpxcCodeFields.isCodeField = function(input) {

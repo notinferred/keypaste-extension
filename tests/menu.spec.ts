@@ -134,3 +134,68 @@ test('A menu a page\'s script opens chooses no field', async ({ page }) => {
     });
     expect(await page.evaluate(() => window.savedFrom)).toBe('field');
 });
+
+const TWO = `<form><input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}></form><form><input id="other" ${FIELD}><input id="new" type="password" autocomplete="new-password" ${FIELD}></form>`;
+const values = (page: Page) => page.locator('input').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).value));
+const act = (page: Page, act: string) => page.evaluate(act => window.runtimeListeners.forEach(listener => listener({ action: 'act_from_menu', act })), act);
+
+for (const steered of [ 'other', 'new' ]) {
+    test(`A page that keeps the press from other listeners and moves the focus can't choose the field the menu fills: ${steered}`, async ({ page }) => {
+        await loadSite(page, `<script>window.addEventListener('contextmenu', e => { e.stopImmediatePropagation(); setTimeout(() => document.getElementById('${steered}').focus(), 50); }, true)</script>${TWO}`, ANSWERS);
+        await page.locator('#pass').click({ button: 'right' });
+        await expect(page.locator(`#${steered}`)).toBeFocused();
+        await act(page, 'fill-login');
+        await expect(page.locator('#pass')).toHaveValue('s3cret');
+        expect(await values(page)).toEqual([ 'dana', 's3cret', '', '' ]);
+    });
+}
+
+test('Once the page has taken the clicked field away, or with no press seen, a choice in the menu fills nothing and says so', async ({ page }) => {
+    await loadSite(page, TWO, ANSWERS);
+    await page.locator('#pass').click({ button: 'right' });
+    await page.evaluate(() => {
+        document.getElementById('pass')!.remove();
+        document.getElementById('new')!.focus();
+    });
+    for (const job of [ 'fill-login', 'fill-code', 'make-password' ]) {
+        await act(page, job);
+        await expect(page.locator('.kpxc-notification').first()).toContainText(message('menuFieldUnknown'));
+    }
+    await expect(popup(page)).toHaveCount(0);
+    expect(await values(page)).toEqual([ '', '', '' ]);
+    expect([ ...await sentWith(page, 'list_logins'), ...await sentWith(page, 'fill_login') ]).toEqual([]);
+});
+
+test('A press on a field counts for one choice', async ({ page }) => {
+    await loadSite(page, TWO, ANSWERS);
+    await page.evaluate(() => (kpxcSaveBar.offerFrom = (field: Element) => (window.savedFrom = field.id)));
+    await choose(page, '#pass', 'save-login');
+    expect(await page.evaluate(() => window.savedFrom)).toBe('pass');
+    await act(page, 'fill-login');
+    await expect(page.locator('.kpxc-notification')).toContainText(message('menuFieldUnknown'));
+    expect(await values(page)).toEqual([ '', '', '', '' ]);
+});
+
+test('A field too faint to see gets no login: right-clicked, faded under the open list, or reached from a comment box', async ({ page }) => {
+    const fade = () => page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<style>.faint { opacity: 0.05 }</style>'));
+    await loadSite(page, `<div class="faint"><input id="field" type="password" ${FIELD}></div>`, ANSWERS);
+    await fade();
+    await choose(page, '#field', 'fill-login');
+    await expect(popup(page)).toContainText(message('loginListCannotFill'));
+
+    await loadSite(page, `<div class="faint"><input id="field" type="password" autocomplete="new-password" ${FIELD}></div>`,
+        { ...ANSWERS, list_logins: { ...ANSWERS.list_logins, entries: [ LOGIN, { ...LOGIN, login: 'sam', uuid: 'f'.repeat(32) } ] } });
+    await choose(page, '#field', 'fill-login');
+    await expect(popup(page).getByRole('option')).toHaveCount(2);
+    await fade();
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await expect(popup(page)).toContainText(message('loginListCannotFill'));
+
+    await loadSite(page, `<textarea id="note"></textarea><form class="faint"><input id="user" autocomplete="username" ${FIELD}><input id="field" type="password" autocomplete="current-password" ${FIELD}></form>`, ANSWERS);
+    await fade();
+    await choose(page, '#note', 'fill-login');
+    await expect(popup(page)).toContainText(message('loginListCannotFill'));
+    expect(await values(page)).toEqual([ '', '' ]);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+});

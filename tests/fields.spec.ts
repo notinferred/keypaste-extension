@@ -298,7 +298,7 @@ test('A login field in the page\'s closed shadow root is found, through each bro
         document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML = '<input id="shadowed" type="password" ${FIELD.replace(/"/g, "\\'")}>';
     </script>`);
     expect(await page.evaluate(() => kpxcObserverHelper.getInputs(document.getElementById('host'), true).map(input => input.id))).toEqual([ 'shadowed' ]);
-    expect(await page.evaluate(() => String(openOrClosedShadowRoot))).toContain(browserName === 'firefox' ? 'element.openOrClosedShadowRoot' : 'browser.dom');
+    expect(await page.evaluate(() => String(openOrClosedShadowRoot))).toContain(browserName === 'firefox' ? 'element.openOrClosedShadowRoot' : 'chrome.dom');
 });
 
 // Watching an icon costs the page work, so none is watched while the person does nothing, nor one that is scrolled away, and of many only

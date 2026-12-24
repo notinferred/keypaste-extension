@@ -95,6 +95,10 @@ class CredentialAutocomplete extends Autocomplete {
         }
 
         // The person chose this very field, so a form known by its other fields is not what they mean.
+        if (!kpxcForm.isShown(field) || field.readOnly) {
+            return undefined;
+        }
+
         const takesIt = known?.username === field || known?.password === field && kpxcNewPassword.takesLogin(field, known);
         return takesIt ? known : field instanceof HTMLInputElement ? kpxc.combinationAskedAt(field, { chosen }) : undefined;
     }

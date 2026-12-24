@@ -337,7 +337,7 @@ kpxc.usePredefinedSites = function() {
 // The login field the fill shortcut opens the list on when no field has the focus: the first form's username in the page, or
 // its password when it shows no username, as the field icon is placed.
 kpxc.firstLoginField = function() {
-    const usable = (field) => field && !field.disabled && !field.readOnly && kpxcFields.isVisible(field);
+    const usable = (field) => field && !field.readOnly && kpxcForm.isShown(field);
     const fields = kpxc.combinations
         .map(c => usable(c.username) ? c.username : usable(c.password) ? c.password : null)
         .filter(Boolean);

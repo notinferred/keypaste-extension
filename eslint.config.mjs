@@ -83,6 +83,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             kpxcForm: "readonly",
             kpxcIcons: "readonly",
             kpxcNewPassword: "readonly",
+            kpxcMenuTarget: "readonly",
             kpxcObserverHelper: "readonly",
             kpxcPasswordLimits: "readonly",
             kpxcPasswordOffer: "readonly",

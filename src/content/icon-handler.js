@@ -118,40 +118,28 @@ kpxcIcons.activate = async function(field, { iconType, direct = false, reaching 
     return true;
 };
 
-// What the person last opened the browser's menu on, since the menu does not say which field a choice in it was for.
-let menuTarget;
-window.addEventListener('contextmenu', e => {
-    if (!e.isTrusted) {
-        return;
-    }
-
-    menuTarget = e.composedPath()[0];
-    // A closed shadow root of the page's shows only its host.
-    for (let root; (root = menuTarget instanceof Element && openOrClosedShadowRoot(menuTarget));) {
-        const inner = root.elementFromPoint(e.clientX, e.clientY);
-        if (!inner || inner === menuTarget) {
-            break;
-        }
-        menuTarget = inner;
-    }
-}, true);
-
 const isInput = (element) => element instanceof HTMLInputElement;
 
 // Does what the person chose in the menu for the field it was opened on. In what is no input, such as a comment box, a login or a code goes
-// to the page's own field for it, where there is one.
+// to the page's own field for it, where there is one, by that field's own rules. Never to the focused field in place of one not known, since
+// the page chooses the focus.
 kpxcIcons.actFromMenu = async function(act) {
-    const target = menuTarget?.isConnected ? menuTarget : document.activeElement;
+    const target = kpxcMenuTarget.take();
+    if (!target) {
+        kpxcUI.createNotification('warning', tr('menuFieldUnknown'));
+        return;
+    }
+
     if (act === 'save-login') {
         await kpxcSaveBar.offerFrom?.(target);
     } else if (act === 'make-password') {
         await kpxcIcons.activate(target, { iconType: kpxcIcons.iconTypes.NEW_PASSWORD, chosen: true });
     } else if (act === 'fill-code') {
         const field = isInput(target) ? target : kpxcCodeFields.find()[0]?.at(-1) ?? target;
-        await kpxcIcons.activate(field, { iconType: kpxcIcons.iconTypes.ONE_TIME_CODE, direct: true, chosen: true });
+        await kpxcIcons.activate(field, { iconType: kpxcIcons.iconTypes.ONE_TIME_CODE, direct: true, chosen: field === target });
     } else if (act === 'fill-login') {
         const field = isInput(target) ? target : kpxc.firstLoginField() ?? target;
-        await kpxcIcons.activate(field, { iconType: kpxcIcons.iconTypes.DEFAULT, direct: true, chosen: true });
+        await kpxcIcons.activate(field, { iconType: kpxcIcons.iconTypes.DEFAULT, direct: true, chosen: field === target });
     }
 };
 

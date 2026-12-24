@@ -215,6 +215,12 @@
     "fillNameNotTaken": {
         "message": "The site didn't take the username."
     },
+    "fillLoginNotOpened": {
+        "message": "keypaste didn't open this login. Open keypaste and look for it there."
+    },
+    "menuFieldUnknown": {
+        "message": "Nothing was done, since keypaste can't tell which field you right-clicked. Right-click it again."
+    },
     "fillOpenLogin": {
         "message": "Open in keypaste"
     },
