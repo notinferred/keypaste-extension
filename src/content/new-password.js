@@ -63,16 +63,19 @@ kpxcNewPassword.passwordFields = function(field) {
 };
 
 /**
- * Whether a field repeats the new password of the one before it, and so may take the generated one too: marked as new, named as its
- * repeat or as new, or right after it and saying nothing.
+ * Whether a generated password asked for in one field of a form goes into another of it too: into its repeat, named so, or saying nothing and
+ * marked as new or right after it, or from the repeat into the new password. The mark alone is not enough, since sites put it on unrelated
+ * secrets to stop the browser filling them, and may leave a stored one's field empty.
  */
-kpxcNewPassword.repeats = function(field, first) {
-    if (isMarkedNew(field) || saysNew(field) || says(field, REPEAT_WORDS)) {
-        return true;
+kpxcNewPassword.sharesPassword = function(field, asked) {
+    if (says(field, OTHER_SECRET_WORDS)) {
+        return false;
     }
 
-    const inputs = Array.from(first.getRootNode().querySelectorAll('input')).filter(input => input.getLowerCaseAttribute('type') !== 'hidden');
-    return kpxcNewPassword.isUnlabelled(field) && inputs[inputs.indexOf(first) + 1] === field;
+    const inputs = Array.from(asked.getRootNode().querySelectorAll('input')).filter(input => input.getLowerCaseAttribute('type') !== 'hidden');
+    const distance = inputs.indexOf(field) - inputs.indexOf(asked);
+    return saysNew(field) || (distance > 0 && says(field, REPEAT_WORDS))
+        || (kpxcNewPassword.isUnlabelled(field) && (isMarkedNew(field) || Math.abs(distance) === 1));
 };
 
 const autocompleteOf = (input) => input.getLowerCaseAttribute('autocomplete') ?? '';
@@ -131,6 +134,7 @@ const CURRENT_WORDS = /\b(current|old|existing|previous)/i;
 // "new" says so only beside the word for a password or as all there is: New York Library's password is not a new one.
 const NEW_WORDS = /\bnew\s*(pass|pwd|pw\b|pin\b)|\b(pass\w*?|pwd|pw|pin)\s?new\d*$|^\W*new\W*$/i;
 const REPEAT_WORDS = /\b(confirm|repeat|re.?(type|enter)|again|verif)/i;
+const OTHER_SECRET_WORDS = /\b(secret|token|key|api|smtp|sender|webhook)\b/i;
 
 const says = (input, words) => [ ...kpxcCodeFields.namesOf(input), ...kpxcCodeFields.labelsOf(input) ].some(text => words.test(text));
 // A label says so with a word between too, which a field's own name does not: new_login_password may be a sign-in's.

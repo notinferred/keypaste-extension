@@ -26,8 +26,9 @@ class PasswordOffer extends Autocomplete {
     // and the other holds nothing of its own, since sites mark unrelated secrets as new passwords too.
     formFor(field) {
         const { newField, confirmField } = kpxcNewPassword.formOf(field);
-        const isPair = [ newField, confirmField ].every(input => input?.getLowerCaseAttribute('type') === 'password') && kpxcNewPassword.repeats(confirmField, newField);
-        const takesBoth = isPair && [ '', field.value ].includes((field === newField ? confirmField : newField).value);
+        const other = field === newField ? confirmField : newField;
+        const takesBoth = [ newField, confirmField ].every(input => input?.getLowerCaseAttribute('type') === 'password')
+            && kpxcNewPassword.sharesPassword(other, field) && [ '', field.value ].includes(other.value);
         return takesBoth ? { newField, confirmField } : { newField: field };
     }
 
