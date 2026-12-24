@@ -24,14 +24,15 @@ browserAction.restoreInk = async function() {
     browserAction.ink ||= toolbarInk;
 };
 
-// Shows a state's icon on the tab, with how many logins the page's last list held.
+// Shows a state's icon on the tab, with a mark while a login there waits to be saved or was saved unseen, or how many logins the page's last list held.
 browserAction.show = async function(tab, state) {
     browserActionWrapper.setIcon({
         path: browserAction.iconPaths(state),
         tabId: tab.id
     });
 
-    browserAction.setBadgeText(tab.id, tabs.getTabFromId(tab.id)?.loginCount || '');
+    const isWaiting = page.isWaiting(tab.id) || page.hasUnseenSave(tab.id);
+    browserAction.setBadgeText(tab.id, isWaiting ? '!' : tabs.getTabFromId(tab.id)?.loginCount || '', isWaiting ? '#E8C37A' : '#2A6AD8');
 };
 
 browserAction.showDefault = async function(tab) {
@@ -67,12 +68,12 @@ browserAction.showDefault = async function(tab) {
     await browserAction.show(tab, state);
 };
 
-browserAction.setBadgeText = function(tabId, badgeText) {
+browserAction.setBadgeText = function(tabId, badgeText, color) {
     if (!tabId) {
         return;
     }
 
-    browserActionWrapper.setBadgeBackgroundColor({ color: '#2A6AD8' });
+    browserActionWrapper.setBadgeBackgroundColor({ color, tabId: tabId });
     browserActionWrapper.setBadgeText({ text: String(badgeText), tabId: tabId });
 };
 

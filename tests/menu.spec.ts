@@ -118,10 +118,12 @@ test('Save this login is asked of the field that was right-clicked, in the page\
     await loadSite(page, '<div id="host"></div>', ANSWERS);
     await page.evaluate(FIELD => {
         document.getElementById('host')!.attachShadow({ mode: 'open' }).innerHTML = `<input id="inner" ${FIELD}>`;
-        kpxcSaveBar.offerFrom = (field: Element) => (window.savedFrom = field.id);
+        const { offerFrom } = kpxcSaveBar;
+        kpxcSaveBar.offerFrom = (field: Element) => (window.savedFrom = field.id, offerFrom.call(kpxcSaveBar, field));
     }, FIELD);
     await choose(page, '#inner', 'save-login');
     expect(await page.evaluate(() => window.savedFrom)).toBe('inner');
+    await expect(page.locator('.kpxc-bar')).toContainText(message('barNoPassword'));
 });
 
 test('A menu a page\'s script opens chooses no field', async ({ page }) => {

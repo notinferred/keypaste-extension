@@ -237,7 +237,7 @@ kpxcUI.noteDialog = function(dialog) {
 /**
  * Where keypaste's elements live: in the page's body, or, while a modal dialog is open, in the dialog, since the browser takes no
  * click or key on anything outside it. A field's own elements go in the dialog around the field; the bar, which has no field, in the
- * last one opened. A dialog in a page's shadow root is not one, as a hit test on the page could not tell what is drawn in it.
+ * last one opened, or else beside the body, which a page could hide for one it shows in its place. A dialog in a page's shadow root is not one, as a hit test on the page could not tell what is drawn in it.
  */
 kpxcUI.homeOf = function(field) {
     let node = field;
@@ -250,12 +250,12 @@ kpxcUI.homeOf = function(field) {
 
 kpxcUI.barHome = function() {
     if (!kpxcFields.popoverSupported) {
-        return document.body;
+        return document.documentElement;
     }
 
     const open = Array.from(document.querySelectorAll('dialog:modal'));
     modalDialogs = [ ...modalDialogs.filter(dialog => open.includes(dialog)), ...open.filter(dialog => !modalDialogs.includes(dialog)) ];
-    return modalDialogs.at(-1) ?? document.body;
+    return modalDialogs.at(-1) ?? document.documentElement;
 };
 
 // Puts a host where it lives, which takes what it draws out of the top layer, and says whether it had to.

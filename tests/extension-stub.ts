@@ -125,12 +125,12 @@ export const sentWith = (page: Page, action: string) =>
 export const afterAnswers = (page: Page) => page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
 
 // A pick or an answer counts only once keypaste's list or bar has been on screen half a second, which its host then says.
-export const settle = (page: Page) => page.locator('body > [data-keypaste-ready]').first().waitFor({ state: 'attached' });
+export const settle = (page: Page) => page.locator(':is(html, body) > [data-keypaste-ready]').first().waitFor({ state: 'attached' });
 
 // When the list's or bar's current showing began, and a wait for a later one, after a change that has it seen again.
-export const showing = (page: Page) => page.locator('body > [data-keypaste-ready]').first().getAttribute('data-keypaste-ready');
+export const showing = (page: Page) => page.locator(':is(html, body) > [data-keypaste-ready]').first().getAttribute('data-keypaste-ready');
 export const settleAfter = (page: Page, before: string | null) => page.waitForFunction(before => {
-    const now = document.querySelector('body > [data-keypaste-ready]')?.getAttribute('data-keypaste-ready');
+    const now = document.querySelector(':is(html, body) > [data-keypaste-ready]')?.getAttribute('data-keypaste-ready');
     return now && now !== before;
 }, before);
 

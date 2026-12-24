@@ -281,7 +281,7 @@ test('A sign-up over a sign-in the person began offers Save, never Update of the
         await r.tab.locator('#go').click();
     } });
     expect(r.bar).toBe(SAVE);
-    expect(await r.tab.locator('.kpxc-bar--visible').textContent()).toContain('sam');
+    await expect(r.tab.locator('.kpxc-bar__name')).toHaveAccessibleName('sam');
 });
 
 for (const [ asks, label, autocomplete ] of [ [ 'a card number', 'Card number', 'cc-number' ], [ 'a card number, saying so only to the browser', 'Password', 'cc-number' ],
@@ -439,7 +439,7 @@ test('A password change whose old password is scrolled away is not taken for a s
     expect(await sent(page)).toEqual([]);
 });
 
-test('A login waiting for its answer, and the names kept for it, go when keypaste disconnects', async ({ context }) => {
+test('A login waiting for its answer stays when keypaste disconnects, and the names kept for it go', async ({ context }) => {
     const r = await run(context, signIn());
     expect(r.bar).toBe(SAVE);
     expect(await r.bg.evaluate(() => {
@@ -448,7 +448,7 @@ test('A login waiting for its answer, and the names kept for it, go when keypast
         keepassClient.nativePort = {};
         onDisconnected(keepassClient.nativePort);
         return [ page.submittedLogins.size, page.siteNames.size ];
-    })).toEqual([ 0, 0 ]);
+    })).toEqual([ 1, 0 ]);
 });
 
 test('An unanswered offer is shown on five pages and no more', async ({ context }) => {
@@ -460,7 +460,7 @@ test('An unanswered offer is shown on five pages and no more', async ({ context 
     }
     await r.open(`${HOME}/welcome`);
     expect(await r.barAfter(600)).toBeNull();
-    expect(await r.held()).toBe(false);
+    expect(await r.held()).toBe(true);
 });
 
 // A sign-in and a sign-up side by side in one form, or outside every form.
@@ -843,7 +843,7 @@ test('A login typed on a sibling address never updates the real one from the pag
 
     await r.open(`${evil}/`);
     expect(await r.barAfter(1000)).toBe(message('barUpdate'));
-    expect(await r.tab.locator('.kpxc-bar__address').count()).toBe(0);
+    await expect(r.tab.locator('.kpxc-bar__address')).toHaveText('site.test');
     expect(await r.bg.evaluate(() => window.written)).toEqual([]);
 });
 
@@ -852,7 +852,7 @@ test('An offer follows a move to another address of the site and back, which nam
     expect(r.bar).toBe(SAVE);
     await r.open(`${ACCOUNTS}/`);
     expect(await r.barAfter(1000)).toBe(SAVE);
-    expect(await r.tab.locator('.kpxc-bar__address').count()).toBe(0);
+    await expect(r.tab.locator('.kpxc-bar__address')).toHaveText('site.test');
     await r.open(`${HOME}/welcome`);
     await r.answer(message('barNotNow'));
     for (const address of [ `${ACCOUNTS}/`, `${HOME}/welcome` ]) {

@@ -18,25 +18,9 @@
   <body class="kp-backdrop kp-backdrop--popup kp-grain">
     <div class="popup">
       <header>
-        <div id="title-row" class="top">
+        <div class="top">
           <h1 id="title" data-i18n="popupTitle"></h1>
           <span id="count"></span>
-          <button id="search-button" class="button quiet" type="button" hidden data-i18n="[title]popupFilterText">
-            <span class="icon" data-icon="search"></span>
-          </button>
-          <button id="new-login-button" class="button quiet" type="button" hidden data-i18n="[title]popupNewLogin">
-            <span class="icon" data-icon="plus"></span>
-          </button>
-        </div>
-        <div id="search-row" class="top" role="search" hidden>
-          <div class="search-field">
-            <span class="icon" data-icon="search"></span>
-            <input id="search" type="text" role="combobox" aria-controls="logins" aria-expanded="true" aria-autocomplete="list"
-              autocomplete="off" spellcheck="false" data-i18n="[placeholder]popupFilterText">
-          </div>
-          <button id="close-search" class="button quiet" type="button" data-i18n="[title]popupCloseSearch">
-            <span class="icon" data-icon="x"></span>
-          </button>
         </div>
       </header>
 
@@ -45,6 +29,7 @@
           <span class="icon" data-icon="alert-triangle"></span>
           <span id="warning-text"></span>
         </p>
+        <div id="saves"></div>
         <ul id="logins" role="listbox" tabindex="0" aria-labelledby="title" hidden></ul>
         <div id="message" class="message" aria-live="polite">
           <p id="problem" class="danger"></p>
@@ -56,7 +41,6 @@
           <span class="icon" data-icon="info"></span>
           <span data-i18n="popupIframeDetected"></span>
         </p>
-        <p id="announcement" class="unseen" role="status"></p>
       </main>
 
       <footer id="strip" class="strip">

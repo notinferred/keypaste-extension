@@ -279,8 +279,9 @@ keepass.useGenerated = async function(tab, args = []) {
 };
 
 /**
- * Writes a login as the person answered: set-login with save, update or choose, or keep-draft, discard-draft and undo-login.
- * Answered with what keypaste wrote (saved, updated, drafted, discarded, undone or none) and the login's uuid.
+ * Writes a login as the person answered: set-login with save, update or choose, or keep-draft, discard-draft and undo-login; or
+ * set-login with automatic for a new login no one was asked about, which never has keypaste ask to unlock.
+ * Answered with what keypaste wrote (saved, updated, drafted, discarded, undone or none), the login's uuid and its vault when named.
  */
 keepass.writeLogin = async function(tab, args = []) {
     try {
@@ -294,12 +295,15 @@ keepass.writeLogin = async function(tab, args = []) {
             messageData.submitUrl = submitUrl;
         }
 
-        const { message, errorCode } = await keepass.askUnlocking(kpAction, tab, messageData);
+        const [ id, key ] = keepass.getCryptoKey();
+        const { message, errorCode } = fields.answer === 'automatic'
+            ? await keepass.ask(kpAction, tab, { ...messageData, action: kpAction, id, key })
+            : await keepass.askUnlocking(kpAction, tab, messageData);
         if (!message) {
             return { state: refusalOf(errorCode) };
         }
 
-        return { state: 'done', written: message.written ?? '', uuid: message.uuid ?? '' };
+        return { state: 'done', written: message.written ?? '', uuid: message.uuid ?? '', vault: message.vault ?? '' };
     } catch (err) {
         logError(`writeLogin failed: ${err}`);
         return { state: 'refused' };
@@ -336,8 +340,8 @@ keepass.getTotp = async function(tab, args = []) {
     }
 };
 
-// Brings keypaste forward for what the person pressed: open, unlock with the locked vault's name, new-login with the site's vault and the page
-// it is for, or login with the page and uuid of one just saved or filled.
+// Brings keypaste forward for what the person pressed: open, unlock with the locked vault's name, or login with the page and uuid of one just
+// saved or filled.
 keepass.openKeypaste = async function(tab, args = []) {
     const [ what, vault = '', login ] = args;
     if (what === 'login') {
@@ -345,9 +349,7 @@ keepass.openKeypaste = async function(tab, args = []) {
         return Boolean(message);
     }
 
-    // The toolbar popup's messages carry only the tab's ID, so its address comes from the browser.
-    const url = what === 'new-login' ? tab?.url ?? (tab?.id ? (await browser.tabs.get(tab.id)).url : '') ?? '' : '';
-    const { message } = await keepass.ask(kpActions.OPEN_KEYPASTE, tab, { action: kpActions.OPEN_KEYPASTE, what: what, vault: vault, url: url });
+    const { message } = await keepass.ask(kpActions.OPEN_KEYPASTE, tab, { action: kpActions.OPEN_KEYPASTE, what: what, vault: vault, url: '' });
     return Boolean(message);
 };
 
@@ -921,6 +923,7 @@ keepass.reconnect = async function(tab = null, connectionTimeout = KEY_EXCHANGE_
     await keepass.testAssociation(null, [ true ]);
     await keepass.isConfigured();
     keepass.updateDatabaseHashToContent();
+    page.offerQuiet();
     return true;
 };
 
@@ -1049,6 +1052,7 @@ keepass.updateDatabase = async function({ locked } = {}) {
 
     keepass.updatePopup();
     keepass.updateDatabaseHashToContent();
+    page.offerQuiet();
 };
 
 keepass.updateDatabaseHashToContent = async function() {

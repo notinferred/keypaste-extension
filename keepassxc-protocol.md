@@ -529,7 +529,7 @@ A request the person started that writes or releases (`set-login`, `get-totp`, `
 - `settings`, what the person chose in the popup, as words of a fixed list: `password length=20 upper lower digits symbols no-lookalikes`, or `passphrase words=6 separator=. capitals number`, where the separator is `.`, `_` or `,`. keypaste holds them to what the site takes and refuses what can't fit. It keeps the password only in memory, and `generated` then names it there. The answer adds `bits`, its estimated strength, and, when the site states rules, `limits`, such as `min=8 max=16 upper lower digits`. To a locked keypaste, whose features are not known yet, `settings` is sent too; an answer without `bits` did not follow them.
 - `used`, the id of such a password the person applied or copied. keypaste writes it to the generator history, and answers with an empty `password` and the history's id as `generated`.
 
-`set-login` sends `answer`: `save`, `update` with the one matching login's `uuid`, or `choose`, which opens keypaste's window to pick among several; it is answered with `written` (`saved`, `updated` or `none`) and the login's `uuid`. `get-totp` sends the picked login's `uuid` and the tab's `url`, and is answered with `totp`, with `continueSite` and `continueSeconds` as `get-login`'s; with `continued` (feature `continued`), `"true"`, it asks for the current code of the tab's last fill, `uuid` naming that fill's login, with no list and no pick, and with `topUrl` (feature `frames`) it is sent from a frame of another origin, as `get-logins` is.
+`set-login` sends `answer`: `save`, `update` with the one matching login's `uuid`, `choose`, which opens keypaste's window to pick among several, or, with feature `saves`, `automatic`, which saves a new login the person sent on a site whose next page then showed a clear sign that the person is signed in, with no question asked: it carries no `triggerUnlock`, and keypaste refuses it when the site has a login of that username or none is given, and the extension then asks; it is answered with `written` (`saved`, `updated` or `none`) and the login's `uuid`. `get-totp` sends the picked login's `uuid` and the tab's `url`, and is answered with `totp`, with `continueSite` and `continueSeconds` as `get-login`'s; with `continued` (feature `continued`), `"true"`, it asks for the current code of the tab's last fill, `uuid` naming that fill's login, with no list and no pick, and with `topUrl` (feature `frames`) it is sent from a frame of another origin, as `get-logins` is.
 
 Every member below that the extension's first version, 1.0.0, did not send is optional, and each needs a feature keypaste offers. The answers to `associate` and `test-associate` carry them in `features`, those the vault's owner offers and the relay forwards:
 
@@ -605,7 +605,7 @@ Response message data (success, decrypted): `login` is empty unless the username
 ```
 
 ### open-keypaste (keypaste)
-Brings keypaste's window forward for what the person pressed: `open`, `new-login`, `unlock` with the locked vault's name in `vault`, or, where keypaste announces the feature `saves`, `login` with the tab's `url` and the login's `uuid`, which opens that login. It releases nothing; the answer carries only `success`.
+Brings keypaste's window forward for what the person pressed: `open`, `unlock` with the locked vault's name in `vault`, or, where keypaste announces the feature `saves`, `login` with the tab's `url` and the login's `uuid`, which opens that login. It releases nothing; the answer carries only `success`.
 
 Unencrypted message:
 ```json
@@ -617,7 +617,7 @@ Unencrypted message:
 ```
 
 ### keep-draft, discard-draft and undo-login (keypaste)
-`keep-draft` has keypaste keep a draft login for the tab's site with the password `generate-password` answered, named by its `generated` id, and the form's `login`, once the person filled it. `discard-draft` removes the site's draft, which the person cancelled. `undo-login` takes back the save or update `uuid` names. Each carries the tab's `url` and is answered as `set-login` is, with `written` (`drafted`, `discarded`, `undone` or `none`).
+`keep-draft` has keypaste keep a draft login for the tab's site with the password `generate-password` answered, named by its `generated` id, and the form's `login`, once the person filled it. `discard-draft` removes the site's draft, which the person cancelled. `undo-login` takes back the save or update `uuid` names, for 30 seconds after it, or 30 minutes with feature `saves`. Each carries the tab's `url` and is answered as `set-login` is, with `written` (`drafted`, `discarded`, `undone` or `none`).
 
 Unencrypted message:
 ```json

@@ -99,6 +99,66 @@ summary .kp-icon {
     color: var(--kp-text2);
 }
 
+.setting {
+    flex: 1;
+}
+
+.setting .note {
+    display: block;
+    font-size: 12px;
+}
+
+.switch {
+    appearance: none;
+    background: var(--kp-dim);
+    border-radius: 10px;
+    flex: none;
+    height: 20px;
+    margin: 0;
+    position: relative;
+    transition: background-color 120ms cubic-bezier(.2, .8, .2, 1);
+    width: 34px;
+}
+
+.switch::before {
+    background: #fff;
+    border-radius: 50%;
+    content: "";
+    height: 16px;
+    left: 2px;
+    position: absolute;
+    top: 2px;
+    transition: left 120ms cubic-bezier(.2, .8, .2, 1);
+    width: 16px;
+}
+
+.switch:checked {
+    background: var(--kp-accent-button);
+}
+
+.switch:checked::before {
+    left: 16px;
+}
+
+/* Forced colours drop the grounds that tell on from off. */
+@media (forced-colors: active) {
+    .switch {
+        border: 1px solid ButtonText;
+    }
+
+    .switch::before {
+        background: ButtonText;
+        top: 1px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .switch,
+    .switch::before {
+        transition: none;
+    }
+}
+
 #not-paired > * + *,
 #pair-offer > .button {
     margin-top: 12px;

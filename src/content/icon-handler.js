@@ -130,7 +130,7 @@ kpxcIcons.actFromMenu = async function(act) {
     }
 
     if (act === 'save-login') {
-        await kpxcSaveBar.offerFrom?.(target);
+        await kpxcSaveBar.offerFrom(target);
     } else if (act === 'make-password') {
         await kpxcIcons.activate(target, { iconType: kpxcIcons.iconTypes.NEW_PASSWORD, chosen: true });
     } else if (act === 'fill-code') {

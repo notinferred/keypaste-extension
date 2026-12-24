@@ -95,6 +95,8 @@ const NAME_TYPES = [ 'text', 'email', 'tel', 'username', null, undefined ];
 const isNameField = (input) => NAME_TYPES.includes(input.getLowerCaseAttribute('type')) && !isPasswordLike(input) && !isCardField(input)
     && !kpxcCodeFields.isCodeField(input) && (input.form || !kpxcFields.isSearchField(input));
 
+kpxcNewPassword.isNameField = isNameField;
+
 // As isNameField, with the number, address and search fields a form may take a name in, which are never sent as a username.
 const mayHoldName = (input) => isNameField(input) || ([ 'number', 'url', 'search' ].includes(input.getLowerCaseAttribute('type')) && !isCardField(input)
     && !kpxcCodeFields.isCodeField(input) && (input.form || !kpxcFields.isSearchField(input)));

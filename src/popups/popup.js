@@ -16,6 +16,8 @@ const popup = {
     logins: [],
     // What the logins were listed for, as the background says it, which Fill sends back.
     listedFor: null,
+    // The saved login the popup shows, which stays while it is open.
+    savedShown: undefined,
     // The pairing under way, { code }, whose code is '' until the background gives it; keypaste may first ask the person to unlock.
     pairing: null,
     cancelling: false,
@@ -38,17 +40,13 @@ const show = function({ title = popup.site || tr('popupTitle'), detail = '', pro
     popup.turn++;
     popup.logins = [];
     popup.listedFor = null;
-    closeSearch();
     $('#title').textContent = title;
     $('#count').textContent = '';
-    $('#search-button').hidden = true;
-    $('#new-login-button').hidden = true;
     $('#logins').hidden = true;
     $('#logins').replaceChildren();
     $('#locked-vaults').replaceChildren();
     $('#warning').hidden = true;
     $('#frame-note').hidden = true;
-    $('#announcement').textContent = '';
     $('#problem').textContent = problem;
     $('#detail').textContent = detail;
     $('#pairing-code').textContent = code;
@@ -130,15 +128,16 @@ const showLogins = async function(status) {
 
     popup.logins = answer.entries;
     popup.listedFor = answer.listedFor;
-    $('#count').textContent = popup.logins.length;
-    $('#search-button').hidden = popup.logins.length === 0;
-    $('#new-login-button').hidden = false;
+    $('#count').textContent = popup.logins.length || '';
+    $('#detail').textContent = popup.logins.length > 0 ? '' : tr('noLoginYet');
     $('#warning').hidden = !answer.warning;
     $('#warning-text').textContent = answer.warning;
     $('#frame-note').hidden = !status.iframeDetected;
     $('#locked-vaults').append(...answer.lockedVaults.map(createLockedVault));
-    listLogins();
     if (popup.logins.length > 0) {
+        $('#logins').replaceChildren(...popup.logins.map(createLogin));
+        $('#logins').hidden = false;
+        highlight($('#logins').firstElementChild);
         $('#logins').focus();
     }
 
@@ -163,14 +162,78 @@ const showReadyStrip = async function(status) {
         return;
     }
 
-    // Every keypaste since these features came offers all of them once paired, so one missing means an older keypaste.
-    if (Object.values(Feature).some(feature => !status.features?.includes(feature))) {
+    // Every keypaste since these features came offers all of them once paired, so one missing means an older keypaste. Without saves a
+    // keypaste only asks more often, which needs no update.
+    if (Object.values(Feature).some(feature => feature !== Feature.SAVES && !status.features?.includes(feature))) {
         showStrip({ text: tr('popupOutOfDate'), tone: 'warn', icon: 'alert-triangle', ready: true, action: [ tr('loginListOpenKeypaste'), () => openKeypaste('open') ] });
         return;
     }
 
     const vaults = vaultsOf(popup.logins);
     showStrip({ text: vaults.length === 1 ? vaults[0] : tr('popupUnlocked'), tone: 'ready', ready: true });
+};
+
+//--------------------------------------------------------------------------
+// Logins the site's page is saving
+//--------------------------------------------------------------------------
+
+const createSave = function(title, details, buttons) {
+    const save = document.createElement('div');
+    save.className = 'save';
+    const lines = [ [ 'save-title', title ], ...details.filter(Boolean).map(text => [ 'save-detail', text ]) ].map(([ className, text ]) =>
+        Object.assign(document.createElement('p'), { className, textContent: text }));
+    const actions = Object.assign(document.createElement('div'), { className: 'actions' });
+    actions.append(...buttons.map(([ label, act, primary ]) => {
+        const button = Object.assign(document.createElement('button'), { type: 'button', className: `button${primary ? ' primary' : ''}`, textContent: tr(label) });
+        button.addEventListener('click', e => e.isTrusted && act());
+        return button;
+    }));
+    save.append(...lines, actions);
+    return save;
+};
+
+const agoOf = (at) => new Intl.RelativeTimeFormat(browser.i18n.getUILanguage(), { numeric: 'auto' }).format(-Math.floor((Date.now() - at) / 60000), 'minute');
+
+// Shows the tab's login that waits to be saved and the site's last one saved, with what came of a press on them.
+const showSaves = async function(problem = '') {
+    const { site } = popup;
+    const { waiting, saved } = (site ? await ask('popup_saves', [ popup.tab.id, popup.savedShown ]).catch(() => undefined) : undefined) ?? {};
+    if (site !== popup.site) {
+        return;
+    }
+
+    if (saved) {
+        popup.savedShown = saved.uuid;
+        ask('notice_seen', [ saved.uuid ]).catch(() => {});
+    }
+
+    const nameOf = ({ username }) => username || tr('credentialsNoUsername');
+    const answer = (act) => async () => {
+        const { state } = await ask('answer_from_popup', [ popup.tab.id, waiting.id, act ]).catch(() => undefined) ?? {};
+        await showSaves(state === 'done' ? '' : tr('popupSaveFailed'));
+        await refreshStatus();
+    };
+    const undo = async () => {
+        const { state } = await ask('undo_login', [ saved.uuid ]).catch(() => undefined) ?? {};
+        await showSaves(state === 'done' ? '' : tr('barNotUndone'));
+        await refreshStatus();
+    };
+    const edit = async () => {
+        if (await ask('open_keypaste', [ 'login', saved.uuid ]).catch(() => false)) {
+            window.close();
+        } else {
+            await showSaves(tr('barNotOpened'));
+        }
+    };
+
+    const act = { save: 'barSave', update: 'barUpdate', choose: 'barChoose' }[waiting?.offer];
+    $('#saves').replaceChildren(
+        ...(waiting ? [ createSave(tr('popupNotSaved'), [ nameOf(waiting) ], [ [ act, answer(waiting.offer), true ], [ 'popupDontSave', answer('not-now') ] ]) ] : []),
+        ...(saved ? [ createSave(nameOf(saved), [ saved.site, tr(saved.written === 'updated' ? 'popupUpdatedAt' : 'popupSavedAt', [ agoOf(saved.at) ]) ],
+            [ ...(saved.written === 'saved' ? [ [ 'barEdit', edit ] ] : []), [ 'barUndo', undo ] ]) ] : []));
+    if (problem) {
+        $('#saves').append(Object.assign(document.createElement('p'), { className: 'message danger', role: 'alert', textContent: problem }));
+    }
 };
 
 //--------------------------------------------------------------------------
@@ -184,30 +247,11 @@ const span = (className, ...content) => {
     return element;
 };
 
-// The text with each match of the query marked.
-const marked = function(text, query) {
-    const lowered = text.toLowerCase();
-    // A letter whose lower case is longer would shift every match after it.
-    if (!query || lowered.length !== text.length) {
-        return [ text ];
-    }
-
-    const parts = [];
-    let from = 0;
-    for (let at = lowered.indexOf(query); at >= 0; at = lowered.indexOf(query, from)) {
-        const mark = document.createElement('mark');
-        mark.textContent = text.slice(at, at + query.length);
-        parts.push(text.slice(from, at), mark);
-        from = at + query.length;
-    }
-    return [ ...parts, text.slice(from) ];
-};
-
 // The vaults the site's logins are in, which keypaste names only while several are open.
 const vaultsOf = (logins) => [ ...new Set(logins.map(login => login.vault).filter(Boolean)) ];
 
 // A login by its username, or its title where it has none, with the title added only to tell two of one username apart.
-const createLogin = function(login, index, query) {
+const createLogin = function(login, index) {
     const row = document.createElement('li');
     row.id = `login-${index}`;
     row.className = 'login';
@@ -218,7 +262,7 @@ const createLogin = function(login, index, query) {
     const isShared = popup.logins.some(other => other !== login && beginAlike(other.login || other.name, name));
     const vault = vaultsOf(popup.logins).length > 1 ? login.vault : '';
     const names = [ [ 'login-name', name ], ...(login.login && isShared ? [ [ 'login-title', login.name ] ] : []) ].map(([ className, text ]) => {
-        const shown = span(className, ...marked(text, query));
+        const shown = span(className, text);
         shown.title = text;
         return shown;
     });
@@ -245,38 +289,18 @@ const createLockedVault = function(vault) {
     return row;
 };
 
-// Lists the site's logins whose title or username holds the words searched for.
-const listLogins = function() {
-    const words = $('#search').value.trim();
-    const query = words.toLowerCase();
-    const found = popup.logins.filter(login => [ login.name, login.login ].some(name => name.toLowerCase().includes(query)));
-    $('#logins').replaceChildren(...found.map((login, i) => createLogin(login, i, query)));
-    $('#logins').hidden = found.length === 0;
-    $('#search').setAttribute('aria-expanded', String(found.length > 0));
-    $('#problem').textContent = '';
-    $('#detail').textContent = found.length > 0 ? '' : popup.logins.length === 0 ? tr('popupNoLogins') : tr('popupNoMatch', [ popup.site, words ]);
-    $('#announcement').textContent = !query || found.length === 0 ? '' : found.length === 1 ? tr('popupFoundOne') : tr('popupFound', [ found.length ]);
-    highlight($('#logins').firstElementChild);
-};
-
 const highlighted = () => $('.login[aria-selected="true"]');
 
 const highlight = function(row) {
-    if (row && row === highlighted()) {
+    if (row === highlighted()) {
         return;
     }
 
     for (const other of $('#logins').children) {
         other.setAttribute('aria-selected', String(other === row));
     }
-    for (const holder of [ $('#logins'), $('#search') ]) {
-        if (row) {
-            holder.setAttribute('aria-activedescendant', row.id);
-        } else {
-            holder.removeAttribute('aria-activedescendant');
-        }
-    }
-    row?.scrollIntoView({ block: 'nearest' });
+    $('#logins').setAttribute('aria-activedescendant', row.id);
+    row.scrollIntoView({ block: 'nearest' });
 };
 
 const onListKey = function(e) {
@@ -287,14 +311,13 @@ const onListKey = function(e) {
 
     const rows = $('#logins').children;
     const at = [ ...rows ].indexOf(row);
-    const inSearch = e.currentTarget === $('#search');
     if (e.key === 'ArrowDown') {
         highlight(rows[(at + 1) % rows.length]);
     } else if (e.key === 'ArrowUp') {
         highlight(rows[(at - 1 + rows.length) % rows.length]);
-    } else if (e.key === 'Home' && !inSearch) {
+    } else if (e.key === 'Home') {
         highlight(rows[0]);
-    } else if (e.key === 'End' && !inSearch) {
+    } else if (e.key === 'End') {
         highlight(rows[rows.length - 1]);
     } else if (e.key === 'Enter') {
         // A key still held from opening the popup picks nothing.
@@ -342,24 +365,6 @@ const fillPicked = async function(uuid) {
 
     browser.tabs.sendMessage(id, { action: 'fill_user_pass_with_specific_login', uuid, listedFor }).catch(() => {});
     window.close();
-};
-
-const openSearch = function() {
-    $('#title-row').hidden = true;
-    $('#search-row').hidden = false;
-    $('#search').focus();
-};
-
-const closeSearch = function() {
-    $('#search').value = '';
-    $('#title-row').hidden = false;
-    $('#search-row').hidden = true;
-};
-
-const leaveSearch = function() {
-    closeSearch();
-    listLogins();
-    $('#logins').focus();
 };
 
 //--------------------------------------------------------------------------
@@ -483,37 +488,23 @@ browser.tabs.onUpdated.addListener((tabId, { url }) => {
         if (!popup.pairing) {
             startOver();
         }
+        showSaves();
     }
 });
 
 (async () => {
     reportColorScheme();
 
-    $('#search-button').addEventListener('click', openSearch);
-    $('#close-search').addEventListener('click', leaveSearch);
-    $('#new-login-button').addEventListener('click', () => openKeypaste('new-login', popup.logins[0]?.vault));
     $('#lock-button').addEventListener('click', async () => {
         const status = await ask('lock_database');
         await (status ? showStatus(status) : refreshStatus());
     });
     $('#options-button').addEventListener('click', () => browser.runtime.openOptionsPage().then(() => window.close()));
 
-    $('#search').addEventListener('input', listLogins);
-    $('#search').addEventListener('keydown', onListKey);
     $('#logins').addEventListener('keydown', onListKey);
-    document.addEventListener('keydown', (e) => {
-        const searching = !$('#search-row').hidden;
-        if (e.key === '/' && !searching && !$('#search-button').hidden && !e.ctrlKey && !e.metaKey && !e.altKey) {
-            e.preventDefault();
-            openSearch();
-        } else if (e.key === 'Escape' && searching && !e.isComposing) {
-            e.preventDefault();
-            leaveSearch();
-        }
-    });
 
     popup.tab = await getCurrentTab();
     followTab(popup.tab?.url);
     $('#title').textContent = popup.site || tr('popupTitle');
-    await refreshStatus();
+    await Promise.all([ refreshStatus(), showSaves() ]);
 })();

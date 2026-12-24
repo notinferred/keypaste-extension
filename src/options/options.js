@@ -66,6 +66,11 @@ const showNeverSites = async function() {
     }
 };
 
+// Shows whether keypaste saves new logins by itself, and again as it is once the person changed it, which the browser may not have stored.
+const showSavesByItself = async function() {
+    document.getElementById('saves-by-itself').checked = await browser.runtime.sendMessage({ action: 'get_saves_by_itself' });
+};
+
 const pair = async function() {
     const offer = document.getElementById('pair-offer');
     offer.hidden = true;
@@ -123,6 +128,11 @@ const unpair = async function() {
     document.getElementById('unpair-cancel').addEventListener('click', () => document.getElementById('unpair-dialog').close());
     document.getElementById('unpair-confirm').addEventListener('click', unpair);
 
+    document.getElementById('saves-by-itself').addEventListener('change', async ({ target }) => {
+        await browser.runtime.sendMessage({ action: 'set_saves_by_itself', args: [ target.checked ] }).catch(err => logError(`Setting not stored: ${err}`));
+        await showSavesByItself();
+    });
+
     // The pairing may have changed on the setup page or in the popup meanwhile.
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden && !pairingUnderway) {
@@ -131,5 +141,6 @@ const unpair = async function() {
     });
 
     await showPairing();
+    await showSavesByItself();
     await showNeverSites();
 })();

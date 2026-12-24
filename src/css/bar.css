@@ -167,6 +167,10 @@
     }
 }
 
+.kpxc-bar__private::before {
+    content: attr(data-text);
+}
+
 .kpxc-bar__words {
     flex: 1;
     min-width: 0;

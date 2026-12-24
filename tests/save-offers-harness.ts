@@ -10,7 +10,7 @@ const code = contentScripts().map(script => fs.readFileSync(`src/${script}`, 'ut
 const messages = JSON.parse(fs.readFileSync('src/_locales/en/messages.json', 'utf8'));
 
 export type Site = { body: string, delay?: number };
-export type Keypaste = { state?: 'unlocked' | 'locked' | 'disconnected', logins?: string[], lookupMs?: number };
+export type Keypaste = { state?: 'unlocked' | 'locked' | 'disconnected', logins?: string[], lookupMs?: number, features?: string[] };
 
 export const F = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 export const signIn = (action = '/welcome', button = '<button id="go">Sign in</button>') =>
@@ -26,7 +26,7 @@ const loadBackground = async (bg: Page, keypaste: Keypaste) => {
             browserAction: { showDefault: () => {}, show: () => {} },
             browser: {
                 storage: { local: { get: (d = {}) => Promise.resolve({ ...d, ...stored }), set: (i) => Promise.resolve(Object.assign(stored, i)) } },
-                runtime: { sendMessage: () => Promise.resolve(), getManifest: () => ({ version: '1.0.3' }) },
+                runtime: { sendMessage: () => Promise.resolve(), getManifest: () => ({ version: '1.0.3' }), getURL: (path) => `chrome-extension://keypaste/${path}` },
                 tabs: { sendMessage: (id, m, o) => window.toTab(m, o ?? {}), query: () => Promise.resolve([]) },
             },
         });
@@ -35,8 +35,9 @@ const loadBackground = async (bg: Page, keypaste: Keypaste) => {
         await bg.addScriptTag({ path: `src/background/${script}` });
     }
     // The real listLogins runs; only the pairing check and the encrypted request are answered here.
-    await bg.evaluate(({ state = 'unlocked', logins = [], lookupMs = 0 }) => {
+    await bg.evaluate(({ state = 'unlocked', logins = [], lookupMs = 0, features = [] }) => {
         window.lookups = 0;
+        keepass.features = features;
         window.written = [];
         keepass.isKeypasteAvailable = state !== 'disconnected';
         keepass.isConnected = state !== 'disconnected';
@@ -69,7 +70,7 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
             return r.fulfill({ status: 404, body: '' });
         }
         await new Promise(done => setTimeout(done, site.delay ?? 0));
-        return r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><title>S</title></head><body style="margin:0;padding:80px 24px">${site.body}</body></html>` }).catch(() => {});
+        return r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><meta charset="utf-8"><title>S</title></head><body style="margin:0;padding:80px 24px">${site.body}</body></html>` }).catch(() => {});
     };
     const origins = new Set([ 'https://site.test', 'https://other.test', ...Object.keys(sites).map(address => new URL(address).origin) ]);
     await context.route(url => origins.has(url.origin), serve);

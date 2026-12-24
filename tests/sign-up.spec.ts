@@ -456,7 +456,7 @@ test('A one-time code typed into a masked code field is never sent as a password
     expect(await iconTypes(page)).toMatchObject({ otp: 2 });
 });
 
-const SAVE_OFFER = { id: 'offer-1', site: 'app.example.com', username: 'dana@example.com', offer: 'save', count: 0 };
+const SAVE_OFFER = { id: 'offer-1', site: 'app.example.com', username: 'dana@example.com', offer: 'save', count: 0, state: 'unlocked', until: Date.now() + 3600000 };
 const barButtons = (page: Page) => page.locator('.kpxc-bar__button').allTextContents();
 
 test('keypaste\'s bar offers Save, Not now and Never for this site for a new login, and a click as it appears counts for nothing', async ({ page }) => {
@@ -464,7 +464,7 @@ test('keypaste\'s bar offers Save, Not now and Never for this site for a new log
     await page.evaluate(() => kpxcSaveBar.offerSubmitted());
     const bar = page.locator('.kpxc-bar');
     await expect(bar).toContainText(message('barSaveTitle', [ 'app.example.com' ]));
-    await expect(bar).toContainText('dana@example.com');
+    await expect(bar.locator('.kpxc-bar__name')).toHaveAccessibleName('dana@example.com');
     expect(await barButtons(page)).toEqual([ message('barSave'), message('barNotNow'), message('barNever') ]);
 
     await page.getByRole('button', { name: message('barSave'), exact: true }).click();
@@ -478,7 +478,7 @@ test('keypaste\'s bar offers Save, Not now and Never for this site for a new log
     await settle(page);
     await page.getByRole('button', { name: message('barUndo'), exact: true }).click();
     expect(await sentWith(page, 'undo_login')).toEqual([ [ 'login-1' ] ]);
-    await expect(bar).toContainText(message('barUndone'));
+    await expect(bar).toContainText(message('barRemoved'));
 });
 
 test('The bar\'s buttons take the keyboard: Tab from the page reaches them and Enter answers', async ({ page }) => {
@@ -525,9 +525,9 @@ test('Never for this site answers never and closes the bar', async ({ page }) =>
 test('A bar the page has faded takes no answer', async ({ page }) => {
     await loadSite(page, '', { take_save_offer: SAVE_OFFER });
     await page.evaluate(() => kpxcSaveBar.offerSubmitted());
-    await page.evaluate(() => (document.body.style.opacity = '0.9'));
+    await page.evaluate(() => (document.documentElement.style.opacity = '0.9'));
     await page.waitForTimeout(700);
-    await expect(page.locator('body > [data-keypaste-ready]')).toHaveCount(0);
+    await expect(page.locator('html > [data-keypaste-ready]')).toHaveCount(0);
     await page.getByRole('button', { name: message('barSave'), exact: true }).click();
     expect(await sentWith(page, 'answer_save_offer')).toEqual([]);
 });

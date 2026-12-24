@@ -4,6 +4,17 @@
 const UNDO_SHOWN_MS = 30 * 1000;
 // How long a bar that only reports stays.
 const REPORT_SHOWN_MS = 8 * 1000;
+// How soon after it changed a page is looked at again for the site's answer, more seldom while a code is awaited or the form is still
+// being filled in.
+const LOOK_MS = 250;
+const LOOK_SELDOM_MS = 1000;
+// How long a page must show the same answer to be believed, and stay unchanged when it gives none; one that never does is waited for this long.
+const STEP_SETTLE_MS = 2000;
+const UNSETTLED_MS = 10 * 1000;
+// How long a page the browser began to leave is left alone, since a slow site keeps it on screen.
+const LEAVING_MS = 30 * 1000;
+// How long before a held login is dropped it is asked about, whatever the page shows.
+const ASK_BEFORE_END_MS = 30 * 1000;
 
 /**
  * keypaste's card at the page's top right, under its toolbar button, which offers to save a submitted login or update a changed password: drawn in a closed
@@ -18,7 +29,10 @@ class SaveBar {
         this.shadowRoot = undefined;
         this.sight = undefined;
         this.hideTimer = undefined;
+        // Whether the bar shows a login that is not saved.
         this.offering = false;
+        // The page being watched for the site's answer; another watch takes its place.
+        this.watching = undefined;
     }
 
     ensureContainer() {
@@ -73,10 +87,11 @@ class SaveBar {
     }
 
     /**
-     * Shows one message: its words, a line under them, and buttons, each { text, act, weight }, weight being primary, quiet or none, where act runs on a genuine click.
-     * A bar replaces whatever the bar showed before, so proposals show one at a time.
+     * Shows one message: its words, a line under them, the login's username, its site and vault, and buttons, each { text, act, weight },
+     * weight being primary, quiet or none, where act runs on a genuine click. A bar replaces whatever the bar showed before, so
+     * proposals show one at a time.
      */
-    show({ text, detail = '', address = '', icon = 'symbol', buttons = [], status = false }) {
+    show({ text, detail = '', name = '', address = '', vault = '', icon = 'symbol', buttons = [], status = false }) {
         this.ensureContainer();
         clearTimeout(this.hideTimer);
         this.offering = false;
@@ -87,7 +102,12 @@ class SaveBar {
         if (detail) {
             words.append(kpxcUI.createElement('div', 'kpxc-bar__detail', {}, detail));
         }
-        if (address) {
+        if (name) {
+            words.append(this.createPrivateLine('kpxc-bar__name', name));
+        }
+        if (vault) {
+            words.append(this.createPrivateLine('kpxc-bar__address', tr('barInVault', [ address, vault ])));
+        } else if (address) {
             words.append(kpxcUI.createElement('div', 'kpxc-bar__detail kpxc-bar__address', {}, address));
         }
 
@@ -121,6 +141,12 @@ class SaveBar {
         }
     }
 
+    // A line only the person may read, such as a username, named and drawn by the stylesheet: a page's own search finds the text of a
+    // closed shadow root.
+    createPrivateLine(className, text) {
+        return kpxcUI.createElement('div', `kpxc-bar__detail kpxc-bar__private ${className}`, { role: 'img', 'aria-label': text, 'data-text': text });
+    }
+
     hide() {
         clearTimeout(this.hideTimer);
         this.offering = false;
@@ -140,42 +166,155 @@ class SaveBar {
         return Boolean(this.container?.classList.contains('kpxc-bar--visible'));
     }
 
+    // Hides the bar once the person has had it before them this long, however long the page is in the background first.
     hideAfter(ms) {
         clearTimeout(this.hideTimer);
-        this.hideTimer = setTimeout(() => this.hide(), ms);
+        if (document.hidden) {
+            const { firstChild } = this.container;
+            document.addEventListener('visibilitychange', () => firstChild === this.container.firstChild && this.hideAfter(ms), { once: true });
+        } else {
+            this.hideTimer = setTimeout(() => this.hide(), ms);
+        }
     }
 
-    // Asks the background for the tab's submitted login and offers it, or takes down an offer the background no longer holds, whose
-    // buttons would save nothing.
-    async offerSubmitted() {
-        const offer = await sendMessage('take_save_offer');
-        if (offer) {
+    // Asks the background for the tab's login: watches for the site's answer when it may save by itself, and otherwise offers it, or
+    // takes down an offer the background no longer holds, whose buttons would save nothing. stayed says the login may be wrong.
+    async offerSubmitted({ stayed = false, moved = false, again = false } = {}) {
+        this.watching = undefined;
+        const offer = await sendMessage('take_save_offer', [ { stayed: stayed || kpxcAnswer.carriedOn, moved, again } ]);
+        if (offer?.automatic || offer?.unsent) {
+            await this.watchAnswer(offer);
+            return;
+        }
+
+        kpxcAnswer.isAwaited = false;
+        if (offer?.saved) {
+            this.showWritten({ state: 'done', ...offer.saved }, offer.saved);
+        } else if (offer) {
             this.offerSave(offer);
-            this.offering = true;
         } else if (this.offering) {
             this.hide();
         }
     }
 
+    // Watches the page until the site has answered the login. One keypaste may save by itself is saved once the page shows a clear sign
+    // that the person is signed in, and asked about when it settles on anything else; one whose sending was not seen is only asked
+    // about, once the site has moved on.
+    async watchAnswer(offer) {
+        const watching = this.watching = {};
+        const inPlace = kpxcAnswer.sent !== null;
+        const page = kpxcAnswer.watchChanges();
+        const askAt = offer.until - ASK_BEFORE_END_MS;
+        let step;
+        let [ started, since, changedAt ] = Array(3).fill(performance.now());
+        if (!inPlace) {
+            kpxcAnswer.watchLeaving();
+        }
+
+        try {
+            while (this.watching === watching && Date.now() < offer.until) {
+                const now = performance.now();
+                if (page.isDue(offer.unsent || step === Step.CODE ? LOOK_SELDOM_MS : LOOK_MS)) {
+                    const shown = page.read(offer);
+                    since = shown === step ? since : now;
+                    changedAt = now;
+                    step = shown;
+                }
+                // What a page shows while no one sees it may not be all it has to show, and one being left shows nothing new.
+                if (document.hidden || now - kpxcAnswer.leavingAt < LEAVING_MS) {
+                    started = since = changedAt = now;
+                }
+
+                const isLate = !offer.unsent && Date.now() >= askAt;
+                const isOver = now - started >= UNSETTLED_MS;
+                const isSettled = now - since >= STEP_SETTLE_MS && (step !== Step.UNCLEAR || isOver || now - changedAt >= STEP_SETTLE_MS);
+                const isAnswered = isSettled && ([ Step.ASKS, Step.UNCLEAR, Step.SIGNED_IN ].includes(step) || (step === Step.PASSING && isOver && !offer.unsent));
+                if (kpxcAnswer.carriedOn && !offer.unsent || isLate || isAnswered) {
+                    // What styles alone change, such as a form fading out, is no change to the document, so it is read once more.
+                    const shown = page.read(offer);
+                    if (shown === step && await this.settleOffer(offer, step, inPlace)) {
+                        return;
+                    }
+                    step = shown;
+                    since = changedAt = now;
+                }
+                await new Promise(resolve => setTimeout(resolve, LOOK_MS));
+            }
+        } finally {
+            page.stop();
+        }
+    }
+
+    // Does what the site's answer calls for, and says whether that ends the watch.
+    async settleOffer(offer, step, inPlace) {
+        const hasMoved = step === Step.UNCLEAR || step === Step.SIGNED_IN;
+        if (offer.unsent) {
+            if (hasMoved) {
+                await this.offerSubmitted({ moved: true });
+            }
+            return hasMoved || !inPlace;
+        }
+
+        await (step === Step.SIGNED_IN && !kpxcAnswer.carriedOn ? this.saveByItself(offer) : this.offerSubmitted({ stayed: true }));
+        return true;
+    }
+
+    async saveByItself(offer) {
+        const result = await sendMessage('answer_save_offer', [ offer.id, 'automatic' ]);
+        if (result?.state === 'done') {
+            kpxcAnswer.isAwaited = false;
+            this.showWritten(result, offer);
+        } else {
+            await this.offerSubmitted({ stayed: true });
+        }
+    }
+
+    // Shows a login that is not saved, until it is answered or the background drops it, which the bar then says.
+    showUnsaved(offer, bar) {
+        this.show(bar);
+        this.offering = true;
+        this.hideTimer = setTimeout(() => this.showExpired(offer), Math.max(0, offer.until - Date.now()));
+    }
+
+    showExpired(offer) {
+        this.show({ text: tr(offer.asks === 'finished' ? 'barStaysDraft' : 'barExpired'), name: offer.username, address: offer.site,
+            icon: offer.asks === 'finished' ? 'symbol' : 'alert-triangle', buttons: [ this.dismiss() ] });
+    }
+
+    dismiss() {
+        return { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' };
+    }
+
     offerSave(offer) {
         const answer = (act) => () => this.answer(offer, act);
         const notNow = { text: tr('barNotNow'), act: answer('not-now') };
-        const address = offer.typedOn ? tr('barTypedOn', [ offer.typedOn ]) : '';
+        const username = offer.username || tr('credentialsNoUsername');
+        const site = offer.typedOn ? tr('barTypedOn', [ offer.typedOn ]) : offer.site;
 
-        if (offer.offer === 'update') {
-            this.show({ text: tr('barUpdateTitle', [ offer.username || tr('credentialsNoUsername'), offer.site ]), detail: tr('barUpdateDetail'),
+        if (offer.state === 'disconnected') {
+            this.showUnsaved(offer, { text: tr('barNotSavedYet'), detail: tr('barNotRunning'), icon: 'alert-triangle',
+                buttons: [ { text: tr('loginListTryAgain'), act: () => this.tryAgain(offer), weight: 'primary' }, notNow ] });
+        } else if (offer.offer === 'update') {
+            this.showUnsaved(offer, { text: tr('barUpdateTitle'), name: username, address: site,
                 buttons: [ { text: tr('barUpdate'), act: answer('update'), weight: 'primary' }, notNow ] });
         } else if (offer.offer === 'choose') {
-            this.show({ text: tr('barChooseTitle', [ offer.site ]), detail: offer.count > 1 ? tr('barChooseDetail', [ offer.count ]) : tr('barChooseDetailLocked'),
+            this.showUnsaved(offer, { text: tr('barChooseTitle', [ offer.site ]), detail: offer.count > 1 ? tr('barChooseDetail', [ offer.count ]) : tr('barChooseDetailLocked'),
                 buttons: [ { text: tr('barChoose'), act: answer('choose'), weight: 'primary' }, notNow ] });
+        } else if (offer.state === 'locked') {
+            this.showUnsaved(offer, { text: tr('barLocked'), name: username, address: site, icon: 'lock',
+                buttons: [ { text: tr('popupUnlock'), act: () => this.unlock(offer), weight: 'primary' }, notNow ] });
+        } else if (offer.asks === 'finished') {
+            this.showUnsaved(offer, { text: tr('barFinishedTitle'), detail: tr('barFinishedDetail', [ offer.site ]),
+                buttons: [ { text: tr('barSaveLogin'), act: answer('save'), weight: 'primary' }, { text: tr('barNotYet'), act: answer('not-yet') } ] });
         } else {
-            this.show({ text: tr('barSaveTitle', [ offer.site ]), detail: offer.username || tr('credentialsNoUsername'),
-                address, buttons: [ { text: tr('barSave'), act: answer('save'), weight: 'primary' }, notNow, { text: tr('barNever'), act: answer('never'), weight: 'quiet' } ] });
+            this.showUnsaved(offer, { text: tr('barSaveTitle'), name: username, address: offer.length ? tr('barPasswordLength', [ site, offer.length ]) : site,
+                buttons: [ { text: tr('barSave'), act: answer('save'), weight: 'primary' }, notNow,
+                    ...(offer.length ? [] : [ { text: tr('barNever'), act: answer('never'), weight: 'quiet' } ]) ] });
         }
     }
 
     async answer(offer, act) {
-        if (act === 'not-now' || act === 'never') {
+        if ([ 'not-now', 'never', 'not-yet' ].includes(act)) {
             this.hide();
             await sendMessage('answer_save_offer', [ offer.id, act ]);
             return;
@@ -184,53 +323,141 @@ class SaveBar {
         const locked = kpxc.databaseState !== DatabaseState.UNLOCKED;
         this.show({ text: tr(locked ? 'unlockingInKeypaste' : act === 'choose' ? 'barChoosing' : 'barSaving'), icon: locked ? 'lock' : 'symbol', status: true });
         const result = await sendMessage('answer_save_offer', [ offer.id, act ]) ?? { state: 'refused' };
-        this.showWritten(result);
-    }
-
-    // What keypaste wrote, with Undo for 30 seconds after a save or an update.
-    showWritten(result) {
-        const dismiss = { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' };
-
-        if (result.state === 'done' && (result.written === 'saved' || result.written === 'updated')) {
-            const undo = { text: tr('barUndo'), act: () => this.undo(result.uuid) };
-            this.show({ text: tr(result.written === 'saved' ? 'barSaved' : 'barUpdated'), detail: result.written === 'updated' ? tr('barUpdateDetail') : '',
-                icon: 'circle-check', status: true, buttons: [ undo, dismiss ] });
-            this.hideAfter(UNDO_SHOWN_MS);
-        } else if (result.state === 'done') {
-            this.hide();
+        if (result.state === 'done') {
+            this.showWritten(result, offer);
         } else {
-            this.show({ text: tr(result.state === 'locked' ? 'loginListKeypasteLocked' : 'barNotSaved'), icon: 'alert-triangle', buttons: [ dismiss ] });
-            this.hideAfter(REPORT_SHOWN_MS);
+            this.showNotSaved(offer, act, result.state);
         }
     }
 
-    async undo(uuid) {
-        const result = await sendMessage('undo_login', [ uuid ]) ?? { state: 'refused' };
-        this.show({ text: tr(result.state === 'done' ? 'barUndone' : 'barNotUndone'), icon: result.state === 'done' ? 'circle-check' : 'alert-triangle', status: true,
-            buttons: [ { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' } ] });
-        this.hideAfter(REPORT_SHOWN_MS);
+    // What stopped keypaste from saving, and what the person can do while the login is still held.
+    showNotSaved(offer, act, state) {
+        if (Date.now() >= offer.until) {
+            this.showExpired(offer);
+        } else if (state === 'locked' || state === 'disconnected') {
+            this.offerSave({ ...offer, state });
+        } else if (state === 'unpaired') {
+            this.showUnsaved(offer, { text: tr('barNotSavedYet'), detail: tr('loginListNotPaired'), icon: 'alert-triangle',
+                buttons: [ { text: tr('loginListPair'), act: () => sendMessage('open_options'), weight: 'primary' }, this.dismiss() ] });
+        } else {
+            this.showUnsaved(offer, { text: tr('barNotSaved'), detail: tr('barNotTaken'), icon: 'alert-triangle', buttons: [
+                { text: tr('loginListTryAgain'), act: () => this.answer(offer, act), weight: 'primary' },
+                { text: tr('loginListOpenKeypaste'), act: () => sendMessage('open_keypaste', [ 'open' ]) },
+                this.dismiss(),
+            ] });
+        }
     }
 
-    // After Use filled a generated password: keypaste keeps it as a draft login until it is saved, and Cancel removes the draft.
-    showDraft(kept) {
-        if (!kept) {
-            this.show({ text: tr('barDraftNotKept'), icon: 'alert-triangle', buttons: [ { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' } ] });
-            this.hideAfter(REPORT_SHOWN_MS);
+    // Reaches again for a keypaste that was not running, whose logins say anew what to offer.
+    async tryAgain(offer) {
+        this.showUnsaved(offer, { text: tr('unlockingInKeypaste'), status: true });
+        await sendMessage('reconnect');
+        await this.offerSubmitted({ stayed: true, again: true });
+    }
+
+    // Unlocking to save a login saves it, unless keypaste then turns out to have one of that username.
+    async unlock(offer) {
+        this.showUnsaved(offer, { text: tr('unlockingInKeypaste'), icon: 'lock', status: true });
+        await sendMessage('unlock_keypaste');
+        const now = await sendMessage('take_save_offer', [ { stayed: true, again: true } ]);
+        if (now?.id === offer.id && now.offer === 'save' && now.state === 'unlocked') {
+            await this.answer(now, 'save');
+        } else if (now) {
+            this.offerSave(now);
+        } else {
+            this.showExpired(offer);
+        }
+    }
+
+    // What keypaste wrote, with Undo, which the toolbar's popup keeps for longer.
+    showWritten({ written, uuid, vault }, { username, site }) {
+        if (written !== 'saved' && written !== 'updated') {
+            this.hide();
             return;
         }
 
-        this.show({ text: tr('barDraftKept'), detail: tr('barDraftDetail'), icon: 'circle-check', status: true, buttons: [
-            { text: tr('barCancelDraft'), act: () => this.cancelDraft() },
-            { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' },
-        ] });
+        const isSaved = written === 'saved';
+        const dismissed = () => sendMessage('notice_dismissed', [ uuid ]);
+        const edit = { text: tr('barEdit'), act: () => this.edit(uuid) };
+        const undo = { text: tr('barUndo'), act: () => this.undo(uuid, isSaved) };
+        const dismiss = { ...this.dismiss(), act: () => (this.hide(), dismissed()) };
+        this.show({ text: tr(isSaved ? 'barSaved' : 'barUpdated'), ...(isSaved ? { name: username || tr('credentialsNoUsername'), address: site, vault } : { detail: tr('barUpdateDetail') }), icon: 'circle-check', status: true,
+            buttons: [ ...(isSaved && kpxc.features.includes(Feature.SAVES) ? [ edit ] : []), undo, dismiss ] });
         this.hideAfter(UNDO_SHOWN_MS);
+        this.tellOnceSeen(uuid);
+    }
+
+    // Tells the background once the person had the notice before them, which the toolbar otherwise marks.
+    tellOnceSeen(uuid) {
+        const { firstChild } = this.container;
+        const look = setInterval(() => {
+            const isGone = this.container.firstChild !== firstChild;
+            const isSeen = !isGone && !document.hidden && this.sight.settling.settled;
+            if (isSeen) {
+                sendMessage('notice_seen', [ uuid ]);
+            }
+            if (isGone || isSeen) {
+                clearInterval(look);
+            }
+        }, LOOK_MS);
+    }
+
+    async edit(uuid) {
+        if (await sendMessage('open_keypaste', [ 'login', uuid ])) {
+            this.hide();
+            sendMessage('notice_dismissed', [ uuid ]);
+        } else {
+            this.report('barNotOpened', false);
+        }
+    }
+
+    async undo(uuid, isSaved) {
+        const result = await sendMessage('undo_login', [ uuid ]) ?? { state: 'refused' };
+        if (result.state !== 'done') {
+            this.report('barNotUndone', false);
+        } else if (isSaved) {
+            this.report('barRemoved', true, { text: tr('barNever'), act: () => (this.hide(), sendMessage('never_save_here')) });
+        } else {
+            this.report('barUpdateUndone', true);
+        }
+    }
+
+    // Says what came of a press, for a while.
+    report(text, done, ...buttons) {
+        this.show({ text: tr(text), icon: done ? 'circle-check' : 'alert-triangle', status: true, buttons: [ ...buttons, this.dismiss() ] });
+        this.hideAfter(REPORT_SHOWN_MS);
+    }
+
+    // Asks to save the login now in a field's form, for the person who chose Save this login there, or says why it can't.
+    async offerFrom(field) {
+        const { login, notGiven } = kpxcForm.givenIn(field);
+        const held = login && await sendMessage('remember_submitted_login', [ { ...login, asked: true } ]);
+        if (held) {
+            // The top frame shows the bar, as for a login sent from a frame.
+            return;
+        }
+
+        this.show({ text: tr(login ? 'barFrameNotSaved' : 'barNothingToSave'), detail: tr(login ? 'barFrameNotSavedDetail' : notGiven ? 'barPasswordNotTyped' : 'barNoPassword'),
+            icon: 'info', buttons: [ this.dismiss() ] });
+        this.hideAfter(UNDO_SHOWN_MS);
+    }
+
+    // After Apply filled a generated password: keypaste keeps it as a draft login until it is saved, and Cancel removes the draft.
+    showDraft(kept) {
+        if (!kept) {
+            this.report('barDraftNotKept', false);
+            return;
+        }
+
+        this.show({ text: tr('barDraftKept'), detail: tr('barDraftDetail'), icon: 'circle-check', status: true,
+            buttons: [ { text: tr('barCancelDraft'), act: () => this.cancelDraft() }, this.dismiss() ] });
+        this.hideAfter(UNDO_SHOWN_MS);
+        kpxcForm.noteApplied().then(() => this.offerSubmitted());
     }
 
     async cancelDraft() {
         const result = await sendMessage('discard_draft') ?? { state: 'refused' };
-        this.show({ text: tr(result.state === 'done' ? 'barDraftRemoved' : 'barNotUndone'), icon: result.state === 'done' ? 'circle-check' : 'alert-triangle', status: true,
-            buttons: [ { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' } ] });
-        this.hideAfter(REPORT_SHOWN_MS);
+        this.report(result.state === 'done' ? 'barDraftRemoved' : 'barNotUndone', result.state === 'done');
     }
 }
 

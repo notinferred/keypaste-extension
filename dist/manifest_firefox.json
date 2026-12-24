@@ -64,6 +64,7 @@
                 "content/password-limits.js",
                 "content/fill.js",
                 "content/form.js",
+                "content/answer.js",
                 "content/save-bar.js",
                 "content/icon.js",
                 "content/icon-handler.js",

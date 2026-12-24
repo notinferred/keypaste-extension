@@ -246,7 +246,7 @@ class CredentialAutocomplete extends Autocomplete {
         }
 
         if (this.elements.length === 0) {
-            rows.push({ kind: 'note', text: tr('loginListNoLogins') });
+            rows.push({ kind: 'note', text: tr('noLoginYet') });
         }
 
         if (vaults.size === 1) {

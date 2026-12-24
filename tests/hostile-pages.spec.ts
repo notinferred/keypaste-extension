@@ -6,7 +6,7 @@ const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const LOGIN = `<input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}>`;
 const LOGINS = { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [],
     entries: [ { name: 'Site', login: 'dana', uuid: '0123456789abcdef0123456789abcdef', vault: '' } ] };
-const SAVE_OFFER = { id: 'offer-1', site: 'site.test', username: 'dana', offer: 'update', count: 1 };
+const SAVE_OFFER = { id: 'offer-1', site: 'site.test', username: 'dana', offer: 'update', count: 1, state: 'unlocked', until: Date.now() + 3600000 };
 const SAVED = { state: 'done', written: 'updated', uuid: 'login-1' };
 
 const showBar = async (page: Page, body = '<a id="end" href="#">End of page</a>') => {
@@ -69,7 +69,7 @@ test('A see-through cover over the bar that the page hides from hit tests stops 
     await showBar(page);
     const box = await updateButton(page).boundingBox();
     await cover(page, 'pointer-events:none', 'shadow');
-    await expect(page.locator('body > [data-keypaste-ready]')).toHaveCount(0);
+    await expect(page.locator('html > [data-keypaste-ready]')).toHaveCount(0);
     await clickAt(page, box!);
     expect(await answers(page)).toEqual([]);
 });
@@ -89,9 +89,9 @@ test('A bar the page revealed just before the click takes no answer', async ({ p
     await showBar(page);
     const box = await updateButton(page).boundingBox();
     await page.addStyleTag({ content: '.hide > div { visibility: hidden !important; opacity: 0 !important }' });
-    await page.evaluate(() => document.body.classList.add('hide'));
+    await page.evaluate(() => document.documentElement.classList.add('hide'));
     await page.waitForTimeout(300);
-    await page.evaluate(() => document.body.classList.remove('hide'));
+    await page.evaluate(() => document.documentElement.classList.remove('hide'));
     await clickAt(page, box!);
     expect(await answers(page)).toEqual([]);
 });
@@ -118,7 +118,7 @@ test('A raised bar keeps the keyboard on the button that had it', async ({ page 
 });
 
 for (const zoom of [ '0.25', '4' ]) {
-    for (const [ where, rule ] of [ [ 'keypaste\'s own host', 'body > div:last-of-type' ], [ 'the page', 'html' ] ]) {
+    for (const [ where, rule ] of [ [ 'keypaste\'s own host', ':is(html, body) > div:last-of-type' ], [ 'the page', 'html' ] ]) {
         test(`Zoom ${zoom} on ${where} neither resizes nor moves the bar, and it must be seen again before it answers`, async ({ page }) => {
             await showBar(page);
             const first = await showing(page);
@@ -247,7 +247,7 @@ test('A bar the page moves into a box that clips it comes back whole', async ({ 
     await showBar(page);
     const before = await page.locator('.kpxc-bar').boundingBox();
     await moveIntoSliver(page, 'bar');
-    await expect.poll(() => page.evaluate(() => kpxcSaveBar.wrapper.parentElement === document.body && kpxcSaveBar.container.matches(':popover-open'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => kpxcSaveBar.wrapper.parentElement === document.documentElement && kpxcSaveBar.container.matches(':popover-open'))).toBe(true);
     expect(await page.locator('.kpxc-bar').boundingBox()).toEqual(before);
 });
 
@@ -412,7 +412,7 @@ test('A bar the page resizes only for the moment it is painted answers nothing',
         beat.style.cssText = 'position:absolute;width:1px;height:1px';
         document.body.append(beat);
         new ResizeObserver(() => {
-            sheet.replaceSync('body > div { zoom: 0.02 !important }');
+            sheet.replaceSync('html > div { zoom: 0.02 !important }');
             channel.port2.postMessage(0);
         }).observe(beat);
         let frame = 0;
@@ -538,7 +538,7 @@ test('A page that registers the names of keypaste\'s colours takes none of them 
     }));
     const before = await drawn();
     await page.addStyleTag({ content: names.map(name => `@property --kp-${name} { syntax: "<length>"; inherits: false; initial-value: 0px }`).join('')
-        + 'body > div { color: transparent !important }' });
+        + 'html > div { color: transparent !important }' });
     expect(await drawn()).toEqual(before);
 });
 
@@ -575,7 +575,7 @@ test('A bar whose offer is gone comes down, and one that reports a save stays', 
     await expect(updateButton(page)).toHaveCount(0);
 
     await page.evaluate(() => {
-        kpxcSaveBar.showWritten({ state: 'done', written: 'saved', uuid: 'login-1' });
+        kpxcSaveBar.showWritten({ state: 'done', written: 'saved', uuid: 'login-1' }, { username: 'dana', site: 'site.test' });
         return kpxcSaveBar.offerSubmitted();
     });
     await expect(page.getByRole('button', { name: message('barUndo') })).toBeVisible();
