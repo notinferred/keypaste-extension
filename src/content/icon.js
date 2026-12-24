@@ -26,7 +26,7 @@ class Icon {
     }
 
     // Creates a wrapper div that has the icon in Shadow DOM
-    createWrapper(styleSheetFilename) {
+    createWrapper(styleSheetFilename, field) {
         const styleSheet = createStylesheet(styleSheetFilename);
         const wrapper = document.createElement('div');
         wrapper.style.all = 'unset';
@@ -43,12 +43,12 @@ class Icon {
         this.shadowRoot = wrapper.attachShadow({ mode: 'closed' });
         this.shadowRoot.append(styleSheet);
         this.shadowRoot.append(this.icon);
-        document.body.append(wrapper);
+        kpxcUI.homeOf(field).append(wrapper);
         kpxcUI.observeWrapper(wrapper);
     }
 
     removeIcon() {
         this.shadowRoot.removeChild(this.icon);
-        document.body.removeChild(this.shadowRoot.host);
+        this.shadowRoot.host.remove();
     }
 }

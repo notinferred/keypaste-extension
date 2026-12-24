@@ -64,8 +64,8 @@ const PAINT_KNOWN_MS = 250;
 // Whether an element's whole box is inside the window, so no part of it a person needs to read is cut off.
 const isWhollyInWindow = (rect) => rect.left >= -1 && rect.top >= -1 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1;
 
-// Whether an element is in the browser's top layer, where no box of the page's can clip it, in a host the page has not moved.
-const isOnTopLayer = (element, host) => host.isConnected && host.parentElement === document.body && (!kpxcFields.popoverSupported || element.matches(':popover-open'));
+// Whether an element is in the browser's top layer, where no box of the page's can clip it, in a host the page has not moved from its home.
+const isOnTopLayer = (element, host, home) => host.isConnected && host.parentElement === home && (!kpxcFields.popoverSupported || element.matches(':popover-open'));
 
 // How much the page's zoom on an element and its ancestors enlarges what is drawn in it, which reaches into the top layer too.
 const zoomOf = function(element) {
@@ -91,15 +91,18 @@ const keepOwnSize = function(element, zoom) {
  * element is shown, moved, uncovered or drawn again after the page changed it, and stops while the element is hidden, faded or,
  * where the browser can tell, covered. A page that hides it while showing a decoy and reveals it just before the person acts gets
  * nothing, since the act comes before the element has been seen long enough. With ownSize the element is also kept at its own size
- * whatever zoom the page gives its host or the page itself, place puts it back where it belongs before each look, and scrolled says how
- * far what it shows is scrolled, since what came into view must be seen too.
+ * whatever zoom the page gives its host or the page itself, and place puts it back where it belongs before each look. home gives where
+ * its host must be: the body, or the modal dialog keypaste drew it in (kpxcUI.homeOf). scrolled says how far what it shows is
+ * scrolled, since what came into view must be seen too.
  */
 class Sight {
-    constructor(element, host, { attribute = READY_ATTRIBUTE, ownSize = true, place = () => {}, scrolled = () => 0, fits = isWhollyInWindow } = {}) {
+    constructor(element, host, {
+        attribute = READY_ATTRIBUTE, ownSize = true, place = () => {}, home = () => document.body, scrolled = () => 0, fits = isWhollyInWindow } = {}) {
         this.element = element;
         this.host = host;
         this.ownSize = ownSize;
         this.place = place;
+        this.home = home;
         this.scrolled = scrolled;
         this.fits = fits;
         this.settling = new Settling(attribute);
@@ -209,7 +212,7 @@ class Sight {
         restart = this.place() === true || restart;
 
         const rect = this.element.getBoundingClientRect();
-        const seen = rect.width > 0 && rect.height > 0 && this.painted && isOnTopLayer(this.element, this.host) && !isTampered(this.host) && this.fits(rect)
+        const seen = rect.width > 0 && rect.height > 0 && this.painted && isOnTopLayer(this.element, this.host, this.home()) && !isTampered(this.host) && this.fits(rect)
             && !(this.ownSize && Math.abs((this.element.currentCSSZoom ?? 1) - 1) > 0.01)
             && (this.element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true);
         if (!seen) {

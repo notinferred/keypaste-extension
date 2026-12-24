@@ -158,7 +158,7 @@ kpxcIcons.deleteAllHiddenIcons = function() {
 // Delete hidden icons from the list
 kpxcIcons.deleteIcons = function(iconList) {
     const deletedIcons = [];
-    for (const icon of iconList) {
+    for (const icon of [ ...iconList ]) {
         if (icon.inputField && (!icon.inputField.isConnected || !kpxcFields.isVisible(icon.inputField) || icon.inputField?.disabled)) {
             const index = iconList.indexOf(icon);
             icon.removeIcon();
@@ -204,7 +204,7 @@ kpxcIcons.monitorIconPosition = function(iconClass) {
     // Handle icon position on scroll
     window.addEventListener('scroll', function(e) {
         kpxcIcons.updateIconPosition(iconClass);
-    });
+    }, true);
 
     window.addEventListener('transitionend', function(e) {
         if (matchesWithNodeName(e.target, 'INPUT') || matchesWithNodeName(e.target, 'TEXTAREA')) {

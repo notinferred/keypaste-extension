@@ -28,7 +28,7 @@ const SURE_TO_SHOW = 20;
 // Whether the person has gone on to another of the page's fields.
 const hasLeft = function(field) {
     const { activeElement } = field.getRootNode();
-    return activeElement !== null && activeElement !== document.body && activeElement !== field;
+    return activeElement !== null && !activeElement.contains(field);
 };
 
 /**
@@ -196,7 +196,7 @@ class CredentialAutocomplete extends Autocomplete {
         const combination = await this.combinationFor(field);
         const refused = await kpxcFill.fillPicked(combination, uuid);
         if (refused && hasLeft(field)) {
-            kpxcUI.createNotification('warning', tr(refused === 'locked' ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
+            kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
             return;
         }
 

@@ -104,6 +104,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             Pixels: "readonly",
             unlockKeypaste: "readonly",
             PREDEFINED_SITELIST: "readonly",
+            STATE_ROWS: "readonly",
             reportColorScheme: "readonly",
             sendMessage: "readonly",
             siteMatch: "readonly",

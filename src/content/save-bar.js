@@ -38,22 +38,19 @@ class SaveBar {
         this.container.style.margin = 0;
         this.shadowRoot = this.wrapper.attachShadow({ mode: 'closed' });
         this.shadowRoot.append(colorStyleSheet, styleSheet, this.container);
-        document.body.append(this.wrapper);
+        kpxcUI.barHome().append(this.wrapper);
         kpxcUI.observeWrapper(this.wrapper);
-        this.sight = new Sight(this.container, this.wrapper, { place: () => this.keepAttached() });
+        this.sight = new Sight(this.container, this.wrapper, { place: () => this.keepAttached(), home: kpxcUI.barHome });
     }
 
     // Puts the bar back when the page replaced its body, as a sign-in that swaps the page in place does, or moved the bar into a box
-    // that could clip it, and says whether it had to. A move takes the bar out of the top layer.
+    // that could clip it, or opened or closed a modal dialog, and says whether it had to. A move takes the bar out of the top layer.
     keepAttached() {
         if (!document.body) {
             return false;
         }
 
-        const moved = this.wrapper.parentElement !== document.body;
-        if (moved) {
-            document.body.append(this.wrapper);
-        }
+        const moved = kpxcUI.bringHome(this.wrapper, kpxcUI.barHome());
         const closed = this.isShown() && kpxcFields.popoverSupported && this.wrapper.isConnected && !this.container.matches(':popover-open');
         if (closed) {
             this.container.showPopover();
@@ -64,11 +61,11 @@ class SaveBar {
     // Puts the bar back on top of top-layer content the page opened after it, keeping the keyboard on the button that had it, and has
     // it seen again before it answers.
     raise() {
-        if (!this.isShown() || !kpxcFields.popoverSupported || !this.container.matches(':popover-open')) {
+        const focused = this.shadowRoot?.activeElement;
+        if (!this.isShown() || !kpxcFields.popoverSupported || !this.keepAttached() && !this.container.matches(':popover-open')) {
             return;
         }
 
-        const focused = this.shadowRoot.activeElement;
         this.container.hidePopover();
         this.container.showPopover();
         focused?.focus({ preventScroll: true });

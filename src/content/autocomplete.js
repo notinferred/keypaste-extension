@@ -62,12 +62,10 @@ class Autocomplete {
         return [];
     }
 
-    ensureContainer() {
+    ensureContainer(field) {
         if (this.wrapper) {
             // A page that replaced its body took the host with it, and one that moved it elsewhere could clip the list there.
-            if (this.wrapper.parentElement !== document.body) {
-                document.body.append(this.wrapper);
-            }
+            kpxcUI.bringHome(this.wrapper, kpxcUI.homeOf(field));
             return;
         }
 
@@ -104,9 +102,13 @@ class Autocomplete {
 
         this.container.append(this.header, this.list, this.footer, this.announcer);
         this.shadowRoot.append(this.container);
-        document.body.append(this.wrapper);
+        kpxcUI.homeOf(field).append(this.wrapper);
         kpxcUI.observeWrapper(this.wrapper);
-        this.sight = new Sight(this.container, this.wrapper, { place: () => this.updatePosition(), scrolled: () => this.list.scrollTop });
+        this.sight = new Sight(this.container, this.wrapper, {
+            place: () => this.updatePosition(),
+            home: () => kpxcUI.homeOf(this.input),
+            scrolled: () => this.list.scrollTop,
+        });
     }
 
     /**
@@ -119,13 +121,14 @@ class Autocomplete {
         }
 
         this.container.hidePopover();
+        kpxcUI.bringHome(this.wrapper, kpxcUI.homeOf(this.input));
         this.container.showPopover();
         this.sight.check({ restart: true });
     }
 
     async showList(inputField) {
         fieldMenus().forEach(menu => menu.closeList());
-        this.ensureContainer();
+        this.ensureContainer(inputField);
         this.input = inputField;
 
         if (!this.keyedInputs.has(this.input)) {
@@ -330,7 +333,11 @@ class Autocomplete {
                 keepHeldEnter();
                 await this.respond(e, this.choices[this.index]);
             }
-        } else if (e.key === 'Escape' || e.key === 'Tab') {
+        } else if (e.key === 'Escape') {
+            // The key closes the list and not also the page's dialog around it.
+            e.preventDefault();
+            this.closeList();
+        } else if (e.key === 'Tab') {
             this.closeList();
         }
     }
@@ -391,9 +398,21 @@ const raiseKeypaste = function() {
 };
 document.addEventListener('toggle', e => e.newState === 'open' && raiseKeypaste(), true);
 document.addEventListener('fullscreenchange', raiseKeypaste, true);
+// A dialog that opens as a modal takes keypaste's elements for it in and gives them back as it closes, and a sign-in in it, unseen until
+// then, gets its icon.
 new MutationObserver(records => {
-    if (records.some(record => record.target instanceof HTMLDialogElement && record.target.open)) {
-        raiseKeypaste();
+    const dialogs = records.map(record => record.target).filter(target => target instanceof HTMLDialogElement);
+    if (dialogs.length === 0) {
+        return;
+    }
+
+    dialogs.forEach(kpxcUI.noteDialog);
+    fieldMenus().filter(menu => menu.isOpen() && dialogs.some(dialog => !dialog.open && dialog.contains(menu.wrapper))).forEach(menu => menu.closeList());
+    raiseKeypaste();
+    if (kpxc.settings.useObserver) {
+        for (const dialog of new Set(dialogs)) {
+            dialog.open ? kpxcObserverHelper.handleObserverAdd(dialog) : kpxcObserverHelper.handleObserverRemove(dialog);
+        }
     }
 }).observe(document.documentElement, { attributes: true, attributeFilter: [ 'open' ], subtree: true });
 

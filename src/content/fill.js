@@ -85,7 +85,7 @@ kpxcFill.fillFromPopup = async function(uuid) {
     kpxcUserAutocomplete.closeList();
     const refused = await kpxcFill.fillPicked(kpxcFields.getCombinationFromAllInputs(), uuid);
     if (refused) {
-        kpxcUI.createNotification('warning', tr(refused === 'locked' ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
+        kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
     }
 };
 

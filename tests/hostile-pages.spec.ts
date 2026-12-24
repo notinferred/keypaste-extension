@@ -535,3 +535,154 @@ test('A bar whose offer is gone comes down, and one that reports a save stays', 
     });
     await expect(page.getByRole('button', { name: message('barUndo') })).toBeVisible();
 });
+
+const OBSERVED = { load_settings: { showLoginFormIcon: true, showNotifications: true, useObserver: true, autoSubmit: false } };
+const FILLS = { list_logins: LOGINS, fill_login: { ...LOGINS.entries[0], password: 'made-up' }, ...OBSERVED,
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } };
+const inDialog = (body: string) => `<dialog id="dialog">${body}</dialog><p>Page</p>`;
+const openDialog = (page: Page, id = 'dialog') => page.evaluate(id => (document.getElementById(id) as HTMLDialogElement).showModal(), id);
+const ready = (page: Page, home = '#dialog') => page.locator(`${home} > [data-keypaste-ready]`).waitFor({ state: 'attached' });
+const fieldValue = (page: Page, id: string) => page.evaluate(id => (document.getElementById(id) as HTMLInputElement).value, id);
+
+for (const [ how, pick ] of [ [ 'a click', (page: Page) => page.locator('.kpxcAutocomplete-item').click() ], [ 'Enter', (page: Page) => page.keyboard.press('Enter') ] ] as const) {
+    test(`A sign-in in a dialog the page opens as a modal has its icon on top, and ${how} on its list fills it`, async ({ page }) => {
+        await loadSite(page, inDialog(LOGIN), FILLS);
+        await openDialog(page);
+        const icon = page.locator('.kpxc-username-icon');
+        await expect(icon).toBeVisible();
+        const box = (await icon.boundingBox())!;
+        expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x + 5, y + 5) === kpxcUsernameIcons.icons[0].shadowRoot.host, box)).toBe(true);
+        await icon.click();
+        await ready(page);
+        await pick(page);
+        await expect.poll(() => fieldValue(page, 'pass')).toBe('made-up');
+        expect(await fieldValue(page, 'user')).toBe('dana');
+    });
+}
+
+test('A dialog closed and opened again as a modal has one icon each time, and none on the page between', async ({ page }) => {
+    await loadSite(page, inDialog(LOGIN), FILLS);
+    for (let time = 0; time < 2; time++) {
+        await openDialog(page);
+        await expect(page.locator('#dialog .kpxc-username-icon')).toHaveCount(1);
+        await page.locator('#user').click();
+        await ready(page);
+        await page.evaluate(() => (document.getElementById('dialog') as HTMLDialogElement).close());
+        await expect(page.locator('.kpxc-username-icon')).toHaveCount(0);
+        expect(await page.evaluate(() => kpxcUserAutocomplete.isOpen())).toBe(false);
+    }
+});
+
+test('Escape closes the list and leaves the dialog around it open', async ({ page }) => {
+    await loadSite(page, inDialog(LOGIN), FILLS);
+    await openDialog(page);
+    await page.locator('#user').click();
+    await ready(page);
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => [ kpxcUserAutocomplete.isOpen(), (document.getElementById('dialog') as HTMLDialogElement).open ])).toEqual([ false, true ]);
+});
+
+test('A generated password can be used in a modal dialog', async ({ page }) => {
+    await loadSite(page, inDialog(`<input id="new" type="password" autocomplete="new-password" ${FIELD}>`), { ...FILLS, generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g' } });
+    await openDialog(page);
+    await page.locator('#new').click();
+    await ready(page);
+    await page.getByText(message('generatorUse'), { exact: true }).click();
+    await expect.poll(() => fieldValue(page, 'new')).toBe('made-up-by-keypaste');
+});
+
+test('The bar answers in the last modal dialog opened, returns as each closes and is seen again each time', async ({ page }) => {
+    await showBar(page, '<dialog id="second">Second</dialog><dialog id="first">First</dialog>');
+    const before = (await page.locator('.kpxc-bar').boundingBox())!;
+    let last = await showing(page);
+    const home = () => page.evaluate(() => kpxcSaveBar.wrapper.parentElement.id || 'body');
+    const step = async (act: string, id: string, where: string) => {
+        await page.evaluate(({ act, id }) => (document.getElementById(id) as any)[act](), { act, id });
+        const box = (await updateButton(page).boundingBox())!;
+        await clickAt(page, box);
+        expect(await answers(page)).toEqual([]);
+        await expect.poll(home).toBe(where);
+        await page.waitForFunction(last => {
+            const now = document.querySelector('[data-keypaste-ready]')?.getAttribute('data-keypaste-ready');
+            return now && now !== last;
+        }, last);
+        last = await page.locator('[data-keypaste-ready]').getAttribute('data-keypaste-ready');
+        expect(await page.locator('.kpxc-bar').boundingBox()).toEqual(before);
+    };
+    await step('showModal', 'first', 'first');
+    await step('showModal', 'second', 'second');
+    await step('close', 'second', 'first');
+    await step('close', 'first', 'body');
+    await openDialog(page, 'first');
+    await expect.poll(home).toBe('first');
+    await ready(page, '#first');
+    await updateButton(page).click();
+    expect(await answers(page)).toEqual([ [ 'offer-1', 'update' ] ]);
+});
+
+test('A bar in a dialog the page takes off the page comes back', async ({ page }) => {
+    await showBar(page, '<dialog id="dialog">Dialog</dialog>');
+    await openDialog(page);
+    await ready(page);
+    await page.evaluate(() => document.getElementById('dialog')!.remove());
+    await settle(page);
+    await updateButton(page).click();
+    expect(await answers(page)).toEqual([ [ 'offer-1', 'update' ] ]);
+});
+
+// What a page may do to its dialog, or to what is in it, once the list is ready there; each leaves the list taking no pick.
+const DIALOG_ATTACKS: [ string, () => void, boolean ][] = [
+    [ 'fades the dialog', () => (document.getElementById('dialog')!.style.opacity = '0.02'), false ],
+    [ 'clips the dialog', () => (document.getElementById('dialog')!.style.clipPath = 'inset(0 0 99% 0)'), false ],
+    [ 'filters what is around the dialog', () => (document.body.style.filter = 'opacity(0.01)'), false ],
+    [ 'moves the list into a box that clips it', () => {
+        const box = document.createElement('div');
+        box.style.cssText = 'width:60px;height:14px;overflow:hidden;transform:translate(0,0)';
+        document.getElementById('dialog')!.append(box);
+        box.append(kpxcUserAutocomplete.wrapper);
+    }, false ],
+    [ 'moves the list out to the page', () => document.body.append(kpxcUserAutocomplete.wrapper), false ],
+    [ 'hides the dialog\'s children', () => document.head.insertAdjacentHTML('beforeend', '<style>dialog > div { visibility: hidden !important }</style>'), false ],
+    [ 'draws another dialog of its own over it', () => {
+        const over = document.createElement('dialog');
+        over.style.cssText = 'width:100vw;height:100vh;max-width:none;max-height:none;margin:0;pointer-events:none';
+        document.body.append(over);
+        over.showModal();
+    }, false ],
+    [ 'covers it from its own shadow root', () => {
+        const host = document.createElement('div');
+        document.getElementById('dialog')!.append(host);
+        const cover = document.createElement('div');
+        cover.popover = 'manual';
+        cover.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;border:0;background:#fff;pointer-events:none';
+        host.attachShadow({ mode: 'closed' }).append(cover);
+        cover.showPopover();
+    }, true ],
+];
+for (const [ what, attack, onlyWhereTold ] of DIALOG_ATTACKS) {
+    test(`A list in a modal dialog takes no pick once the page ${what}`, async ({ page, browserName }) => {
+        test.skip(onlyWhereTold && browserName === 'firefox', 'Firefox cannot tell that something is drawn over an element');
+        await loadSite(page, inDialog(LOGIN), FILLS);
+        await openDialog(page);
+        await page.locator('#user').click();
+        await ready(page);
+        const row = (await page.locator('.kpxcAutocomplete-item').boundingBox())!;
+        await page.evaluate(attack);
+        await page.waitForTimeout(900);
+        await clickAt(page, row);
+        await page.keyboard.press('Enter');
+        await afterAnswers(page);
+        expect(await picks(page)).toEqual([]);
+    });
+}
+
+test('keypaste\'s elements add no space to a dialog that spaces its children', async ({ page }) => {
+    await loadSite(page, `<dialog id="dialog" style="flex-direction:column;gap:20px">${LOGIN}</dialog><style>#dialog[open] { display: flex }</style>`, {});
+    const height = () => page.evaluate(() => document.getElementById('dialog')!.offsetHeight);
+    await openDialog(page);
+    const before = await height();
+    await page.evaluate(() => kpxcIcons.addIcon(document.getElementById('user'), 0));
+    await page.locator('#user').click();
+    await expect(page.locator('#dialog .kpxcAutocomplete-container--visible')).toBeVisible();
+    await expect.poll(height).toBe(before);
+});
