@@ -138,6 +138,9 @@ class Autocomplete {
             this.index = 0;
             this.selectItem();
         }
+
+        // What the open list now says must itself be seen before an act on it counts.
+        this.sight.check({ restart: true });
     }
 
     drawRow(row) {

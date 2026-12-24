@@ -467,3 +467,47 @@ test('The hour between update checks holds across a restart of the background, t
     await page.clock.runFor(60 * 60 * 1000);
     expect(await page.evaluate(() => keepass.updateCheckDue())).toBe(true);
 });
+
+test('Unlock asks for the page\'s logins naming the pairing, with the message a locked keypaste holds and then answers', async ({ page }) => {
+    const unlock = (from: 'list' | 'popup') => page.evaluate(async ({ TAB, from }) => {
+        const asked: unknown[] = [];
+        browser.tabs.get = async () => TAB;
+        keepass.keyRing = { hash: { id: 'Chrome on MacBook Pro', key: 'identification-key' } };
+        keepass.databaseHash = '';
+        keepass.isConnected = true;
+        keepass.isKeypasteAvailable = true;
+        keepass.serverPublicKey = 'server-key';
+        keepass.isDatabaseClosed = true;
+        keepass.testAssociation = async () => false;
+        keepass.ask = async (action, tab, data, triggerUnlock) => {
+            asked.push({ action, url: data.url, id: data.id, key: data.key, triggerUnlock, waits: keepass.unlockWaits });
+            return { message: { entries: [ { login: 'dana', name: 'Site', uuid: 'uuid-1', password: '' } ], site: 'example.com' } };
+        };
+        const answer = from === 'list'
+            ? await page.listLogins(TAB, [ '', { unlock: true } ], { url: TAB.url, origin: new URL(TAB.url).origin })
+            : await page.unlockForTab({ id: TAB.id });
+        return { asked, answer };
+    }, { TAB, from });
+
+    const asked = [ { action: 'get-logins', url: TAB.url, id: 'Chrome on MacBook Pro', key: 'identification-key', triggerUnlock: true, waits: 1 } ];
+    const list = await unlock('list');
+    expect(list.asked).toEqual(asked);
+    expect(list.answer).toMatchObject({ state: 'unlocked', entries: [ { login: 'dana', uuid: 'uuid-1' } ] });
+    const popup = await unlock('popup');
+    expect(popup.asked).toEqual(asked);
+    expect(popup.answer).toBe('unlocked');
+});
+
+test('Unlock with no pairing says so and asks keypaste nothing', async ({ page }) => {
+    const { answer, asked } = await page.evaluate(async ({ TAB }) => {
+        let asked = 0;
+        keepass.keyRing = {};
+        keepass.isConnected = true;
+        keepass.serverPublicKey = 'server-key';
+        keepass.isDatabaseClosed = true;
+        keepass.ask = async () => (asked++, {});
+        return { answer: await keepass.listLogins(TAB, [ TAB.url, '', undefined, { unlock: true } ]), asked };
+    }, { TAB });
+    expect(answer).toEqual({ state: 'unpaired' });
+    expect(asked).toBe(0);
+});

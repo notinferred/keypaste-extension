@@ -115,7 +115,7 @@ const freshRequestOf = async function(tab, sender) {
         return request;
     }
 
-    await keepass.testAssociation(tab, [ false, false ]);
+    await keepass.testAssociation(tab);
     return await requestOf(tab, sender);
 };
 
@@ -129,6 +129,13 @@ page.listLogins = async function(tab, args = [], sender) {
     const [ submitUrl, options ] = args;
     const answer = await keepass.listLogins(tab, [ request.url, submitUrl, request.topUrl, options ]);
     return { ...answer, site: answer.site || new URL(request.url).hostname };
+};
+
+// The toolbar popup's Unlock: asks as the page's list does, for the page of the tab it opened over, so keypaste knows which browser asks.
+page.unlockForTab = async function(tab) {
+    const url = await browser.tabs.get(tab?.id).then(found => found?.url).catch(() => undefined);
+    const { state } = await keepass.listLogins(tab, [ url ?? '', undefined, undefined, { unlock: true } ]);
+    return state;
 };
 
 // The one login the person picked in the list, releasing only the parts the page shows when keypaste can.

@@ -55,12 +55,13 @@ keepass.ask = async function(kpAction, tab, messageData, triggerUnlock = false) 
 };
 
 // The names of a page's logins: keypaste sends each with an empty password, which never reaches the page. Without askTrust, a
-// frame of another site keypaste neither knows nor was told to trust is refused with no question to the person.
+// frame of another site keypaste neither knows nor was told to trust is refused with no question to the person. With unlock, which only
+// the person's press on Unlock sets, a locked keypaste holds the request, asks the person to unlock for it and then answers it.
 keepass.listLogins = async function(tab, args = []) {
     try {
-        const [ url, submitUrl, topUrl, { askTrust = true } = {} ] = args;
-        const associated = await keepass.testAssociation(tab, [ false, false ]);
-        if (!associated || !keepass.isConnected) {
+        const [ url, submitUrl, topUrl, { askTrust = true, unlock = false } = {} ] = args;
+        const associated = unlock || await keepass.testAssociation(tab);
+        if (!associated || !unlock && !keepass.isConnected) {
             return { state: !keepass.isKeypasteAvailable ? 'disconnected' : keepass.isDatabaseClosed ? 'locked' : 'unpaired' };
         }
 
@@ -70,8 +71,7 @@ keepass.listLogins = async function(tab, args = []) {
         }
 
         keepass.clearErrorMessage(tab);
-        const [ dbid ] = keepass.getCryptoKey();
-        const messageData = { action: kpActions.GET_LOGINS, id: dbid, url: url, keys: keepass.getCryptoKeys() };
+        const messageData = { action: kpActions.GET_LOGINS, url: url, keys: keepass.getCryptoKeys() };
         if (submitUrl) {
             messageData.submitUrl = submitUrl;
         }
@@ -82,9 +82,11 @@ keepass.listLogins = async function(tab, args = []) {
             }
         }
 
-        const { message, errorCode } = await keepass.ask(kpActions.GET_LOGINS, tab, messageData);
+        const { message, errorCode } = unlock
+            ? await keepass.askUnlocking(kpActions.GET_LOGINS, tab, messageData)
+            : await keepass.ask(kpActions.GET_LOGINS, tab, { ...messageData, id: keepass.getCryptoKey()[0] });
         if (!message) {
-            if ([ 'locked', 'disconnected' ].includes(refusalOf(errorCode))) {
+            if ((unlock ? [ 'locked', 'disconnected', 'unpaired' ] : [ 'locked', 'disconnected' ]).includes(refusalOf(errorCode))) {
                 return { state: refusalOf(errorCode) };
             }
 
@@ -379,8 +381,8 @@ keepass.testAssociation = async function(tab, args = []) {
     keepass.clearErrorMessage(tab);
 
     try {
-        const [ enableTimeout = false, triggerUnlock = false ] = args;
-        const dbHash = await keepass.getDatabaseHash(tab, [ enableTimeout, triggerUnlock ]);
+        const [ enableTimeout = false ] = args;
+        const dbHash = await keepass.getDatabaseHash(tab, [ enableTimeout ]);
         if (!dbHash) {
             return false;
         }

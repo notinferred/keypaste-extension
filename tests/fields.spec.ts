@@ -549,3 +549,43 @@ test('A code field\'s list says Fill one-time code and each login\'s line says O
     await expect(page.locator('#code')).toHaveValue('482913');
     expect(await sentWith(page, 'fill_login')).toEqual([]);
 });
+
+test('Unlock in the list waits in place, then shows the logins, which must be seen before a pick counts', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { ...PICKS, list_logins: { state: 'locked', site: 'site.test' } });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        window.unlocked = new Promise(resolve => (window.unlock = resolve));
+        browser.runtime.sendMessage = m => (m.action === 'list_logins' ? send(m).then(() => window.unlocked) : send(m));
+    });
+    await page.getByRole('button', { name: message('loginListUnlock'), exact: true }).click();
+    const list = page.locator('.kpxcAutocomplete-container--visible');
+    await expect(list).toContainText(message('unlockingInKeypaste'));
+    expect((await sentWith(page, 'list_logins')).at(-1)!.at(-1)).toEqual({ askTrust: true, unlock: true });
+
+    // Enter lands as the answer arrives, before the person could read the list it brought.
+    await page.evaluate(async logins => {
+        window.unlock(logins);
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }, LOGINS);
+    await expect(list).toContainText('dana');
+    await page.locator('#username').press('Enter');
+    await afterAnswers(page);
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+    await settle(page);
+    await page.locator('#username').press('Enter');
+    await expect(page.locator('#username')).toHaveValue('dana');
+});
+
+test('A list closed while keypaste unlocks stays closed', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { ...PICKS, list_logins: { state: 'locked', site: 'site.test' } });
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await page.evaluate(() => (window.answers.list_logins = 'pending'));
+    await page.getByRole('button', { name: message('loginListUnlock'), exact: true }).click();
+    await page.locator('#username').press('Escape');
+    await expect(page.locator('.kpxcAutocomplete-container--visible')).toHaveCount(0);
+});

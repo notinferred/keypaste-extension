@@ -391,3 +391,10 @@ test('The field icon is greyed while keypaste is locked or out of reach', async 
         expect(await readFieldIcons(page)).toEqual({ field: classes });
     }
 });
+
+test('The popup\'s Unlock asks through the pairing and keeps the popup open to say it is waiting', async ({ page }) => {
+    await openPopup(page, { get_status: { keypasteAvailable: true, databaseClosed: true, paired: true }, unlock_keypaste: 'unlocked' });
+    await page.locator('#reopen-database-button').click();
+    await expect.poll(() => page.evaluate(() => window.sent.includes('unlock_keypaste'))).toBe(true);
+    expect(await page.evaluate(() => window.sentMessages.filter(m => (m.args ?? []).length > 1))).toEqual([]);
+});

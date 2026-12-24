@@ -37,7 +37,7 @@ kpxc.clearAllFromPage = function() {
 
     // Clear logins from background and switch back to default popup
     sendMessage('page_clear_logins');
-    sendMessage('get_status', [ true, false, true ]); // This is an internal function call, forceShowDefault
+    sendMessage('get_status', [ true, true ]); // This is an internal function call, forceShowDefault
 };
 
 // Creates a new combination manually from active element
@@ -310,13 +310,13 @@ kpxc.passwordFilledWithExceptions = async function(currentForm) {
 };
 
 // Asks keypaste for the names of this page's logins, which a click on the field icon shows; a frame keypaste is not asked about gets
-// none, and without askTrust keypaste asks the person nothing about a frame of another site.
-kpxc.listLogins = async function({ askTrust = true } = {}) {
+// none, and without askTrust keypaste asks the person nothing about a frame of another site. unlock is the person's press on Unlock.
+kpxc.listLogins = async function({ askTrust = true, unlock = false } = {}) {
     if (!await isIframeAllowed()) {
         return { state: 'frame', entries: [] };
     }
 
-    const answer = await sendMessage('list_logins', [ kpxc.submitUrl, { askTrust } ]) ?? { state: 'disconnected' };
+    const answer = await sendMessage('list_logins', [ kpxc.submitUrl, { askTrust, ...(unlock ? { unlock } : {}) } ]) ?? { state: 'disconnected' };
     kpxc.credentials = answer.entries ?? [];
     kpxc.initLoginPopup();
     return answer;

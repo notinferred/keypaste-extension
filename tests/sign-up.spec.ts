@@ -38,6 +38,7 @@ test('Use fills the generated password into the field and its confirmation, mask
     await settle(page);
     await page.getByText(message('generatorAnother'), { exact: true }).click();
     await expect.poll(async () => (await sentWith(page, 'generate_password')).length).toBe(2);
+    await settle(page);
     await page.getByText(message('generatorUse'), { exact: true }).click();
 
     await expect.poll(() => values(page)).toEqual([ 'dana@example.com', GENERATED.password, GENERATED.password ]);

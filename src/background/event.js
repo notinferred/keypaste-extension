@@ -47,10 +47,10 @@ kpxcEvent.showStatus = async function(tab, configured, internalPoll, forceShowDe
 kpxcEvent.onGetStatus = async function(tab, args = []) {
     // When internalPoll is true the event is triggered from content script in intervals -> don't poll keypaste
     try {
-        const [ internalPoll = false, triggerUnlock = false, forceShowDefault ] = args;
+        const [ internalPoll = false, forceShowDefault ] = args;
         // keypaste answers one request at a time, so a check sent while a request waits on an unlock would wait behind it.
         if (!internalPoll && keepass.unlockWaits === 0) {
-            const response = await keepass.testAssociation(tab, [ true, triggerUnlock ]);
+            const response = await keepass.testAssociation(tab, [ true ]);
             if (!response) {
                 return kpxcEvent.showStatus(tab, false);
             }
@@ -153,7 +153,6 @@ kpxcEvent.messageHandlers = {
     'check_database_hash': keepass.checkDatabaseHash,
     'frame_message': kpxcEvent.sendBackToTabs,
     'get_connected_database': kpxcEvent.onGetConnectedDatabase,
-    'get_database_hash': keepass.getDatabaseHash,
     'get_login_list': page.getLoginList,
     'get_pairing': kpxcEvent.onGetPairing,
     'get_status': kpxcEvent.onGetStatus,
@@ -162,6 +161,7 @@ kpxcEvent.messageHandlers = {
     'is_connected': kpxcEvent.getIsKeypasteAvailable,
     'is_iframe_allowed': page.isIframeAllowed,
     'list_logins': page.listLogins,
+    'unlock_keypaste': page.unlockForTab,
     'fill_login': page.fillLogin,
     'fill_totp': page.fillTotp,
     'generate_password': page.generatePassword,
