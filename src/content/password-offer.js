@@ -89,6 +89,11 @@ class PasswordOffer extends Autocomplete {
         return Boolean(this.shadowRoot?.activeElement) || (this.hasKeyboard && document.activeElement === document.body);
     }
 
+    // Close gives nothing away, so it counts however short the popup has been seen as it is.
+    isGenuine(e, element) {
+        return (e.isTrusted && element === this.part('close')) || super.isGenuine(e, element);
+    }
+
     // As wide as it is drawn, whatever the field's width.
     widthsFor() {
         return { least: this.minWidth, most: this.minWidth };

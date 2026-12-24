@@ -233,13 +233,13 @@ test('A page can neither search nor select the password the popup shows', async 
     await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: HELD });
     await page.locator('#password').click();
     await expect.poll(() => shown(page)).toBe(HELD.password);
-    // Apply, whose label the search does reach, shows that it looks inside the popup.
     const found = await page.evaluate(words => words.filter(word => {
         getSelection().removeAllRanges();
         return window.find(word, false, false, true);
-    }), [ 'vT', '4', '7', 'X', 'wZ', 'Apply' ]);
-    expect(found).toEqual([ 'Apply' ]);
-    expect(await page.evaluate(() => kpxcPasswordOffer.container.textContent)).not.toContain('vT');
+    }), [ 'vT', '4', '7', 'X', 'wZ' ]);
+    expect(found).toEqual([]);
+    // Nor is it anywhere as text, which a browser's search may come to read.
+    expect(await page.evaluate(() => kpxcPasswordOffer.container.textContent)).not.toMatch(/vT|wZ/);
 });
 
 test('A length being typed is taken before Apply counts, and closing on one asks for no password', async ({ page }) => {
@@ -289,7 +289,6 @@ test('A button pressed while a password is on its way still counts, and Close gi
     await hold('symbols');
     await expect.poll(async () => (await asked()).at(-1)).toBe('password length=8 upper lower digits');
 
-    await settle(page);
     await number.fill('5');
     const before = (await asked()).length;
     await hold('close');
@@ -302,7 +301,9 @@ test('A password that comes once the page took the keyboard leaves it there', as
     await loadSite(page, SIGN_UP, { ...KEEPS, generate_password: HELD });
     await page.locator('#password').click();
     await expect.poll(() => shown(page)).toBe(HELD.password);
+    await settle(page);
     await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: message('generatorApply') })).toBeFocused();
     await page.evaluate(() => {
         kpxcPasswordOffer.shadowRoot.activeElement.blur();
         document.getElementById('email').focus();
