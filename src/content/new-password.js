@@ -10,12 +10,25 @@ const SIGN_UP_WORDS = /sign.?up|regist|create.?(an.?|your.?)?account|new.?accoun
  */
 const kpxcNewPassword = {};
 
-// The visible password fields of a field's form, or of the page outside any form, in the page's order; a masked one-time code
-// field is not one, so a code is never offered as a password to save.
-kpxcNewPassword.passwordFields = function(field, isThere = kpxcFields.isVisible) {
-    const scope = field?.form ?? document;
-    return Array.from(scope.querySelectorAll('input[type=password]'))
-        .filter(input => !input.disabled && (scope !== document || !input.form) && isThere(input) && !kpxcCodeFields.isCodeField(input));
+// Whether a field is laid out where the person can come to see it, whatever covers it, disables it or has scrolled it away.
+const isRendered = function(input) {
+    const rect = input.getBoundingClientRect();
+    const reach = { x: rect.right, y: rect.bottom };
+    for (let node = input.parentElement; node; node = node.parentElement ?? node.getRootNode().host) {
+        reach.x += node.scrollLeft;
+        reach.y += node.scrollTop;
+    }
+
+    return rect.width >= MIN_INPUT_FIELD_WIDTH_PX && rect.height >= MIN_INPUT_FIELD_WIDTH_PX && reach.x > 0 && reach.y > 0
+        && getComputedStyle(input).visibility === 'visible' && !kpxcForm.isFaded(input);
+};
+
+// The password fields of a field's form, or of the page or shadow root outside any form, in the page's order, with those now shown as
+// text; a masked one-time code field is not one, so a code is never offered as a password to save.
+kpxcNewPassword.passwordFields = function(field) {
+    const scope = field.form ?? field.getRootNode();
+    return Array.from(scope.querySelectorAll('input')).filter(input => input.form === field.form && isPasswordLike(input)
+        && isRendered(input) && !isCardField(input) && !kpxcCodeFields.isCodeField(input));
 };
 
 const autocompleteOf = (input) => input.getLowerCaseAttribute('autocomplete') ?? '';
@@ -89,8 +102,10 @@ const isSignUpForm = function(form) {
 
 // Words in a password field's names, labels and hints that say whether it takes the password in use, a new one or a repeat of it.
 const CURRENT_WORDS = /\b(current|old|existing|previous)/i;
-const NEW_WORDS = /\bnew/i;
+const NEW_WORDS = /\bnew(?!s|.?(user|customer|account|session|here))/i;
 const REPEAT_WORDS = /\b(confirm|repeat|re.?(type|enter)|again|verif)/i;
+
+const says = (input, words) => words.test(kpxcCodeFields.describedAs(input));
 
 /**
  * The field of several that takes the password in use, when they say so: the one marked or named as it, or a first field that says
@@ -98,7 +113,6 @@ const REPEAT_WORDS = /\b(confirm|repeat|re.?(type|enter)|again|verif)/i;
  * three fields in an order of the page's own, look the same.
  */
 const currentAmong = function(fields) {
-    const says = (input, words) => words.test(kpxcCodeFields.describedAs(input));
     const isMarkedNew = (input) => autocompleteOf(input) === 'new-password';
     const marked = fields.filter(input => autocompleteOf(input) === 'current-password');
     if (marked.length === 1) {
@@ -121,7 +135,10 @@ const currentAmong = function(fields) {
  * sign-in; newField takes the new password, confirmField repeats it and currentField holds the old one.
  */
 kpxcNewPassword.formOf = function(field) {
-    return readForm(kpxcNewPassword.passwordFields(field));
+    const form = readForm(kpxcNewPassword.passwordFields(field));
+    const [ only ] = form.fields;
+    // A page may ask for the new password alone, with its confirmation still to come.
+    return form.kind === 'login' && only && !currentAmong(form.fields) && says(only, NEW_WORDS) ? { kind: 'new', fields: form.fields, newField: only } : form;
 };
 
 const readForm = function(fields) {
@@ -199,27 +216,20 @@ kpxcNewPassword.isOneLogin = function(scope, form, name) {
         && !inputs.slice(last).some(input => isNameField(input) && input.value && kpxcForm.namesGiven.has(input)));
 };
 
-// Whether a password field is on the page to be read: on screen, or only scrolled out of the window.
-const isOnPage = function(input) {
-    const rect = input.getBoundingClientRect();
-    return kpxcFields.isVisible(input) || (kpxcForm.isScrolledAway(input) && rect.left >= 0 && rect.top + kpxcUI.getScrollTop() >= 0
-        && getComputedStyle(input).visibility === 'visible' && !kpxcForm.isFaded(input));
-};
-
-// Whether a login's password may go into a password field: the only one of its form, or the one its form says takes the password in
-// use, never a new password's or its confirmation's, and none when the form does not say, unless the person asked in that very field.
+// Whether a login's password may go into a field: a password's as it is now, the only one of its form, or the one its form says takes
+// the password in use, never one named as new or repeating it, and none when the form does not say, unless the person asked in that very field.
 kpxcNewPassword.takesLogin = function(field, { asked = false } = {}) {
-    if (asked && field.getLowerCaseAttribute('type') !== 'password') {
+    const fields = kpxcNewPassword.passwordFields(field);
+    if (field.getLowerCaseAttribute('type') !== 'password' || !fields.includes(field)) {
         return false;
     }
 
-    const fields = kpxcNewPassword.passwordFields(field, isOnPage);
-    if (fields.length < 2 || !fields.includes(field)) {
-        return true;
+    const current = currentAmong(fields);
+    if (current || says(field, NEW_WORDS)) {
+        return current === field;
     }
 
-    const current = currentAmong(fields);
-    return current ? current === field : asked && !kpxcNewPassword.isNewPasswordField(field);
+    return fields.length === 1 || (asked && !kpxcNewPassword.isNewPasswordField(field));
 };
 
 // Whether a field takes a new password, which keypaste's key icon offers to generate.

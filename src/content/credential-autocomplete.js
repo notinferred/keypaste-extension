@@ -22,10 +22,19 @@ const STATE_ROWS = {
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
 
-// Whether the person has gone on to another of the page's fields.
+// Whether the person has gone on to another of the page's fields, or the page has taken this one away.
 const hasLeft = function(field) {
-    const { activeElement } = field.getRootNode();
-    return activeElement !== null && !activeElement.contains(field);
+    if (!field.isConnected) {
+        return true;
+    }
+
+    // A shadow root says nothing of a focus outside it.
+    let node = field;
+    while (!node.getRootNode().activeElement && node.getRootNode().host) {
+        node = node.getRootNode().host;
+    }
+
+    return node.getRootNode().activeElement?.contains(node) === false;
 };
 
 /**
@@ -37,6 +46,8 @@ class CredentialAutocomplete extends Autocomplete {
         super();
         this.answer = { state: 'unlocked', entries: [], lockedVaults: [], site: '', warning: '' };
         this.part = FillPart.BOTH;
+        // Where the form sent a login as keypaste was asked for the list, which its warning is about.
+        this.address = null;
     }
 
     // What Enter does, by what the field the list opened in takes.
@@ -71,7 +82,7 @@ class CredentialAutocomplete extends Autocomplete {
             return true;
         }
 
-        kpxc.submitUrl = kpxc.getFormActionUrl(combination);
+        this.address = kpxc.submitUrl = kpxc.getFormActionUrl(combination);
         this.part = kpxcFill.partFor(combination);
         const answer = await kpxc.listLogins({ askTrust: !reaching });
         // The answer can come minutes later, behind an unlock; a click elsewhere or another list meanwhile called this one off.
@@ -191,6 +202,11 @@ class CredentialAutocomplete extends Autocomplete {
 
         const picked = this.opening = {};
         const combination = await this.combinationFor(field);
+        if (combination && kpxc.getFormActionUrl(combination) !== this.address) {
+            await this.open(field);
+            return;
+        }
+
         const refused = await kpxcFill.fillPicked(combination, uuid);
         if (refused && hasLeft(field)) {
             kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
@@ -218,6 +234,10 @@ class CodeAutocomplete extends CredentialAutocomplete {
         return tr('fillHintCode');
     }
 
+    combinationOf(field) {
+        return { form: kpxc.getForm(field), username: field, password: null };
+    }
+
     async open(field) {
         this.codeFields = kpxcCodeFields.groupOf(field);
         if (this.codeFields.length === 0) {
@@ -225,8 +245,7 @@ class CodeAutocomplete extends CredentialAutocomplete {
         }
 
         const opening = this.opening = {};
-        const combination = { form: kpxc.getForm(field), username: field, password: null };
-        kpxc.submitUrl = kpxc.getFormActionUrl(combination);
+        this.address = kpxc.submitUrl = kpxc.getFormActionUrl(this.combinationOf(field));
         const answer = await kpxc.listLogins();
         if (this.opening !== opening) {
             return;
@@ -249,10 +268,14 @@ class CodeAutocomplete extends CredentialAutocomplete {
     }
 
     async pick(uuid) {
-        const fields = this.codeFields;
+        const [ field, fields ] = [ this.input, this.codeFields ];
         this.closeList();
+        if (kpxc.getFormActionUrl(this.combinationOf(field)) !== this.address) {
+            await this.open(field);
+            return;
+        }
 
-        const answer = await sendMessage('fill_totp', [ uuid, kpxc.submitUrl ]);
+        const answer = await sendMessage('fill_totp', [ uuid, this.address ]);
         if (answer?.state !== 'done' || !await kpxcCodeFields.fill(fields, answer.totp)) {
             const words = { locked: 'loginListKeypasteLocked', disconnected: 'errorNotConnected' }[answer?.state] ?? 'codeNotFilled';
             kpxcUI.createNotification('warning', tr(words));

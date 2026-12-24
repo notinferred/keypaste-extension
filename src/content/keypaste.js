@@ -109,7 +109,7 @@ const sharedLabels = function(host, other) {
 /**
  * Where a login's form can send it, for keypaste to warn of another site: its action or, over it, one of its submit buttons' own. Of
  * several the one furthest from the page's address is named, whichever button the person will press. Read from the attributes, since a
- * field named action hides the form's. One that is no web address, as where a script sends the form, counts as the page's own.
+ * field named action hides the form's, and from the forms its fields are in now. One that is no web address, as where a script sends the form, counts as the page's own.
  */
 kpxc.getFormActionUrl = function(combination) {
     if (!combination || (combination.username === null && combination.password === null)) {
@@ -118,15 +118,14 @@ kpxc.getFormActionUrl = function(combination) {
 
     // Firefox can report location.origin as 'null' with localHost files
     const origin = document.location.origin === 'null' ? 'file://' : document.location.origin;
-    const { form } = combination;
-    if (!form) {
-        return origin + document.location.pathname;
-    }
-
-    const buttons = [ ...(combination.username ?? combination.password).getRootNode().querySelectorAll('button[formaction], input[formaction]') ]
-        .filter(button => button.form === form && [ 'submit', 'image' ].includes(button.type));
-    const targets = [ Element.prototype.getAttribute.call(form, 'action'), ...buttons.map(button => button.getAttribute('formaction')) ]
-        .filter(target => target?.trim() && URL.canParse(target, document.baseURI)).map(target => new URL(target, document.baseURI))
+    const fields = [ combination.username, combination.password ].filter(Boolean);
+    const forms = new Set(fields.map(field => field.form).filter(Boolean));
+    const buttons = fields.flatMap(field => [ ...field.getRootNode().querySelectorAll('button[formaction], input[formaction]') ])
+        .filter(button => forms.has(button.form) && [ 'submit', 'image' ].includes(button.type));
+    // An element named baseURI hides the document's
+    const base = Reflect.get(Node.prototype, 'baseURI', document);
+    const targets = [ ...[ ...forms ].map(form => Element.prototype.getAttribute.call(form, 'action')), ...buttons.map(button => button.getAttribute('formaction')) ]
+        .filter(target => target?.trim() && URL.canParse(target, base)).map(target => new URL(target, base))
         .filter(({ protocol }) => [ 'https:', 'http:' ].includes(protocol));
     const nearness = ({ hostname, protocol }) => 2 * sharedLabels(document.location.hostname, hostname) + (protocol === 'https:' ? 1 : 0);
     targets.sort((a, b) => nearness(a) - nearness(b));

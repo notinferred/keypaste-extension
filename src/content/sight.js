@@ -64,6 +64,11 @@ const PAINT_KNOWN_MS = 250;
 // Whether an element's whole box is inside the window, so no part of it a person needs to read is cut off.
 const isWhollyInWindow = (rect) => rect.left >= -1 && rect.top >= -1 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1;
 
+// A view transition draws a picture of the page over all of it, the top layer too, and lets hit tests through; Firefox says nothing else of it.
+const VIEW_TRANSITION = ':active-view-transition';
+const VIEW_TRANSITION_SUPPORTED = CSS.supports(`selector(${VIEW_TRANSITION})`);
+const isInViewTransition = () => VIEW_TRANSITION_SUPPORTED && document.querySelector(VIEW_TRANSITION) !== null;
+
 // Whether an element is in the browser's top layer, where no box of the page's can clip it, in a host the page has not moved from its home.
 const isOnTopLayer = (element, host, home) => host.isConnected && host.parentElement === home && (!kpxcFields.popoverSupported || element.matches(':popover-open'));
 
@@ -212,7 +217,7 @@ class Sight {
         restart = this.place() === true || restart;
 
         const rect = this.element.getBoundingClientRect();
-        const seen = rect.width > 0 && rect.height > 0 && this.painted && isOnTopLayer(this.element, this.host, this.home()) && !isTampered(this.host) && this.fits(rect)
+        const seen = rect.width > 0 && rect.height > 0 && this.painted && isOnTopLayer(this.element, this.host, this.home()) && !isTampered(this.host) && !isInViewTransition() && this.fits(rect)
             && !(this.ownSize && Math.abs((this.element.currentCSSZoom ?? 1) - 1) > 0.01)
             && (this.element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true);
         if (!seen) {

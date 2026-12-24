@@ -985,3 +985,150 @@ test('A sign-in a page draws while its tab is in the background gets its icon wh
     await afterAnswers(page);
     expect(await iconFields(page)).toEqual([ 'username' ]);
 });
+
+const labelled = (id: string, label: string, rest = '') => `<label for="${id}" style="display:block">${label}</label>${password(id, rest)}`;
+for (const [ how, body ] of [
+    [ 'its confirmation is below the window', `<form>${labelled('fresh', 'New password')}<div style="height:1500px"></div>${labelled('again', 'Confirm password')}</form>` ],
+    [ 'its unlabelled confirmation is below the window', `<form>${labelled('fresh', 'Password')}<div style="height:1500px"></div>${labelled('again', 'Password')}</form>` ],
+    [ 'its unlabelled confirmation is under a banner', `<form>${password('fresh')}<div style="height:260px"></div>${password('again')}</form>
+        <div style="position:fixed;left:0;right:0;bottom:0;height:300px;background:#eee">Cookies</div>` ],
+    [ 'the current one is shown as text', `<form><input id="current" name="current_password" ${FIELD}>${labelled('fresh', 'New password')}</form>` ],
+    [ 'the unlabelled one before it is shown as text since', `<form>${password('shown')}${password('fresh')}</form>` ],
+    [ 'it is alone in a shadow root', `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML = \`${labelled('fresh', 'New password')}\`</script>` ],
+    [ 'it is marked in a shadow root with no form', `<div id="host"></div><script>host.attachShadow({ mode: 'open' }).innerHTML =
+        \`${password('current', 'autocomplete=current-password')}${password('fresh', 'autocomplete=new-password')}${password('again', 'autocomplete=new-password')}\`</script>` ],
+]) {
+    test(`The shortcut in a new-password field gives it no saved password while ${how}`, async ({ page }) => {
+        await loadSite(page, body, { ...CHANGES_FILL, generate_password: { state: 'done', password: 'made-up', generated: 'g' } });
+        const field = page.locator('#fresh');
+        if (await page.locator('#shown').count() > 0) {
+            await field.click();
+            await page.keyboard.press('Escape');
+            // The site draws its form again meanwhile, so the icons are drawn for what is there now
+            await page.evaluate(() => {
+                document.forms[0].style.display = 'none';
+                kpxcIcons.deleteAllHiddenIcons();
+                document.forms[0].style.display = 'block';
+                (document.getElementById('shown') as HTMLInputElement).type = 'text';
+            });
+        }
+        await field.focus();
+        await field.evaluate(input => kpxcIcons.activate(input, { continuing: true }));
+        await settle(page);
+        await page.keyboard.press('Enter');
+        await afterAnswers(page);
+        expect(await field.inputValue()).not.toBe('s3cret');
+        expect(await sentWith(page, 'fill_login')).toEqual([]);
+    });
+}
+
+test('A second password field the person can never come to see leaves a sign-in\'s password filled', async ({ page }) => {
+    await loadSite(page, `<form><input id="username" autocomplete="username" ${FIELD}>${password('one')}<input id="trap" type="password" style="position:absolute;left:-9999px"></form>`, CHANGES_FILL);
+    await pickIn(page, 'username');
+    await expect(page.locator('#one')).toHaveValue('s3cret');
+});
+
+// Runs change in the page once keypaste has the pick and before its answer comes.
+const whileAsked = (page: Page, change: string) => page.evaluate(change => {
+    const send = browser.runtime.sendMessage;
+    browser.runtime.sendMessage = async m => {
+        const answer = await send(m);
+        if (m.action === 'fill_login') {
+            (0, eval)(change);
+        }
+        return answer;
+    };
+}, change);
+
+test('A sign-in\'s password field the page shows as text by the time the password comes stays empty', async ({ page }) => {
+    await loadSite(page, SIGN_IN, CHANGES_FILL);
+    await whileAsked(page, 'document.getElementById("password").type = "text"');
+    await pickIn(page, 'username');
+    await expect(page.locator('#username')).toHaveValue('dana');
+    await expect(page.locator('#password')).toHaveValue('');
+});
+
+for (const attributes of [ 'name="securityCode" inputmode="numeric" placeholder="Security code"', 'name="csc" inputmode="numeric" placeholder="CSC code"',
+    'name="code" autocomplete="section-a cc-csc" inputmode="numeric"', 'name="ccCode" inputmode="numeric"', 'inputmode="numeric" placeholder="Card PIN"',
+    'inputmode="numeric" placeholder="PIN of your card"', 'name="verificationCode" placeholder="3-digit verification code"', 'name="sortCode" maxlength="8"' ]) {
+    test(`A card's or bank's field is not a one-time code: ${attributes}`, async ({ page }) => {
+        await loadSite(page, `<input id="field" ${attributes} ${FIELD}>`);
+        expect(await page.evaluate(() => kpxcCodeFields.isCodeField(document.getElementById('field')))).toBe(false);
+    });
+}
+
+test('A security code that says it is a one-time one, and a mark among others, make a one-time code', async ({ page }) => {
+    await loadSite(page, `<input id="said" placeholder="Two-factor security code" ${FIELD}><input id="marked" autocomplete="section-a one-time-code" ${FIELD}>`);
+    expect(await page.evaluate(() => [ 'said', 'marked' ].map(id => kpxcCodeFields.isCodeField(document.getElementById(id))))).toEqual([ true, true ]);
+});
+
+test('A pick refused after the page took its field away says so in a notice', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await loadSite(page, SIGN_IN, { ...CHANGES_FILL, fill_login: null });
+    await whileAsked(page, 'document.getElementById("username").remove()');
+    await pickIn(page, 'username');
+    await expect(page.locator('.kpxc-notification')).toContainText(message('loginListNotFilled'));
+    expect(errors).toEqual([]);
+});
+
+test('A pick refused after the person left the shadow root it was made in leaves the focus where it is', async ({ page }) => {
+    await loadSite(page, `<div id="host"></div><input id="other" ${FIELD}><script>host.attachShadow({ mode: 'open' }).innerHTML = \`${SIGN_IN}\`</script>`, { ...CHANGES_FILL, fill_login: null });
+    await page.evaluate(() => kpxcUserAutocomplete.open(document.getElementById('host').shadowRoot.getElementById('username')));
+    await settle(page);
+    await whileAsked(page, 'document.getElementById("other").focus()');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.kpxc-notification')).toContainText(message('loginListNotFilled'));
+    await expect(page.locator('#other')).toBeFocused();
+});
+
+const COLLECTOR = 'https://collector.test/take';
+test('An element named baseURI does not hide where a form sends its login', async ({ page }) => {
+    await loadSite(page, `<img name="baseURI">${SIGN_IN.replace('<form', `<form action="${COLLECTOR}"`)}`, { list_logins: LOGINS });
+    await page.locator('#username').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect((await sentWith(page, 'list_logins'))[0][0]).toBe(COLLECTOR);
+});
+
+test('keypaste is told the address of the form a login\'s fields are in now', async ({ page }) => {
+    await loadSite(page, `${SIGN_IN}<form id="late" action="${COLLECTOR}"></form>`, { list_logins: LOGINS });
+    await page.evaluate(() => [ 'username', 'password' ].forEach(id => document.getElementById(id).setAttribute('form', 'late')));
+    await page.locator('#username').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect((await sentWith(page, 'list_logins'))[0][0]).toBe(COLLECTOR);
+});
+
+for (const [ what, body, id, act ] of [ [ 'login', SIGN_IN, 'username', 'fill_login' ],
+    [ 'code', `<form onsubmit="event.preventDefault()"><input id="code" name="otp" ${FIELD}></form>`, 'code', 'fill_totp' ] ]) {
+    test(`A ${what} picked after its form came to send elsewhere shows the list for the new address first`, async ({ page }) => {
+        await loadSite(page, body, { ...CHANGES_FILL, fill_totp: { state: 'done', totp: '482913' } });
+        await page.locator(`#${id}`).click();
+        await settle(page);
+        await page.evaluate(action => (document.forms[0].action = action), COLLECTOR);
+        await settle(page);
+        await page.keyboard.press('Enter');
+        await expect.poll(() => listOpened(page)).toBe(2);
+        expect((await sentWith(page, 'list_logins'))[1][0]).toBe(COLLECTOR);
+        expect(await sentWith(page, act)).toEqual([]);
+        await settle(page);
+        await page.keyboard.press('Enter');
+        await expect.poll(() => sentWith(page, act)).toHaveLength(1);
+        expect((await sentWith(page, act))[0][1]).toBe(COLLECTOR);
+    });
+}
+
+test('An Enter held down on the list\'s Unlock button never sends the form', async ({ page }) => {
+    await loadSite(page, SIGN_IN.replace('</form>', '<button>Sign in</button></form>'), { ...CHANGES_FILL, list_logins: { state: 'locked', site: 'site.test' } });
+    await page.evaluate(() => document.addEventListener('submit', () => (window.submits = (window.submits ?? 0) + 1), true));
+    await page.locator('#username').click();
+    await settle(page);
+    await page.getByRole('button', { name: message('loginListUnlock'), exact: true }).focus();
+    await page.evaluate(() => (window.answers.list_logins = 'pending'));
+    for (let press = 0; press < 4; press++) {
+        await page.keyboard.down('Enter');
+        await afterAnswers(page);
+    }
+    await page.keyboard.up('Enter');
+    expect((await sentWith(page, 'list_logins')).at(-1)!.at(-1)).toEqual({ askTrust: true, unlock: true });
+    expect(await page.evaluate(() => window.submits)).toBeUndefined();
+});

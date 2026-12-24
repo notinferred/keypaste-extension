@@ -19,7 +19,7 @@ kpxcFill.partFor = function(combination) {
 
 // The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept. Gives the
 // state a list shows when keypaste released nothing, and nothing once filled.
-kpxcFill.fillPicked = async function(combination, uuid, { submitUrl = kpxc.submitUrl, listedFor } = {}) {
+kpxcFill.fillPicked = async function(combination, uuid, { listedFor } = {}) {
     if (!combination || !uuid) {
         return 'cannot-fill';
     }
@@ -29,7 +29,8 @@ kpxcFill.fillPicked = async function(combination, uuid, { submitUrl = kpxc.submi
         return 'cannot-fill';
     }
 
-    const login = await sendMessage('fill_login', [ uuid, submitUrl, part, ...(listedFor ? [ listedFor ] : []) ]);
+    kpxc.submitUrl = kpxc.getFormActionUrl(combination);
+    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, part, ...(listedFor ? [ listedFor ] : []) ]);
     if (login?.uuid !== uuid) {
         return login?.locked ? 'locked' : 'not-filled';
     }
@@ -89,8 +90,8 @@ kpxcFill.fillFromPopup = async function(uuid, listedFor = {}) {
     }
 
     kpxcUserAutocomplete.closeList();
-    const { combination, submitUrl } = kpxcFill.popupForm();
-    const refused = await kpxcFill.fillPicked(combination, uuid, { submitUrl, listedFor });
+    const { combination } = kpxcFill.popupForm();
+    const refused = await kpxcFill.fillPicked(combination, uuid, { listedFor });
     if (refused) {
         kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
     }

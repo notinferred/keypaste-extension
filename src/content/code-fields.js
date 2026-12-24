@@ -4,10 +4,10 @@
 // "MFA code" read alike.
 const CODE_WORDS = /one.?time|\botp\b|\b(otp|sms).?code\b|\botc\b|2fa|\btfa\b|two.?factor|2.?step|totp|\bmfa\b|verification.?(code|pin)|verify.?code|auth(entication|enticator)?.?code|passcode|log.?in.?code|sign.?in.?code|security.?key.?code|\bidv.?pin\b|\b2fpin\b/i;
 // Words that say only "code", as Microsoft's (otc, "Code") and Nextcloud's (challenge) sign-ins do: a code field's only when the
-// field is also shaped as one, numeric or limited to a code's length.
-const BARE_CODE_WORDS = /\b(code|challenge|token|pin)\b/i;
+// field is also shaped as one, numeric or limited to a code's length. "Security code" is a card's as often, so it says too little.
+const BARE_CODE_WORDS = /(?<!\bsecurity.?)\bcode\b|\b(challenge|token|pin)\b/i;
 // Words that make a field some other code's. A user's code is one, but a site's form may name each field after the user it signs in.
-const OTHER_CODE_WORDS = /\b(bank|bar|coupon|post(al)?|username|zip|promo(tional)?|discount|gift|voucher|invite|invitation|referral|country|area|currency|language|captcha|comment|author|error)\b|(en|de)cod(e|ed|er|ing)\b|\bcard.?(code|number|security|verification)|\b(cvv|cvc|cvn)|\buser\b(?!\W?(one.?time|t?otp\b|2fa|tfa|mfa|two.?factor))/i;
+const OTHER_CODE_WORDS = /\b(bank|bar|coupon|post(al)?|username|zip|promo(tional)?|discount|gift|voucher|invite|invitation|referral|country|area|currency|language|captcha|comment|author|error|cc|sort|branch|dial|expiry)\b|(en|de)cod(e|ed|er|ing)\b|\bcard.?(code|number|pin|security|verification)|\bpin\b.*\bcard\b|\b(3|three).?digit|\b(cvv|cvc|cvn|csc)|\buser\b(?!\W?(one.?time|t?otp\b|2fa|tfa|mfa|two.?factor))/i;
 const CODE_FIELD_TYPES = [ 'text', 'tel', 'number', null, undefined ];
 // The lengths a field may be limited to and hold a code: Steam's five characters up to ten.
 const CODE_LENGTH = { min: 5, max: 10 };
@@ -45,8 +45,8 @@ const isCodeShaped = function(input) {
  * as one; or a password field whose words ask for a code, as some sites mask theirs, which is then never taken for a password.
  */
 const isSingleCodeField = function(input) {
-    const autocomplete = input.getLowerCaseAttribute('autocomplete') ?? '';
-    if (autocomplete === 'one-time-code') {
+    const autocomplete = (input.getLowerCaseAttribute('autocomplete') ?? '').split(/\s+/);
+    if (autocomplete.includes('one-time-code')) {
         return true;
     }
 
@@ -54,12 +54,12 @@ const isSingleCodeField = function(input) {
     const type = input.getLowerCaseAttribute('type');
     const longest = type !== 'password' && CODE_WORDS.test(words) && /\bcode\b/i.test(words) ? LONGEST_CODE_LIMIT : CODE_LENGTH.max;
     const limited = input.maxLength > 0;
-    if ((limited && (input.maxLength < CODE_LENGTH.min || input.maxLength > longest)) || input.readOnly || autocomplete.startsWith('cc-') || OTHER_CODE_WORDS.test(words)) {
+    if ((limited && (input.maxLength < CODE_LENGTH.min || input.maxLength > longest)) || input.readOnly || autocomplete.some(token => token.startsWith('cc-')) || OTHER_CODE_WORDS.test(words)) {
         return false;
     }
 
     if (type === 'password') {
-        return ![ 'current-password', 'new-password' ].includes(autocomplete) && CODE_WORDS.test(words);
+        return ![ 'current-password', 'new-password' ].some(token => autocomplete.includes(token)) && CODE_WORDS.test(words);
     }
 
     return CODE_FIELD_TYPES.includes(type) && (CODE_WORDS.test(words) || (BARE_CODE_WORDS.test(words) && isCodeShaped(input)));

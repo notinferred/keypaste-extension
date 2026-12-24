@@ -686,3 +686,15 @@ test('keypaste\'s elements add no space to a dialog that spaces its children', a
     await expect(page.locator('#dialog .kpxcAutocomplete-container--visible')).toBeVisible();
     await expect.poll(height).toBe(before);
 });
+
+test('A list takes no pick while the page draws a view transition over it', async ({ page }) => {
+    await openList(page);
+    test.skip(!await page.evaluate(() => 'startViewTransition' in document && CSS.supports('selector(:active-view-transition)')), 'This browser has no view transitions');
+    await page.addStyleTag({ content: `::view-transition { pointer-events: none; background: #fff } ::view-transition-group(*) { animation-duration: 60s; pointer-events: none }
+        ::view-transition-old(root), ::view-transition-new(root) { opacity: 0 !important; animation: none }` });
+    await page.evaluate(() => (document as any).startViewTransition(() => {}).ready);
+    await page.waitForTimeout(900);
+    await page.keyboard.press('Enter');
+    await clickAt(page, (await page.locator('.kpxcAutocomplete-item').boundingBox())!);
+    expect(await picks(page)).toEqual([]);
+});
