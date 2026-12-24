@@ -210,3 +210,17 @@ for (const delay of [ 0, 10, 25, 60 ]) {
         await expect(list(page).filter({ hasText: 'dana' })).toHaveCount(0);
     });
 }
+
+test('A click elsewhere while keypaste is still being reached calls the list off', async ({ page }) => {
+    await loadSite(page, FORM, { list_logins: { state: 'unlocked', site: 'site.test', entries: [], lockedVaults: [] } });
+    await page.evaluate(() => (kpxc.reconnect = () => new Promise(resolve => (window.reached = resolve))));
+    await page.locator('#username').click();
+    await page.mouse.click(700, 550);
+    await page.evaluate(() => window.reached());
+    await page.waitForTimeout(200);
+    await expect(list(page)).toHaveCount(0);
+
+    await page.locator('#username').click();
+    await page.evaluate(() => window.reached());
+    await expect(list(page)).toHaveCount(1);
+});

@@ -70,7 +70,12 @@ kpxcIcons.iconTypeOf = function(field) {
  */
 kpxcIcons.activate = async function(field, { continuing = false, reaching = false } = {}) {
     const iconType = kpxcIcons.iconTypeOf(field);
+    const asked = kpxcIcons.asked = { field };
     await kpxc.reconnect();
+    // Connecting can wait behind an unlock, and the person may have clicked elsewhere meanwhile.
+    if (kpxcIcons.asked !== asked) {
+        return false;
+    }
 
     if (continuing && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field)) {
         field.focus();

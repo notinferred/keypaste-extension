@@ -373,6 +373,9 @@ document.addEventListener('click', function(e) {
         return;
     }
 
+    if (kpxcIcons.asked?.field !== e.composedPath()[0]) {
+        kpxcIcons.asked = undefined;
+    }
     for (const menu of fieldMenus()) {
         handleOutsideClick(e, menu);
     }
