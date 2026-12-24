@@ -67,7 +67,8 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
         const url = new URL(r.request().url());
         const site = sites[url.origin + url.pathname];
         if (!site) {
-            return r.fulfill({ status: 404, body: '' });
+            // Firefox never finishes loading an empty error page.
+            return r.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>Not found</title>' });
         }
         await new Promise(done => setTimeout(done, site.delay ?? 0));
         return r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><meta charset="utf-8"><title>S</title></head><body style="margin:0;padding:80px 24px">${site.body}</body></html>` }).catch(() => {});
