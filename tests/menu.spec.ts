@@ -201,3 +201,23 @@ test('A field too faint to see gets no login: right-clicked, faded under the ope
     expect(await values(page)).toEqual([ '', '' ]);
     expect(await sentWith(page, 'fill_login')).toEqual([]);
 });
+
+test('A field whose menu was dismissed is forgotten with the next press', async ({ page }) => {
+    await loadSite(page, TWO, ANSWERS);
+    await page.locator('#pass').click({ button: 'right' });
+    await page.locator('#other').click();
+    await act(page, 'fill-login');
+    await expect(page.locator('.kpxc-notification')).toContainText(message('menuFieldUnknown'));
+    expect(await values(page)).toEqual([ '', '', '', '' ]);
+});
+
+test('A menu opened by the keyboard acts on the field that has the focus', async ({ page }) => {
+    await loadSite(page, TWO, ANSWERS);
+    await page.locator('#pass').click();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => window.addEventListener('contextmenu', () => (window.menuOpened = true)));
+    await page.keyboard.press('ContextMenu');
+    test.skip(!await page.evaluate(() => window.menuOpened === true), 'This browser opens no menu by the key here');
+    await act(page, 'fill-login');
+    await expect(page.locator('#pass')).toHaveValue('s3cret');
+});

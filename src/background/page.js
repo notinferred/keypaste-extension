@@ -420,7 +420,7 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         return false;
     }
 
-    if (sent.kind !== 'login') {
+    if (sent.kind !== 'login' && !sent.asked) {
         await page.newPasswordGiven(tab, [], sender);
     }
 

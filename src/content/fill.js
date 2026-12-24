@@ -20,14 +20,16 @@ kpxcFill.partFor = function(combination) {
 // How long a page has to take, clear or change what was filled before keypaste looks at its fields.
 const TAKING_MS = 500;
 
-// Whether a fill is being asked for, put in or looked at.
-kpxcFill.underWay = false;
-kpxcFill.during = async function(fill) {
-    kpxcFill.underWay = true;
+// The last fill being asked for, put in or looked at, by the field and the icon it was asked at.
+kpxcFill.underWay = undefined;
+kpxcFill.during = async function(field, iconType, fill) {
+    const underWay = kpxcFill.underWay = { field, iconType };
     try {
         return await fill();
     } finally {
-        kpxcFill.underWay = false;
+        if (kpxcFill.underWay === underWay) {
+            kpxcFill.underWay = undefined;
+        }
     }
 };
 
@@ -50,7 +52,7 @@ kpxcFill.fillPicked = async function(combination, uuid, { listedFor } = {}) {
     }
 
     await sendMessage('page_set_login_id', uuid);
-    const given = await kpxcFill.fillLogin(combination, login);
+    const given = await kpxcFill.fillLogin(combination, login, part);
     // The field may have stopped taking what was asked, or the login may have nothing for it.
     return given.length === 0 && combination.asked ? { refused: 'cannot-fill' } : { given, address };
 };
@@ -62,10 +64,13 @@ kpxcFill.standInFor = function(field) {
 
 // What is about to be put in a field, with the field as it is before, which tells later whether it is still the one that was filled.
 kpxcFill.giving = function(field, value, part) {
-    const giving = { field, value, part, type: field.type, identity: identityOf(field), sent: false };
+    const giving = { field, value, part, type: field.type, identity: identityOf(field), sent: false, withheld: false };
     field.form?.addEventListener('submit', () => (giving.sent = true), { capture: true, once: true });
     return giving;
 };
+
+// The same of a code, one character to each box where it is split.
+kpxcFill.givingCode = (fields, code) => fields.map((box, i) => kpxcFill.giving(box, fields.length === 1 ? code : code[i], FillPart.TOTP));
 
 // What stands in place of characters a page hides.
 const MASK = /[*•●∙·]/;
@@ -91,7 +96,11 @@ const isKeptUnseen = ({ field, value }) => Array.from(field.form?.elements ?? []
 // Whether a field holds what was filled, or need not: one that is gone, hidden, closed or now asks something else took it and the page moved
 // on, as did a form that was sent. Whatever can be read either way counts as taken, since a false word costs more than a missed one.
 const holdsFilled = function(filled) {
-    const { field, value, part, type, identity, sent } = filled;
+    const { field, value, part, type, identity, sent, withheld } = filled;
+    if (withheld && !sent) {
+        return false;
+    }
+
     const now = kpxcFill.standInFor(field);
     if (sent || !now || now.disabled || now.type !== type || identityOf(now) !== identity || now.value === value
         || now.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false || isKeptUnseen(filled)) {
@@ -149,7 +158,7 @@ kpxcFill.fillContinued = async function(field, { iconType, chosen, isCalledOff }
     const menu = takesCode ? kpxcCodeAutocomplete : kpxcUserAutocomplete;
     const codeFields = takesCode ? kpxcCodeFields.fieldsFor(field, { chosen }) : [];
     const address = kpxc.getFormActionUrl(combination);
-    return await kpxcFill.during(async () => {
+    return await kpxcFill.during(field, iconType, async () => {
         const answer = await kpxc.answerInTime(sendMessage('continue_login', [ takesCode ? FillPart.TOTP : FillPart.PASSWORD, address ]));
         if (isCalledOff()) {
             return true;
@@ -161,18 +170,21 @@ kpxcFill.fillContinued = async function(field, { iconType, chosen, isCalledOff }
             return true;
         }
 
-        if (takesCode) {
-            const filled = answer?.state === 'done' && await kpxcCodeFields.fill(codeFields, answer.totp, { chosen });
-            filled && field.focus();
-            return filled;
-        }
-
         if (!answer?.uuid) {
             return false;
         }
 
         menu.closeList();
-        const given = await kpxcFill.fillLogin(combination, answer);
+        const given = takesCode ? kpxcFill.givingCode(codeFields, answer.totp) : await kpxcFill.fillLogin(combination, answer, FillPart.PASSWORD);
+        if (takesCode) {
+            if (!await kpxcCodeFields.fill(codeFields, answer.totp, { chosen })) {
+                return false;
+            }
+
+            // What Try again fills.
+            menu.codeFields = codeFields;
+        }
+
         field.focus();
         await menu.tellNotTaken(field, given, { uuid: answer.uuid, address, chosen });
         return true;
@@ -194,24 +206,23 @@ kpxcFill.fillFromPopup = async function(uuid, listedFor = {}) {
 
     kpxcUserAutocomplete.closeList();
     const { combination } = kpxcFill.popupForm();
-    await kpxcFill.during(async () => {
-        const { refused, given, address } = await kpxcFill.fillPicked(combination, uuid, { listedFor });
-        if (refused) {
-            kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
-            return;
-        }
+    const { refused, given, address } = await kpxcFill.fillPicked(combination, uuid, { listedFor });
+    if (refused) {
+        kpxcUI.createNotification('warning', STATE_ROWS[refused]?.text ?? tr('loginListKeypasteLocked'));
+        return;
+    }
 
-        await kpxcUserAutocomplete.tellNotTaken(combination.password ?? combination.username, given, { uuid, address, chosen: false });
-    });
+    await kpxcUserAutocomplete.tellNotTaken(combination.password ?? combination.username, given, { uuid, address, chosen: false });
 };
 
 /**
  * Fills one released login into a form
  * @param {Object} combination  The form's username and password fields
  * @param {Object} login        The login keypaste released: login, password, name and uuid
- * @returns {Array}             What was put where, as giving notes it
+ * @param {string} part         What keypaste was asked for; an older one gives the password with a username asked for alone
+ * @returns {Array}             What was put where, as giving notes it, with a password asked for that its field no longer took
  */
-kpxcFill.fillLogin = async function(combination, login) {
+kpxcFill.fillLogin = async function(combination, login, part) {
     const usernameValue = login.login;
     const given = [];
 
@@ -221,7 +232,8 @@ kpxcFill.fillLogin = async function(combination, login) {
 
     // The page may have changed its form since the pick, and may again as the fill focuses the field.
     const takesPassword = () => kpxcForm.isShown(combination.password) && kpxcNewPassword.takesLogin(combination.password, combination);
-    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT') && takesPassword()) {
+    const hasPassword = part !== FillPart.USERNAME && combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT');
+    if (hasPassword && takesPassword()) {
         // Show a notification if password length exceeds the length defined in input
         if (combination.password.maxLength
             && combination.password.maxLength > 0
@@ -229,9 +241,15 @@ kpxcFill.fillLogin = async function(combination, login) {
             kpxcUI.createNotification('warning', tr('errorMessagePaswordLengthExceeded'));
         }
 
-        given.push(kpxcFill.giving(combination.password, login.password, FillPart.PASSWORD));
-        await kpxcFill.setValueWithChange(combination.password, login.password, takesPassword);
+        const giving = kpxcFill.giving(combination.password, login.password, FillPart.PASSWORD);
+        given.push(giving);
+        await kpxcFill.setValueWithChange(combination.password, login.password, () => {
+            giving.withheld = !takesPassword();
+            return !giving.withheld;
+        });
         await kpxc.setPasswordFilled(combination.password.value === login.password);
+    } else if (hasPassword) {
+        given.push({ ...kpxcFill.giving(combination.password, login.password, FillPart.PASSWORD), withheld: true });
     }
 
     if (combination.username && usernameValue && combination.username !== combination.password && !combination.username.readOnly) {

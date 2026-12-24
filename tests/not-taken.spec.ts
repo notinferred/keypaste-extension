@@ -232,3 +232,38 @@ test('Try again puts the same password in, and only then is its draft kept', asy
     await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ '', 'kept' ] ]);
     expect(await sentWith(page, 'generate_password')).toHaveLength(1);
 });
+
+for (const [ when, fade ] of [
+    [ 'while keypaste was asked', 'const send = browser.runtime.sendMessage; browser.runtime.sendMessage = m => (m.action === "fill_login" && hide(), send(m))' ],
+    [ 'as the fill focused it', 'document.getElementById("pass").addEventListener("focus", hide)' ],
+]) {
+    test(`A password whose field the page hid ${when} is said not to be filled`, async ({ page }) => {
+        await loadSite(page, SIGN_IN, ANSWERS);
+        await page.evaluate(fade => new Function('hide', fade)(() => (document.getElementById('pass')!.style.opacity = '0')), fade);
+        await fillByIcon(page);
+        await expect(page.locator(POPUP)).toContainText(message('fillOnlyName', [ message('fillEmail') ]));
+        await expect(page.locator('#user')).toHaveValue(LOGIN.login);
+        await expect(page.locator('#pass')).toHaveValue('');
+    });
+}
+
+test('An older keypaste\'s password, given with a username asked for alone, is not said to be missing', async ({ page }) => {
+    await loadSite(page, SIGN_IN.replace('id="pass"', 'id="pass" readonly'), ANSWERS);
+    await fillByIcon(page);
+    await expect(page.locator('#user')).toHaveValue(LOGIN.login);
+    await looked(page);
+    await expect(page.locator(POPUP)).toHaveCount(0);
+});
+
+test('A code that continues the last fill and that the site cleared is said, and Try again fills it', async ({ page }) => {
+    await loadSite(page, `<input id="code" autocomplete="one-time-code" ${FIELD}>`, { ...ANSWERS, continue_login: { state: 'done', uuid: LOGIN.uuid, totp: '482913' } });
+    await page.evaluate(() => {
+        const code = document.getElementById('code') as HTMLInputElement;
+        code.addEventListener('change', () => setTimeout(() => (code.value = ''), 50), { once: true });
+    });
+    await fillByIcon(page);
+    await expect(page.locator(POPUP)).toContainText(message('codeNotTaken'));
+    await press(page, message('loginListTryAgain'));
+    await expect(page.locator('#code')).toHaveValue('482913');
+    expect((await sentWith(page, 'fill_totp')).map(([ uuid ]) => uuid)).toEqual([ LOGIN.uuid ]);
+});

@@ -312,7 +312,7 @@ class CredentialAutocomplete extends Autocomplete {
             return;
         }
 
-        await kpxcFill.during(async () => {
+        await kpxcFill.during(field, kpxcIcons.iconTypes.DEFAULT, async () => {
             const { refused, given } = await kpxcFill.fillPicked(passwordOnly && combination ? { ...combination, username: null } : combination, uuid);
             if (refused && (hasLeft(field) || this.opening === picked)) {
                 await this.tellRefused(field, refused, site);
@@ -421,9 +421,9 @@ class CodeAutocomplete extends CredentialAutocomplete {
         }
 
         const { site } = this.answer;
-        await kpxcFill.during(async () => {
+        await kpxcFill.during(field, kpxcIcons.iconTypes.ONE_TIME_CODE, async () => {
             const answer = await kpxc.answerInTime(sendMessage('fill_totp', [ uuid, kpxc.getFormActionUrl(combination) ]));
-            const given = answer?.state === 'done' ? fields.map((box, i) => kpxcFill.giving(box, fields.length === 1 ? answer.totp : answer.totp[i], FillPart.TOTP)) : [];
+            const given = answer?.state === 'done' ? kpxcFill.givingCode(fields, answer.totp) : [];
             if (given.length === 0 || !await kpxcCodeFields.fill(fields, answer.totp, { chosen })) {
                 await this.tellRefused(field, [ undefined, 'done', 'refused' ].includes(answer?.state) ? 'no-code' : answer.state, site);
                 return;

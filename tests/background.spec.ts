@@ -1233,11 +1233,13 @@ test('A password applied or copied is named to keypaste by its id alone, and a k
     });
 });
 
-test('A site counts as given a new password on that page and the next, on its own origin, once one was applied or sent', async ({ page }) => {
+test('A site counts as given a new password on that page and the next, on its own origin, once one was applied or sent, not saved from the menu', async ({ page }) => {
     const given = await page.evaluate(async ({ TAB, SENDER }) => {
         const ask = (tab = TAB, sender = SENDER) => page.newPasswordWasGiven(tab, [], sender);
         const results = [ await ask() ];
         await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'login' } ], SENDER);
+        results.push(await ask());
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', asked: true } ], SENDER);
         results.push(await ask());
         await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
         const other = 'https://other.example.com/signup';
@@ -1253,7 +1255,7 @@ test('A site counts as given a new password on that page and the next, on its ow
         results.push(await ask());
         return { results, held: JSON.stringify([ ...page.newPasswords ]) };
     }, { TAB, SENDER });
-    expect(given.results).toEqual([ false, false, true, false, false, true, false, true, false ]);
+    expect(given.results).toEqual([ false, false, false, true, false, false, true, false, true, false ]);
     expect(given.held).not.toContain('typed-1');
 });
 

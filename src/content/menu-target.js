@@ -7,6 +7,13 @@
  */
 const kpxcMenuTarget = {};
 
+// A field whose menu was dismissed is forgotten with the next press, since the browser can open a menu without telling the page.
+window.addEventListener('pointerdown', e => {
+    if (e.isTrusted) {
+        kpxcMenuTarget.element = undefined;
+    }
+}, true);
+
 window.addEventListener('contextmenu', e => {
     if (!e.isTrusted) {
         return;

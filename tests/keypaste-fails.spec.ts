@@ -177,3 +177,20 @@ test('A second click on the icon while its fill is under way asks for no other',
     expect(await sentWith(page, 'fill_login')).toHaveLength(1);
     await expect(popup(page)).toHaveCount(0);
 });
+
+test('While one fill waits, another field\'s icon still answers, and the fill it left is called off', async ({ page }) => {
+    await loadSite(page, `<form><input id="pass" type="password" autocomplete="current-password" ${FIELD}></form>${SIGN_UP}`,
+        { ...CONTINUES, generate_password: { state: 'done', password: 'made-up', generated: 'g', adjustable: true, bits: 71, limits: '' } });
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = (m: { action: string }) => m.action === 'continue_login' ? new Promise(resolve => (window.answerContinued = resolve)) : send(m);
+        // The icon's click on a fill that waits, however long the icon was seen.
+        void kpxcIcons.activate(document.getElementById('pass'), { direct: true });
+    });
+    await page.waitForFunction(() => window.answerContinued);
+    await page.locator('.kpxc-username-icon').nth(await page.evaluate(() => kpxcUsernameIcons.icons.findIndex(icon => icon.inputField.id === 'new'))).click();
+    await expect(page.locator('[data-part="apply"]')).toBeVisible();
+    await page.evaluate(last => window.answerContinued(last), LAST);
+    await afterAnswers(page);
+    await expect(page.locator('#pass')).toHaveValue('');
+});

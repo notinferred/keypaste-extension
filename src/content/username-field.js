@@ -250,8 +250,8 @@ const iconClicked = async function(field, icon, iconType, direct) {
         return;
     }
 
-    // A second click while the first one's fill is under way asks for nothing more.
-    if (kpxcFill.underWay) {
+    // A second click on the same icon while the first one's fill is under way asks for nothing more.
+    if (kpxcFill.underWay?.field === field && kpxcFill.underWay.iconType === iconType) {
         return;
     }
 
