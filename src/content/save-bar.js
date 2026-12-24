@@ -79,7 +79,7 @@ class SaveBar {
      * Shows one message: its words, a line under them, and buttons, each { text, act, primary }, where act runs on a genuine click.
      * A bar replaces whatever the bar showed before, so proposals show one at a time.
      */
-    show({ text, detail = '', icon = 'key', buttons = [], status = false }) {
+    show({ text, detail = '', address = '', icon = 'key', buttons = [], status = false }) {
         this.ensureContainer();
         clearTimeout(this.hideTimer);
         this.offering = false;
@@ -93,6 +93,9 @@ class SaveBar {
         words.append(title);
         if (detail) {
             words.append(kpxcUI.createElement('div', 'kpxc-bar__detail', {}, detail));
+        }
+        if (address) {
+            words.append(kpxcUI.createElement('div', 'kpxc-bar__detail kpxc-bar__address', {}, address));
         }
 
         const actions = kpxcUI.createElement('div', 'kpxc-bar__actions');
@@ -160,16 +163,17 @@ class SaveBar {
     offerSave(offer) {
         const answer = (act) => () => this.answer(offer, act);
         const notNow = { text: tr('barNotNow'), act: answer('not-now') };
+        const address = offer.typedOn ? tr('barTypedOn', [ offer.typedOn ]) : '';
 
         if (offer.offer === 'update') {
             this.show({ text: tr('barUpdateTitle', [ offer.username || tr('credentialsNoUsername'), offer.site ]), detail: tr('barUpdateDetail'),
-                buttons: [ { text: tr('barUpdate'), act: answer('update'), primary: true }, notNow ] });
+                address, buttons: [ { text: tr('barUpdate'), act: answer('update'), primary: true }, notNow ] });
         } else if (offer.offer === 'choose') {
             this.show({ text: tr('barChooseTitle', [ offer.site ]), detail: offer.count > 1 ? tr('barChooseDetail', [ offer.count ]) : tr('barChooseDetailLocked'),
-                buttons: [ { text: tr('barChoose'), act: answer('choose'), primary: true }, notNow ] });
+                address, buttons: [ { text: tr('barChoose'), act: answer('choose'), primary: true }, notNow ] });
         } else {
             this.show({ text: tr('barSaveTitle', [ offer.site ]), detail: offer.username || tr('credentialsNoUsername'),
-                buttons: [ { text: tr('barSave'), act: answer('save'), primary: true }, notNow, { text: tr('barNever'), act: answer('never') } ] });
+                address, buttons: [ { text: tr('barSave'), act: answer('save'), primary: true }, notNow, { text: tr('barNever'), act: answer('never') } ] });
         }
     }
 

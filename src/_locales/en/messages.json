@@ -57,6 +57,10 @@
     "barSaving": {
         "message": "Saving in keypaste…"
     },
+    "barTypedOn": {
+        "message": "Entered on $1, another address of this site.",
+        "description": "Under an offer to save or update a login, when the page is on another address than the one the login was typed on."
+    },
     "barUndo": {
         "message": "Undo"
     },

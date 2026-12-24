@@ -368,8 +368,8 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
         return null;
     }
 
-    // The bar shows only while the tab is still on the origin the form was sent from.
-    if (originOf(tab.url) !== originOf(submitted.url)) {
+    // The bar shows only while the tab is still on the site the form was sent from.
+    if (!page.isSameSite(tab.url, submitted.url)) {
         page.submittedLogins.delete(tab.id);
         return null;
     }
@@ -392,7 +392,9 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
     }
 
     submitted.shown++;
-    return offer;
+    // On another address of the site, the bar names the one the login was typed on, which it is saved for.
+    const typedOn = originOf(tab.url) === originOf(submitted.url) ? '' : new URL(submitted.url).host;
+    return typedOn ? { ...offer, site: typedOn, typedOn: typedOn } : offer;
 };
 
 // The offer for a submitted login, as the bar is given it: never its password.
@@ -494,13 +496,13 @@ page.forgetTab = function(tabId) {
     page.lastWrites.delete(tabId);
 };
 
-// Drops a tab's submitted login and its site's names once the tab's page is on another origin.
-page.forgetOnOtherOrigin = function(tabId, url) {
+// Drops a tab's submitted login and its site's names once the tab's page is on another site.
+page.forgetOnOtherSite = function(tabId, url) {
     const submitted = page.submittedLogins.get(tabId);
-    if (submitted && originOf(url) !== originOf(submitted.url)) {
+    if (submitted && !page.isSameSite(url, submitted.url)) {
         page.submittedLogins.delete(tabId);
     }
-    if (originOf(url) !== page.siteNames.get(tabId)?.origin) {
+    if (!page.isSameSite(url, page.siteNames.get(tabId)?.origin)) {
         page.siteNames.delete(tabId);
     }
 };
@@ -653,6 +655,34 @@ const registrableDomain = function(host = '') {
 
     const countrySecondLevel = labels.length >= 3 && labels.at(-1).length === 2 && SECOND_LEVELS.has(labels.at(-2));
     return labels.slice(countrySecondLevel ? -3 : -2).join('.');
+};
+
+/**
+ * The registrable domain two addresses must share to be one site, or null when it can't be told: an address or a single-label
+ * host, a domain others may register names under, such as github.io, amazonaws.com or blogspot.de, and a two-letter country's
+ * short second level, such as me.uk, which may be a suffix registrableDomain doesn't know.
+ */
+const siteOf = function(url) {
+    const site = registrableDomain(hostOf(url));
+    const labels = site.split('.');
+    if (labels.length < 2 || /^[\d.]+$/.test(site) || site.includes(':')
+        || SHARED_HOSTS.some(suffix => suffix === site || suffix.endsWith(`.${site}`)) || labels[0] === 'blogspot'
+        || (labels.length === 2 && labels[1].length === 2 && labels[0].length <= 3)) {
+        return null;
+    }
+
+    return site;
+};
+
+// Whether a login typed on one address may still be offered on another: the same origin, or both https on one site.
+page.isSameSite = function(url, typedOn) {
+    const origin = originOf(url);
+    if (origin && origin === originOf(typedOn)) {
+        return true;
+    }
+
+    const bothHttps = [ origin, originOf(typedOn) ].every(address => address.startsWith('https://'));
+    return bothHttps && siteOf(url) !== null && siteOf(url) === siteOf(typedOn);
 };
 
 const hostOf = function(url) {

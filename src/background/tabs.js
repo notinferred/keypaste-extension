@@ -158,7 +158,7 @@ tabs.onUpdated = async function(tabId, changeInfo, tab) {
     // If the tab URL has changed (e.g. logged in) clear credentials
     if (changeInfo.url) {
         page.clearLogins(tabId);
-        page.forgetOnOtherOrigin(tabId, changeInfo.url);
+        page.forgetOnOtherSite(tabId, changeInfo.url);
         page.forgetContinuation(tabId, changeInfo.url);
     }
 

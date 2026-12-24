@@ -765,3 +765,127 @@ test('An ordinary sign-up with a second name typed in it is sent, on screen, scr
         }
     }
 });
+
+const ACCOUNTS = 'https://accounts.site.test';
+// A sign-in typed on accounts.site.test, which leads to action.
+const fromAccounts = async (context: BrowserContext, action: string, { pages = {}, keypaste = {}, body = signIn(action) }: { pages?: Record<string, Site>, keypaste?: Keypaste, body?: string } = {}) => {
+    const r = await start(context, { [`${ACCOUNTS}/`]: { body }, [action]: DONE, ...pages }, keypaste);
+    await r.open(`${ACCOUNTS}/`);
+    await r.typeIn();
+    await r.tab.locator('#go').click();
+    return { ...r, bar: await r.barAfter() };
+};
+const barText = (r: Run) => r.tab.locator('.kpxc-bar--visible').textContent();
+
+test('A sign-in that moves to another address of its site is offered there, and named and saved for the address it was typed on', async ({ context }) => {
+    const r = await fromAccounts(context, `${HOME}/welcome`);
+    expect(r.tab.url()).toContain(`${HOME}/welcome`);
+    expect(r.bar).toBe(SAVE);
+    expect(await barText(r)).toContain(message('barSaveTitle', [ 'accounts.site.test' ]));
+    expect(await barText(r)).toContain(message('barTypedOn', [ 'accounts.site.test' ]));
+    expect(await lookups(r)).toBe(1);
+    expect(r.received.join()).not.toContain('made-up-1');
+    await r.answer(SAVE);
+    await expect.poll(() => r.bg.evaluate(() => window.written)).toEqual([
+        [ 'set-login', `${ACCOUNTS}/`, `${HOME}/welcome`, { login: 'dana', password: 'made-up-1', answer: 'save' } ],
+    ]);
+    expect(await r.held()).toBe(false);
+});
+
+test('A login is looked up for the address it was typed on, though the first page to ask is on another', async ({ context }) => {
+    const r = await start(context, { [`${ACCOUNTS}/`]: { body: signIn(`${HOME}/welcome`) }, [`${HOME}/welcome`]: DONE });
+    await r.bg.evaluate(() => {
+        const ask = keepass.ask;
+        window.asked = [];
+        keepass.ask = (action, tab, data) => (window.asked.push(data.url), ask(action, tab, data));
+    });
+    await r.open(`${ACCOUNTS}/`);
+    await r.typeIn();
+    await r.tab.locator('#go').click();
+    expect(await r.barAfter()).toBe(SAVE);
+    expect(await r.bg.evaluate(() => window.asked)).toEqual([ `${ACCOUNTS}/` ]);
+});
+
+test('A password change that moves to another address of its site is updated for the address it was typed on, which a long username leaves in view', async ({ context }) => {
+    const name = `${'dana'.repeat(20)}@example.com`;
+    const body = `<form action="${HOME}/welcome"><input id="user" autocomplete="username" ${F}><input id="old" type="password" autocomplete="current-password" ${F}>
+        <input id="new" name="new" type="password" autocomplete="new-password" ${F}><button id="go">Change password</button></form>`;
+    const r = await start(context, { [`${ACCOUNTS}/`]: { body }, [`${HOME}/welcome`]: DONE }, { logins: [ name ] });
+    await r.open(`${ACCOUNTS}/`);
+    await fillAll(r.tab, { user: name, old: 'made-up-old', new: 'made-up-new' });
+    await r.tab.locator('#go').click();
+    expect(await r.barAfter()).toBe(message('barUpdate'));
+    const address = r.tab.locator('.kpxc-bar__address');
+    await expect(address).toHaveText(message('barTypedOn', [ 'accounts.site.test' ]));
+    expect(await address.evaluate(line => line.scrollWidth <= line.clientWidth)).toBe(true);
+    await r.answer(message('barUpdate'));
+    await expect.poll(() => r.bg.evaluate(() => window.written.map(args => args[1]))).toEqual([ `${ACCOUNTS}/` ]);
+});
+
+test('An offer follows a move to another address of the site and back, which names the site alone again', async ({ context }) => {
+    const r = await fromAccounts(context, `${HOME}/welcome`);
+    expect(r.bar).toBe(SAVE);
+    await r.open(`${ACCOUNTS}/`);
+    expect(await r.barAfter(1000)).toBe(SAVE);
+    expect(await r.tab.locator('.kpxc-bar__address').count()).toBe(0);
+    await r.open(`${HOME}/welcome`);
+    await r.answer(message('barNotNow'));
+    for (const address of [ `${ACCOUNTS}/`, `${HOME}/welcome` ]) {
+        await r.open(address);
+        expect(await r.barAfter(1000)).toBeNull();
+    }
+    expect(await lookups(r)).toBe(1);
+});
+
+test('Five pages in all may show an offer, whichever addresses of the site they are on', async ({ context }) => {
+    const r = await fromAccounts(context, `${HOME}/welcome`);
+    const shown = [ r.bar ];
+    for (const address of [ `${ACCOUNTS}/`, `${HOME}/welcome`, `${ACCOUNTS}/`, `${HOME}/welcome`, `${ACCOUNTS}/` ]) {
+        await r.open(address);
+        shown.push(await r.barAfter(600));
+    }
+    expect(shown).toEqual([ SAVE, SAVE, SAVE, SAVE, SAVE, null ]);
+});
+
+test('A sign-in that passes through another site is not offered back on its own', async ({ context }) => {
+    const r = await fromAccounts(context, 'https://other.test/provider', { pages: {
+        'https://other.test/provider': { body: `Signing in<script>setTimeout(() => location.replace("${HOME}/welcome"), 300)</script>` }, [`${HOME}/welcome`]: DONE } });
+    expect(r.tab.url()).toContain(`${HOME}/welcome`);
+    expect(r.bar).toBeNull();
+    expect(await r.held()).toBe(false);
+});
+
+test('A sign-in that moves from https to http is dropped, there and back on https', async ({ context }) => {
+    // By script, since Firefox asks the person before a form on https is sent to http.
+    const body = `${staying(signIn())}<script>document.getElementById('go').addEventListener('click', () => setTimeout(() => location.assign('http://site.test/welcome'), 300))</script>`;
+    const r = await start(context, { [`${ACCOUNTS}/`]: { body }, 'http://site.test/welcome': DONE, [`${HOME}/welcome`]: DONE });
+    await r.open(`${ACCOUNTS}/`);
+    await r.typeIn();
+    await r.tab.locator('#go').click();
+    await r.tab.waitForURL('http://site.test/**');
+    expect(r.log.join()).toContain('remember_submitted_login accounts.site.test/ -> true');
+    await expect.poll(() => r.held()).toBe(false);
+    await r.open(`${HOME}/welcome`);
+    expect(await r.barAfter(1000)).toBeNull();
+});
+
+test('A sign-in on a shared host is not offered on its neighbour', async ({ context }) => {
+    const r = await start(context, { 'https://alice.github.io/': { body: signIn('https://sam.github.io/') }, 'https://sam.github.io/': DONE });
+    await r.open('https://alice.github.io/');
+    await r.typeIn();
+    await r.tab.locator('#go').click();
+    expect(await r.barAfter()).toBeNull();
+    expect(r.tab.url()).toContain('sam.github.io');
+    expect(await r.held()).toBe(false);
+});
+
+test('A sign-in in a frame on another address of the site is not offered', async ({ context }) => {
+    const r = await start(context, { [`${HOME}/`]: { body: `<iframe id="i" src="${ACCOUNTS}/" width="400" height="300"></iframe>` }, [`${ACCOUNTS}/`]: { body: staying(signIn()) } });
+    await r.open(`${HOME}/`);
+    const frame = r.tab.frameLocator('#i');
+    await frame.locator('#user').fill('dana');
+    await frame.locator('#pass').fill('made-up-1');
+    await frame.locator('#go').click();
+    expect(await r.barAfter()).toBeNull();
+    expect(await r.held()).toBe(false);
+});
