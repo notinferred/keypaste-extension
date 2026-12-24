@@ -3,6 +3,14 @@
 // What keypaste's word of its vaults, passed on by the background, tells a page.
 const DatabaseNews = { LOCKED: 'locked', UNLOCKED: 'unlocked', UNKNOWN: 'unknown' };
 
+const databaseNewsOf = function(locked) {
+    if (locked === undefined) {
+        return DatabaseNews.UNKNOWN;
+    }
+
+    return locked ? DatabaseNews.LOCKED : DatabaseNews.UNLOCKED;
+};
+
 // What the list says when it has no logins to show, with the way forward.
 const STATE_ROWS = {
     unpaired: { kind: 'status', icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },

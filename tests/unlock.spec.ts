@@ -224,3 +224,16 @@ test('A click elsewhere while keypaste is still being reached calls the list off
     await page.evaluate(() => window.reached());
     await expect(list(page)).toHaveCount(1);
 });
+
+test('Clearing a tab left behind closes the logins an unlock brought', async ({ context, page }) => {
+    const bg = await context.newPage();
+    await background(bg, page);
+    await site(page, bg);
+    await pressUnlock(page);
+    await expect.poll(async () => (await state(bg)).held.length).toBe(1);
+    await bg.evaluate(() => unlockApp());
+    await expect(list(page)).toContainText('dana');
+    await page.waitForTimeout(300);
+    await bg.evaluate(() => tabs.tabList.forEach((_tab, id) => page.clearCredentials(Number(id), true)));
+    await expect(list(page)).toHaveCount(0);
+});

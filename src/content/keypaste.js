@@ -480,7 +480,7 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
         } else if (req.action === 'check_database_hash' && 'hash' in req) {
             kpxc.detectDatabaseChange(req);
         } else if (req.action === 'clear_credentials') {
-            kpxc.clearAllFromPage({ news: req.locked ? DatabaseNews.LOCKED : DatabaseNews.UNLOCKED });
+            kpxc.clearAllFromPage({ news: databaseNewsOf(req.locked) });
         } else if (req.action === 'continuation_changed') {
             kpxcUsernameIcons.watchContinuation({ again: true });
         } else if (req.action === 'fill_user_pass_with_specific_login') {

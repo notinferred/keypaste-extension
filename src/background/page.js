@@ -51,7 +51,8 @@ page.getSettings = async function() {
     return page.settings;
 };
 
-page.clearCredentials = async function(tabId, complete, { locked = false } = {}) {
+// The locked member says what keypaste reported: true for a lock, false for an unlock, undefined when this is no word of its vaults.
+page.clearCredentials = async function(tabId, complete, { locked } = {}) {
     if (!tabs.getTabFromId(tabId)) {
         return;
     }
@@ -85,7 +86,7 @@ page.clearLogins = async function(tabId) {
 };
 
 // Clear all logins from all pages and update the content scripts
-page.clearAllLogins = function({ locked = false } = {}) {
+page.clearAllLogins = function({ locked } = {}) {
     page.continuations.clear();
     tabs.tabList.forEach((_tab, key) => {
         page.clearCredentials(Number(key), true, { locked });
