@@ -1,24 +1,27 @@
 import { test, expect, Page } from '@playwright/test';
-import { loadSite, message, sentWith } from './extension-stub';
+import { loadSite, sentWith, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const form = (after: string, attributes = '', before = '') => `<form><input id="email" type="email" ${FIELD}>${before}<label for="new">Password</label>
     <input id="new" type="password" autocomplete="new-password" ${attributes} ${FIELD}>${after}<button>Create account</button></form>`;
-const rulesOf = async (page: Page, body: string) => {
-    await loadSite(page, body);
+// As the site asks for a new password again after it was given one.
+const AGAIN = { new_password_was_given: true };
+const rulesOf = async (page: Page, body: string, answers = AGAIN) => {
+    await loadSite(page, body, answers);
     return page.evaluate(() => kpxcNewPassword.rulesOf(document.getElementById('new')));
 };
 const PLAIN = 'allowed: upper, lower, digit;';
 
 test('Limits a page says clearly beside its field become the rules keypaste makes a password to', async ({ page }) => {
     for (const [ words, rules ] of [
-        [ 'Use 8 to 12 letters and numbers only.', { passwordrules: PLAIN } ],
+        [ 'Use 8 to 12 letters and numbers only.', { minlength: '8', maxlength: '12', passwordrules: PLAIN } ],
         [ 'Password must be between 8 and 12 characters.', { minlength: '8', maxlength: '12' } ],
         [ '8&ndash;16 characters, no special characters', { minlength: '8', maxlength: '16', passwordrules: PLAIN } ],
         [ 'At least <b>10</b> characters', { minlength: '10' } ],
         [ 'Must be at least 8 characters and no more than 20 characters', { minlength: '8', maxlength: '20' } ],
         [ '8+ characters', { minlength: '8' } ],
-        [ '12 or more characters', { minlength: '12' } ],
+        [ 'Password is too long (maximum is 12 characters)', { maxlength: '12' } ],
+        [ 'At least 8 characters, one number and an uppercase letter', { minlength: '8' } ],
         [ 'Your password can\'t be longer than 16 characters', { maxlength: '16' } ],
         [ 'Max. 15 characters. Min. 8 characters.', { minlength: '8', maxlength: '15' } ],
         [ 'Minimum length: 8', { minlength: '8' } ],
@@ -54,6 +57,23 @@ test('Words that can be read two ways, or are about something else, set no rule'
         'At least 900 characters',
         'Up to 6 characters',
         'Joined by 8-12 people',
+        'Passwords of 8 characters or less are rejected',
+        'Passwords up to 8 characters are easy to guess',
+        '8 to 10 characters: weak',
+        '8 to 10 characters is weak',
+        '8 to 10 characters<br>Weak',
+        '8 to 10 characters or more',
+        '12 or more characters',
+        'Up to 10 characters can be symbols',
+        'Up to 10 characters are shown',
+        'Is a maximum of 10 characters enough?',
+        'You need up to 10 characters',
+        'No symbols required',
+        'Letters and numbers only is weak',
+        'Letters and numbers only, other than !@#$',
+        'Letters and numbers only !@#$',
+        'Your password is at most 8 characters',
+        'Up to 10 characters is too short',
     ]) {
         expect(await rulesOf(page, form(`<p>${words}</p>`)), words).toEqual({});
     }
@@ -83,7 +103,7 @@ test('A page can\'t have its words sent, nor ask in words for less than eight le
         [ `${'must a '.repeat(5000)}`, {} ],
         [ '1 '.repeat(5000), {} ],
     ] as const) {
-        await loadSite(page, form(`<p>${words}</p>`), { generate_password: 'pending' });
+        await loadSite(page, form(`<p>${words}</p>`), { ...AGAIN, generate_password: 'pending' });
         const started = Date.now();
         await page.locator('#new').click();
         await expect.poll(() => sentWith(page, 'generate_password')).toHaveLength(1);
@@ -92,12 +112,17 @@ test('A page can\'t have its words sent, nor ask in words for less than eight le
     }
 });
 
-test('Limits a site shows only once it refused a password are used when the wand is pressed again', async ({ page }) => {
-    await loadSite(page, form('<div id="error"></div>'), { generate_password: { state: 'done', password: 'made-up', generated: 'g', adjustable: true, bits: 71, limits: '' } });
+const MADE = { state: 'done', password: 'made-up-by-keypaste', generated: 'g', adjustable: true, bits: 71, limits: '' };
+
+test('Before a site was given a new password nothing is read from its words, and after it asks again they are used', async ({ page }) => {
+    await loadSite(page, form('<div id="error">8 to 12 characters, letters and numbers only.</div>'), { generate_password: MADE, use_generated: { state: 'done', generated: 'kept' }, keep_draft: { state: 'done', written: 'drafted' } });
     await page.locator('#new').click();
-    await expect(page.getByRole('dialog', { name: message('generatorTitle') })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await page.evaluate(() => (document.getElementById('error')!.textContent = 'Use 8 to 12 characters, letters and numbers only.'));
+    await settle(page);
+    await page.locator('[data-part="apply"]').click();
+    await expect(page.locator('#new')).toHaveValue('made-up-by-keypaste');
+    await expect.poll(() => sentWith(page, 'new_password_given')).toHaveLength(1);
+    await page.evaluate(() => (window.answers.new_password_was_given = true));
+    await expect.poll(() => sentWith(page, 'keep_draft')).toHaveLength(1);
     await page.locator('#new').click();
     await expect.poll(async () => (await sentWith(page, 'generate_password')).map(([ rules ]) => rules)).toEqual([ {}, { minlength: '8', maxlength: '12', passwordrules: PLAIN } ]);
 });

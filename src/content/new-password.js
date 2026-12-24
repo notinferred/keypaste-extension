@@ -332,8 +332,8 @@ kpxcNewPassword.usernameFor = function(passwordField, { sent = false } = {}) {
 };
 
 // The rules a page states for a new password, which keypaste generates to: passwordrules, minlength, maxlength and pattern. What the
-// field's own attributes leave open is read from the limits said beside it.
-kpxcNewPassword.rulesOf = function(field) {
+// field's own attributes leave open is read from the limits said beside it, once the site has asked again after a new password was given.
+kpxcNewPassword.rulesOf = async function(field) {
     const rules = {};
     for (const name of [ 'passwordrules', 'minlength', 'maxlength', 'pattern' ]) {
         const value = field?.getAttribute(name);
@@ -347,6 +347,11 @@ kpxcNewPassword.rulesOf = function(field) {
         return rules;
     }
 
-    const { passwordrules, ...lengths } = kpxcPasswordLimits.saidOf(field);
+    const said = kpxcPasswordLimits.saidOf(field);
+    if (Object.keys(said).length === 0 || await sendMessage('new_password_was_given').catch(() => false) !== true) {
+        return rules;
+    }
+
+    const { passwordrules, ...lengths } = said;
     return { ...lengths, ...(passwordrules && !rules.pattern ? { passwordrules } : {}), ...rules };
 };

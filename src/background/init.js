@@ -43,6 +43,10 @@ const initListeners = async function() {
         if (details.transitionType === 'reload') {
             page.clearLogins(details.tabId);
         }
+
+        if (details.frameId === 0) {
+            page.countPage(details.tabId);
+        }
     });
 
     browser.commands.onCommand.addListener(runShortcut);

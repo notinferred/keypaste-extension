@@ -1230,3 +1230,27 @@ test('A password applied or copied is named to keypaste by its id alone, and a k
         locked: { state: 'locked' },
     });
 });
+
+test('A site counts as given a new password on that page and the next, on its own origin, once one was applied or sent', async ({ page }) => {
+    const given = await page.evaluate(async ({ TAB, SENDER }) => {
+        const ask = (tab = TAB, sender = SENDER) => page.newPasswordWasGiven(tab, [], sender);
+        const results = [ await ask() ];
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'login' } ], SENDER);
+        results.push(await ask());
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
+        const other = 'https://other.example.com/signup';
+        results.push(await ask(), await ask({ ...TAB, id: 8 }), await ask({ ...TAB, url: other }, { ...SENDER, url: other }));
+        page.countPage(TAB.id);
+        results.push(await ask());
+        page.countPage(TAB.id);
+        results.push(await ask());
+        await kpxcEvent.onMessage({ action: 'new_password_given' }, { tab: TAB, ...SENDER });
+        results.push(await kpxcEvent.onMessage({ action: 'new_password_was_given' }, { tab: TAB, ...SENDER }));
+        const now = Date.now();
+        Date.now = () => now + 11 * 60 * 1000;
+        results.push(await ask());
+        return { results, held: JSON.stringify([ ...page.newPasswords ]) };
+    }, { TAB, SENDER });
+    expect(given.results).toEqual([ false, false, true, false, false, true, false, true, false ]);
+    expect(given.held).not.toContain('typed-1');
+});

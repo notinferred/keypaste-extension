@@ -149,7 +149,7 @@ class PasswordOffer extends Autocomplete {
         const field = this.input;
         const asked = this.asked = Symbol('asked');
         this.waiting = true;
-        const asking = sendMessage('generate_password', [ kpxcNewPassword.rulesOf(this.form.newField), this.settingsText(), ...(unlock ? [ { unlock } ] : []) ])
+        const asking = sendMessage('generate_password', [ await kpxcNewPassword.rulesOf(this.form.newField), this.settingsText(), ...(unlock ? [ { unlock } ] : []) ])
             .catch(() => undefined);
         const answer = await (unlock ? asking : kpxc.answerInTime(asking)) ?? { state: 'refused' };
         await this.pressed;
@@ -662,6 +662,7 @@ class PasswordOffer extends Autocomplete {
             kpxcForm.noteFilled(field);
         }
 
+        sendMessage('new_password_given');
         const missing = await kpxcFill.notTaken(fields.map(field => ({ field, value: password, part: FillPart.PASSWORD })));
         if (missing.length > 0) {
             fields.forEach(field => kpxcForm.chosenByPerson.delete(field));

@@ -320,6 +320,34 @@ page.holdsNothing = function(now = Date.now()) {
         && ![ ...page.continuations.values() ].some(continuation => continuation.until > now);
 };
 
+// How long a site that was given a new password and asks for one again is taken to have refused it.
+const NEW_PASSWORD_MS = 10 * 60 * 1000;
+// Each tab's site last given a new password, { origin, at, pages }: never the password, and only until the page after the next.
+page.newPasswords = new Map();
+
+// The person applied keypaste's password in the page, or sent a new one from it.
+page.newPasswordGiven = async function(tab, _args, sender) {
+    const url = pageUrlOf(tab, sender);
+    if (url && tab.id) {
+        page.newPasswords.set(tab.id, { origin: originOf(url), at: Date.now(), pages: 0 });
+    }
+};
+
+// Whether the page, or the one before it in the tab, was given a new password, so that a page asking for one again has refused it.
+page.newPasswordWasGiven = async function(tab, _args, sender) {
+    const url = pageUrlOf(tab, sender);
+    const given = page.newPasswords.get(tab?.id);
+    return Boolean(url && given) && given.origin === originOf(url) && given.pages <= 1 && Date.now() - given.at < NEW_PASSWORD_MS;
+};
+
+// The tab loaded another page.
+page.countPage = function(tabId) {
+    const given = page.newPasswords.get(tabId);
+    if (given) {
+        given.pages++;
+    }
+};
+
 // A new password the person asked for in a page's new-password field, made to the field's rules and what the person chose.
 page.generatePassword = async function(tab, args = [], sender) {
     const url = pageUrlOf(tab, sender);
@@ -376,6 +404,10 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
     const [ sent = {} ] = args;
     if (!url || !tab?.id || !sent.password || ![ 'new', 'change', 'login' ].includes(sent.kind)) {
         return false;
+    }
+
+    if (sent.kind !== 'login') {
+        await page.newPasswordGiven(tab, [], sender);
     }
 
     if (await page.isNeverSite(url)) {
@@ -567,6 +599,7 @@ page.forgetTab = function(tabId) {
     page.submittedLogins.delete(tabId);
     page.drafts.delete(tabId);
     page.lastWrites.delete(tabId);
+    page.newPasswords.delete(tabId);
 };
 
 // Drops a tab's submitted login and its site's names once the tab's page is on another site.
