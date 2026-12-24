@@ -23,14 +23,23 @@
 }
 
 /* Points at keypaste's toolbar button, which the browser keeps above this corner. */
-.kpxc-bar::before {
-    background-color: var(--kp-ground);
+.kpxc-bar::before,
+.kpxc-bar::after {
+    background-color: var(--kp-ring);
     clip-path: polygon(50% 0, 100% 100%, 0 100%);
     content: "";
-    height: 8px;
+    height: 9px;
     position: absolute;
+    right: 12px;
+    top: -9px;
+    width: 18px;
+}
+
+.kpxc-bar::after {
+    background-color: var(--kp-ground);
+    height: 8px;
     right: 13px;
-    top: -8px;
+    top: -7px;
     width: 16px;
 }
 
@@ -140,7 +149,8 @@
 
 /* The pointer would leave a gap in the border these draw strongly. */
 @media (prefers-contrast: more), (forced-colors: active) {
-    .kpxc-bar::before {
+    .kpxc-bar::before,
+    .kpxc-bar::after {
         content: none;
     }
 }

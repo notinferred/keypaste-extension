@@ -43,18 +43,44 @@
 }
 
 /* Points at keypaste's toolbar button, which the browser keeps above this corner. */
-.kpxc-bar::before {
-    background-color: #FFFFFF;
+.kpxc-bar::before,
+.kpxc-bar::after {
+    background-color: rgb(15 23 42 / 0.12);
     clip-path: polygon(50% 0, 100% 100%, 0 100%);
     content: "";
-    height: 8px;
+    height: 9px;
     position: absolute;
+    right: 12px;
+    top: -9px;
+    width: 18px;
+}
+
+.kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::before,
+.kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::after {
+    background-color: rgb(255 255 255 / 0.09);
+}
+
+@media (prefers-contrast: more) {
+    .kpxc-bar::before,
+    .kpxc-bar::after {
+        background-color: rgb(15 23 42 / 0.6);
+    }
+
+    .kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::before,
+    .kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::after {
+        background-color: rgb(255 255 255 / 0.45);
+    }
+}
+
+.kpxc-bar::after {
+    background-color: #FFFFFF;
+    height: 8px;
     right: 13px;
-    top: -8px;
+    top: -7px;
     width: 16px;
 }
 
-.kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::before {
+.kpxc-bar:where(.kp-on-dark, .kp-on-dark *)::after {
     background-color: #0B111C;
 }
 
@@ -319,7 +345,8 @@
 
 /* The pointer would leave a gap in the border these draw strongly. */
 @media (prefers-contrast: more), (forced-colors: active) {
-    .kpxc-bar::before {
+    .kpxc-bar::before,
+    .kpxc-bar::after {
         content: none;
     }
 }

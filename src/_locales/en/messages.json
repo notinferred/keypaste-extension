@@ -254,6 +254,10 @@
         "message": "Try again",
         "description": "The page's list: asks for the logins again after keypaste released none."
     },
+    "loginListOpenKeypaste": {
+        "message": "Open keypaste",
+        "description": "The popup: brings keypaste forward."
+    },
     "loginListNotPaired": {
         "message": "This browser isn't paired",
         "description": "The page's list when the browser is not paired."
@@ -448,6 +452,10 @@
     },
     "popupWhatsNew": {
         "message": "What's new"
+    },
+    "statePaired": {
+        "message": "Paired",
+        "description": "The setup and settings pages: this browser is paired with keypaste."
     },
     "stateNotPaired": {
         "message": "Not paired"
