@@ -175,6 +175,7 @@ kpxcEvent.messageHandlers = {
     'fill_login': page.fillLogin,
     'fill_totp': page.fillTotp,
     'generate_password': page.generatePassword,
+    'use_generated': page.useGenerated,
     'keep_draft': page.keepDraft,
     'discard_draft': page.discardDraft,
     'remember_submitted_login': page.rememberSubmittedLogin,

@@ -145,6 +145,7 @@ const Feature = Object.freeze({
     FILL: 'fill',
     CONTINUED: 'continued',
     FRAMES: 'frames',
+    GENERATOR: 'generator',
 });
 
 // The parts of a login one fill can release; the one-time code comes from get-totp, never with the username and password.

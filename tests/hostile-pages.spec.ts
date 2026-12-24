@@ -587,7 +587,7 @@ test('A generated password can be used in a modal dialog', async ({ page }) => {
     await openDialog(page);
     await page.locator('#new').click();
     await ready(page);
-    await page.getByText(message('generatorUse'), { exact: true }).click();
+    await page.getByText(message('generatorApply'), { exact: true }).click();
     await expect.poll(() => fieldValue(page, 'new')).toBe('made-up-by-keypaste');
 });
 

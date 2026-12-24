@@ -31,6 +31,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             browser: "readonly",
             browserAction: "readonly",
             cancelEvent: "readonly",
+            keepHeldEnter: "readonly",
             createIcon: "readonly",
             createResult: "readonly",
             continuesOn: "readonly",
