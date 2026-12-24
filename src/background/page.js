@@ -248,6 +248,8 @@ const SUBMITTED_LOGIN_MS = 2 * 60 * 1000;
 const UNDO_MS = 30 * 1000;
 // How long after a submit the page that sent it is asked to show the bar, if it is still there.
 const SAVE_OFFER_DELAY_MS = 800;
+// How many pages may show one unanswered offer.
+const OFFERED_PAGES = 5;
 
 // Each tab's last submitted login, held only in memory until the person answers its bar or it expires.
 page.submittedLogins = new Map();
@@ -284,7 +286,7 @@ page.keepDraft = async function(tab, args = [], sender) {
     }
 
     const [ username = '', generated = '' ] = args;
-    const kept = await keepass.writeLogin(tab, [ kpActions.KEEP_DRAFT, url, '', { login: username, generated: generated } ]);
+    const kept = await page.writeLogin(tab, [ kpActions.KEEP_DRAFT, url, '', { login: username, generated: generated } ]);
     if (kept.state === 'done' && kept.written === 'drafted') {
         page.drafts.set(tab.id, { origin: originOf(url), uuid: kept.uuid });
     }
@@ -298,7 +300,7 @@ page.discardDraft = async function(tab, args = [], sender) {
     }
 
     page.drafts.delete(tab.id);
-    return await keepass.writeLogin(tab, [ kpActions.DISCARD_DRAFT, url, '' ]);
+    return await page.writeLogin(tab, [ kpActions.DISCARD_DRAFT, url, '' ]);
 };
 
 /**
@@ -307,8 +309,8 @@ page.discardDraft = async function(tab, args = [], sender) {
  */
 page.rememberSubmittedLogin = async function(tab, args = [], sender) {
     const url = pageUrlOf(tab, sender);
-    const [ submitted = {} ] = args;
-    if (!url || !tab?.id || !submitted.password || ![ 'new', 'change', 'login' ].includes(submitted.kind)) {
+    const [ sent = {} ] = args;
+    if (!url || !tab?.id || !sent.password || ![ 'new', 'change', 'login' ].includes(sent.kind)) {
         return false;
     }
 
@@ -316,37 +318,53 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         return false;
     }
 
-    page.submittedLogins.set(tab.id, {
+    const submitted = {
         id: crypto.randomUUID(),
         url: url,
-        submitUrl: submitted.submitUrl ?? '',
-        username: String(submitted.username ?? ''),
-        password: String(submitted.password),
-        kind: submitted.kind,
+        submitUrl: sent.submitUrl ?? '',
+        username: String(sent.username ?? ''),
+        password: String(sent.password),
+        kind: sent.kind,
         at: Date.now(),
-        offered: false,
-    });
+        shown: 0,
+    };
+    page.submittedLogins.set(tab.id, submitted);
 
-    // A form that stays on its page shows the bar there; one that leads to another page shows it when that page asks.
+    // A form that stays on its page shows the bar there; one that leads to another page shows it when that page asks, and one that
+    // already asked is not told to show it again.
     setTimeout(() => {
-        browser.tabs.sendMessage(tab.id, { action: 'show_save_offer' }, { frameId: 0 }).catch(() => {});
+        if (page.submittedLogins.get(tab.id) === submitted && !submitted.offering) {
+            browser.tabs.sendMessage(tab.id, { action: 'show_save_offer' }, { frameId: 0 }).catch(() => {});
+        }
     }, SAVE_OFFER_DELAY_MS);
 
     setTimeout(() => {
-        if (page.submittedLogins.get(tab.id)?.at + SUBMITTED_LOGIN_MS <= Date.now()) {
+        if (page.submittedLogins.get(tab.id) === submitted) {
             page.submittedLogins.delete(tab.id);
         }
     }, SUBMITTED_LOGIN_MS);
     return true;
 };
 
+// The tab's submitted login while it may still be offered or answered: two minutes from its submit, however often it is offered.
+page.heldLogin = function(tabId) {
+    const submitted = page.submittedLogins.get(tabId);
+    if (submitted && Date.now() - submitted.at > SUBMITTED_LOGIN_MS) {
+        page.submittedLogins.delete(tabId);
+        return undefined;
+    }
+
+    return submitted;
+};
+
 /**
- * What the bar offers for the tab's submitted login, once: save a new login, update the one login that matches, or choose in
- * keypaste's window when several do; null when there is nothing to offer. Only the names of the site's logins are asked for.
+ * What the bar offers for the tab's submitted login: save a new login, update the one login that matches, or choose in keypaste's
+ * window when several do; null when there is nothing to offer. Each page the sign-in passes through is given the same offer until
+ * the person answers it or five have shown it, since the page that showed it may have been on its way out. Only the names of the site's logins are asked for.
  */
 page.takeSaveOffer = async function(tab, args = [], sender) {
-    const submitted = page.submittedLogins.get(tab?.id);
-    if (!submitted || submitted.offered || (sender?.frameId ?? 0) !== 0 || Date.now() - submitted.at > SUBMITTED_LOGIN_MS) {
+    const submitted = page.heldLogin(tab?.id);
+    if (!submitted || (sender?.frameId ?? 0) !== 0) {
         return null;
     }
 
@@ -356,20 +374,40 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
         return null;
     }
 
-    submitted.offered = true;
-    if (!page.mayLookUp(tab.id, submitted.url)) {
+    const offering = submitted.offering ??= page.offerFor(tab, submitted);
+    const offer = await offering;
+    // While keypaste was asked, the login may have been answered, replaced by a later submit, or dropped.
+    if (page.heldLogin(tab.id) !== submitted) {
+        return null;
+    }
+
+    // What keypaste holds changed meanwhile, so the offer is made again from what it holds now.
+    if (submitted.offering !== offering) {
+        return page.takeSaveOffer(tab, args, sender);
+    }
+
+    if (!offer || submitted.shown >= OFFERED_PAGES) {
         page.submittedLogins.delete(tab.id);
         return null;
     }
 
-    const answer = await keepass.listLogins(tab, [ submitted.url, submitted.submitUrl ]);
+    submitted.shown++;
+    return offer;
+};
+
+// The offer for a submitted login, as the bar is given it: never its password.
+page.offerFor = async function(tab, submitted) {
+    const answer = await page.namesFor(tab, submitted);
+    if (!answer) {
+        return null;
+    }
+
     // keypaste lists a draft login with the site's others, and Save, not Update, makes it the login.
     const draft = page.drafts.get(tab.id);
     const offer = draft?.origin === originOf(submitted.url) && submitted.kind === 'new'
         ? { offer: 'save', count: 0 }
         : saveOfferFor(submitted, answer);
     if (!offer) {
-        page.submittedLogins.delete(tab.id);
         return null;
     }
 
@@ -386,11 +424,52 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
 
 // How many times a minute the bar may ask keypaste for one tab's site's login names, so a page cannot flood the lookups.
 const LOOKUPS_PER_MINUTE = 3;
+const LOOKUP_WINDOW_MS = 60 * 1000;
 page.lookups = new Map();
+// Each tab's last answer with its site's login names, { origin, answer }, kept a minute to stand in once the tab may not ask again.
+page.siteNames = new Map();
+
+// The names of the site's logins: asked of keypaste while the tab may, and otherwise those it gave within the last minute.
+page.namesFor = async function(tab, submitted) {
+    const origin = originOf(submitted.url);
+    if (!page.mayLookUp(tab.id, submitted.url)) {
+        const kept = page.siteNames.get(tab.id);
+        return kept?.origin === origin ? kept.answer : null;
+    }
+
+    const siteNames = page.siteNames;
+    const answer = await keepass.listLogins(tab, [ submitted.url, submitted.submitUrl ]);
+    if (answer.state === 'unlocked' && page.siteNames === siteNames && page.submittedLogins.get(tab.id) === submitted) {
+        const kept = { origin: origin, answer: answer };
+        page.siteNames.set(tab.id, kept);
+        setTimeout(() => {
+            if (page.siteNames.get(tab.id) === kept) {
+                page.siteNames.delete(tab.id);
+            }
+        }, LOOKUP_WINDOW_MS);
+    }
+    return answer;
+};
+
+// Drops the names kept for every tab, and the unanswered offers made from them, since what keypaste holds has changed.
+page.forgetSiteNames = function() {
+    page.siteNames = new Map();
+    for (const submitted of page.submittedLogins.values()) {
+        submitted.offering = undefined;
+    }
+};
+
+// Has keypaste write, forgetting the names it gave before and any it gave while it wrote.
+page.writeLogin = async function(tab, args) {
+    page.forgetSiteNames();
+    const result = await keepass.writeLogin(tab, args);
+    page.forgetSiteNames();
+    return result;
+};
 
 page.mayLookUp = function(tabId, url) {
     const key = `${tabId} ${originOf(url)}`;
-    const recent = (page.lookups.get(key) ?? []).filter(at => Date.now() - at < 60 * 1000);
+    const recent = (page.lookups.get(key) ?? []).filter(at => Date.now() - at < LOOKUP_WINDOW_MS);
     if (recent.length >= LOOKUPS_PER_MINUTE) {
         page.lookups.set(key, recent);
         return false;
@@ -400,19 +479,29 @@ page.mayLookUp = function(tabId, url) {
     return true;
 };
 
-// Drops what the extension holds for a tab: its submitted login, its draft and its last write.
+// Drops every tab's submitted login, and the names kept to offer it, as keypaste locks.
+page.forgetSubmittedLogins = function() {
+    page.submittedLogins.clear();
+    page.forgetSiteNames();
+};
+
+// Drops what the extension holds for a tab: its submitted login, its site's names, its draft and its last write.
 page.forgetTab = function(tabId) {
+    page.siteNames.delete(tabId);
     page.continuations.delete(tabId);
     page.submittedLogins.delete(tabId);
     page.drafts.delete(tabId);
     page.lastWrites.delete(tabId);
 };
 
-// Drops a tab's submitted login once the tab's page is on another origin.
+// Drops a tab's submitted login and its site's names once the tab's page is on another origin.
 page.forgetOnOtherOrigin = function(tabId, url) {
     const submitted = page.submittedLogins.get(tabId);
     if (submitted && originOf(url) !== originOf(submitted.url)) {
         page.submittedLogins.delete(tabId);
+    }
+    if (originOf(url) !== page.siteNames.get(tabId)?.origin) {
+        page.siteNames.delete(tabId);
     }
 };
 
@@ -448,7 +537,7 @@ const saveOfferFor = function(submitted, answer) {
  */
 page.answerSaveOffer = async function(tab, args = []) {
     const [ id, answer ] = args;
-    const submitted = page.submittedLogins.get(tab?.id);
+    const submitted = page.heldLogin(tab?.id);
     if (!submitted || submitted.id !== id) {
         return { state: 'refused' };
     }
@@ -468,7 +557,7 @@ page.answerSaveOffer = async function(tab, args = []) {
         fields.uuid = submitted.uuid;
     }
 
-    const result = await keepass.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]);
+    const result = await page.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]);
     if (result.state === 'done' && [ 'saved', 'updated' ].includes(result.written)) {
         page.lastWrites.set(tab.id, { url: submitted.url, uuid: result.uuid, at: Date.now() });
         page.drafts.delete(tab.id);
@@ -486,7 +575,7 @@ page.undoLogin = async function(tab, args = []) {
     }
 
     page.lastWrites.delete(tab.id);
-    return await keepass.writeLogin(tab, [ kpActions.UNDO_LOGIN, last.url, '', { uuid: uuid } ]);
+    return await page.writeLogin(tab, [ kpActions.UNDO_LOGIN, last.url, '', { uuid: uuid } ]);
 };
 
 // The current one-time code of the login the person picked in a code field's list, for the tab's own address.

@@ -19,6 +19,66 @@ kpxcNewPassword.passwordFields = function(field) {
 };
 
 const autocompleteOf = (input) => input.getLowerCaseAttribute('autocomplete') ?? '';
+const isCardField = (input) => autocompleteOf(input).split(/\s+/).some(token => token.startsWith('cc-'));
+// Whether a field holds, held or says it takes a password, whatever its type is now.
+const isPasswordLike = (input) => kpxcForm.isPasswordField(input) || kpxcForm.chosenByPerson.has(input) || kpxcForm.heldPassword.has(input)
+    || [ 'current-password', 'new-password' ].includes(autocompleteOf(input));
+
+const NAME_TYPES = [ 'text', 'email', 'tel', 'username', null, undefined ];
+// Whether a field may take a username: a text, email or tel field that is not a code, a card's nor ever a password's, nor, outside
+// every form, a search box.
+const isNameField = (input) => NAME_TYPES.includes(input.getLowerCaseAttribute('type')) && !isPasswordLike(input) && !isCardField(input)
+    && !kpxcCodeFields.isCodeField(input) && (input.form || !kpxcFields.isSearchField(input));
+
+// As isNameField, with the number, address and search fields a form may take a name in, which are never sent as a username.
+const mayHoldName = (input) => isNameField(input) || ([ 'number', 'url', 'search' ].includes(input.getLowerCaseAttribute('type')) && !isCardField(input)
+    && !kpxcCodeFields.isCodeField(input) && (input.form || !kpxcFields.isSearchField(input)));
+
+// The value of each field of a form that may take a username.
+kpxcNewPassword.namesIn = (scope) => new Map(kpxcForm.inputsOf(scope).filter(isNameField).map(input => [ input, input.value ]));
+
+// The name fields the person typed in, by the form they were in and by each field then beside them.
+const namesBeside = new WeakMap();
+// Each name field's place at the last keystroke in it, { order, above }: when it was typed among them all, and the fields above it.
+const typedPlaces = new WeakMap();
+let namesTyped = 0;
+
+kpxcNewPassword.noteName = function(field) {
+    if (!mayHoldName(field)) {
+        return;
+    }
+
+    const inputs = kpxcForm.inputsOf(field.form ?? document);
+    typedPlaces.set(field, { order: ++namesTyped, above: new WeakSet(inputs.slice(0, inputs.indexOf(field))) });
+    for (const beside of [ field.form, ...inputs ].filter(Boolean)) {
+        namesBeside.set(beside, (namesBeside.get(beside) ?? new Set()).add(field));
+    }
+};
+
+// The name fields the person typed in, other than the one sent, in the form of any of these fields or beside it. The page may since
+// have removed, hidden or moved them.
+const otherNamesTyped = (name, ...fields) => fields.filter(Boolean).flatMap(field => [ field.form, field ]).filter(Boolean)
+    .flatMap(beside => Array.from(namesBeside.get(beside) ?? [])).filter(input => input !== name);
+
+// Whether a name field was below another as the person typed in it, wherever the page has put it since.
+const wasBelow = (input, other) => typedPlaces.get(input).above.has(other);
+const isBelow = (input, other) => Boolean(other.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+// Whether a name typed beside the one sent is still there to see, on the same side of it: on screen, scrolled away
+// before it, or, when the page has just disabled or covered the form, as seen at the last keystroke.
+const isStillThere = (input, name) => mayHoldName(input) && wasBelow(input, name) === isBelow(input, name) && (kpxcForm.isShown(input)
+    || (kpxcForm.wasSeen(input) && (!kpxcForm.isShown(name) || (kpxcForm.isScrolledAway(input) && !wasBelow(input, name)))));
+
+// Whether a name typed beside the one sent may be the login's own, which the page has since taken away: one typed later or placed
+// nearer the password. One typed earlier and placed before it was another step's, or a sign-in's under this sign-up.
+const isNameLost = (input, name) => !isStillThere(input, name)
+    && (typedPlaces.get(input).order > (typedPlaces.get(name)?.order ?? 0) || wasBelow(input, name));
+
+// Words in a field's names, labels and hints that mark it as a username.
+const USERNAME_WORDS = /user|log.?in|e.?mail|phone|mobile/i;
+
+kpxcNewPassword.isMarkedUsername = (input) => /\b(username|email|tel)\b/.test(autocompleteOf(input))
+    || [ 'email', 'tel' ].includes(input.getLowerCaseAttribute('type')) || USERNAME_WORDS.test(kpxcForm.namesOf(input).join(' '));
 
 const isSignUpForm = function(form) {
     if (!form) {
@@ -36,7 +96,10 @@ const isSignUpForm = function(form) {
  * sign-in; newField takes the new password, confirmField repeats it and currentField holds the old one.
  */
 kpxcNewPassword.formOf = function(field) {
-    const fields = kpxcNewPassword.passwordFields(field);
+    return readForm(kpxcNewPassword.passwordFields(field));
+};
+
+const readForm = function(fields) {
     if (fields.length === 0) {
         return { kind: 'login', fields: [] };
     }
@@ -58,6 +121,59 @@ kpxcNewPassword.formOf = function(field) {
     return { kind: 'login', fields, currentField: fields[0] };
 };
 
+/**
+ * What a form's password fields are for as the person sends it, as formOf says: read from those on screen, and only with none
+ * there from those the person last saw, which the page has scrolled away, covered or disabled. null when it can be read two ways:
+ * a field that was a password's is now something else, or one scrolled away would make it a password change.
+ */
+kpxcNewPassword.sentFormOf = function(scope) {
+    const inputs = kpxcForm.inputsOf(scope);
+    if (inputs.some(input => input.value && input.getLowerCaseAttribute('type') !== 'password' && isPasswordLike(input)
+        && !kpxcForm.isPasswordField(input) && kpxcForm.isShown(input))) {
+        return null;
+    }
+
+    const passwords = inputs.filter(input => kpxcForm.isPasswordField(input) && !kpxcCodeFields.isCodeField(input) && !isCardField(input));
+    const shown = passwords.filter(kpxcForm.isShown);
+    if (shown.length === 0) {
+        return readForm(passwords.filter(kpxcForm.wasSeen));
+    }
+
+    const form = readForm(shown);
+    const whole = readForm(passwords.filter(input => shown.includes(input) || (kpxcForm.isScrolledAway(input) && kpxcForm.wasSeen(input))));
+    return whole.kind === 'change' && form.kind !== 'change' ? null : form;
+};
+
+/**
+ * Whether what is sent is one login and not a sign-in and a sign-up side by side: no username sits among its passwords and no other
+ * login's password between its username and them, the page has taken away no name typed after its username or below it, unless its
+ * button says it signs in, and a password change has its old password, is not in a sign-up's form, has no text the person typed after it and no other name they typed.
+ */
+kpxcNewPassword.isOneLogin = function(scope, form, name, { signsIn = false } = {}) {
+    const inputs = kpxcForm.inputsOf(scope);
+    const counts = (input) => kpxcForm.isShown(input) || kpxcForm.wasSeen(input)
+        || Boolean(input.value) && (kpxcForm.namesGiven.has(input) || kpxcForm.chosenByPerson.has(input));
+    const places = [ form.currentField, form.newField, form.confirmField ].filter(Boolean).map(input => inputs.indexOf(input));
+    const first = Math.min(...places);
+    const last = Math.max(...places);
+    if (inputs.slice(first, last).some(input => mayHoldName(input) && counts(input))) {
+        return false;
+    }
+
+    const target = inputs.indexOf(form.currentField ?? form.newField);
+    if (name && inputs.slice(inputs.indexOf(name), target)
+        .some(input => isPasswordLike(input) && input !== form.newField && input !== form.confirmField && counts(input))) {
+        return false;
+    }
+
+    if (name && !(form.kind === 'login' && signsIn) && otherNamesTyped(name, name, form.currentField ?? form.newField).some(input => isNameLost(input, name))) {
+        return false;
+    }
+
+    return form.kind !== 'change' || (Boolean(form.currentField.value) && !isSignUpForm(form.currentField.form) && otherNamesTyped(name, form.currentField).length === 0
+        && !inputs.slice(last).some(input => isNameField(input) && input.value && kpxcForm.namesGiven.has(input)));
+};
+
 // Whether a field takes a new password, which keypaste's key icon offers to generate.
 kpxcNewPassword.isNewPasswordField = function(field) {
     if (field?.getLowerCaseAttribute('type') !== 'password') {
@@ -68,16 +184,13 @@ kpxcNewPassword.isNewPasswordField = function(field) {
     return form.kind !== 'login' && (field === form.newField || field === form.confirmField);
 };
 
-// The username a form sends with its password: the last visible text, email or tel field before the password that is not a code.
-kpxcNewPassword.usernameFor = function(passwordField) {
+// The username a form sends with its password: the last visible field before the password that may take one; with none visible as
+// the form is sent, the last the person saw.
+kpxcNewPassword.usernameFor = function(passwordField, { sent = false } = {}) {
     const scope = passwordField?.form ?? document;
-    const candidates = Array.from(scope.querySelectorAll('input'))
-        .filter(input => [ 'text', 'email', 'tel', 'username', null, undefined ].includes(input.getLowerCaseAttribute('type'))
-            && !input.disabled
-            && input.compareDocumentPosition(passwordField) & Node.DOCUMENT_POSITION_FOLLOWING
-            && !kpxcCodeFields.isCodeField(input)
-            && kpxcFields.isVisible(input));
-    return candidates.at(-1);
+    const candidates = !passwordField ? [] : kpxcForm.inputsOf(scope)
+        .filter(input => input.compareDocumentPosition(passwordField) & Node.DOCUMENT_POSITION_FOLLOWING && isNameField(input));
+    return candidates.filter(kpxcForm.isShown).at(-1) ?? (sent ? candidates.filter(kpxcForm.wasSeen).at(-1) : undefined);
 };
 
 // The rules a page states for a new password, which keypaste generates to: passwordrules, minlength, maxlength and pattern.

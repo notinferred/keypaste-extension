@@ -18,6 +18,7 @@ class SaveBar {
         this.shadowRoot = undefined;
         this.sight = undefined;
         this.hideTimer = undefined;
+        this.offering = false;
     }
 
     ensureContainer() {
@@ -81,6 +82,7 @@ class SaveBar {
     show({ text, detail = '', icon = 'key', buttons = [], status = false }) {
         this.ensureContainer();
         clearTimeout(this.hideTimer);
+        this.offering = false;
 
         const mark = createSymbol();
         mark.classList.add('kpxc-bar__mark');
@@ -121,6 +123,7 @@ class SaveBar {
 
     hide() {
         clearTimeout(this.hideTimer);
+        this.offering = false;
         this.sight?.stop();
         if (!this.container) {
             return;
@@ -142,11 +145,15 @@ class SaveBar {
         this.hideTimer = setTimeout(() => this.hide(), ms);
     }
 
-    // Asks the background for the tab's submitted login and offers it, once.
+    // Asks the background for the tab's submitted login and offers it, or takes down an offer the background no longer holds, whose
+    // buttons would save nothing.
     async offerSubmitted() {
         const offer = await sendMessage('take_save_offer');
         if (offer) {
             this.offerSave(offer);
+            this.offering = true;
+        } else if (this.offering) {
+            this.hide();
         }
     }
 
