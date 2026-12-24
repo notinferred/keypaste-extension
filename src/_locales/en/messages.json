@@ -239,13 +239,8 @@
         "message": "keypaste is locked",
         "description": "The page's list, and a pick, when every vault is locked."
     },
-    "loginListNewLogin": {
-        "message": "New login",
-        "description": "The page's list: brings keypaste forward to add a login."
-    },
     "loginListNoLogins": {
-        "message": "No logins for this site yet",
-        "description": "The page's list when no login matches the site."
+        "message": "No login saved here yet. Sign in, and keypaste saves it."
     },
     "loginListNotFilled": {
         "message": "Not filled. Denied or locked in keypaste.",

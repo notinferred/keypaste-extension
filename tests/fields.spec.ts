@@ -587,13 +587,13 @@ test('The login list names the site, counts its logins and shows each by its use
     await page.locator('#username').click();
     await expect.poll(() => listOpened(page)).toBe(1);
     const fill = message('fillHint');
-    expect(await listWords(page)).toEqual({ title: 'site.test2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [ message('loginListNewLogin'), '' ] });
+    expect(await listWords(page)).toEqual({ title: 'site.test2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [] });
 });
 
 test('Logins of one username are told apart by title, and by vault while several are open', async ({ page }) => {
     const [ entry ] = LOGINS.entries;
     const other = { ...entry, name: 'Other', uuid: 'f123456789abcdef0123456789abcdef' };
-    for (const [ vaults, details, foot ] of [ [ [ 'Personal', 'Personal' ], [ [ 'Site' ], [ 'Other' ] ], 'Personal' ], [ [ 'Personal', 'Work' ], [ [ 'Site', 'Personal' ], [ 'Other', 'Work' ] ], '' ] ] as const) {
+    for (const [ vaults, details, foot ] of [ [ [ 'Personal', 'Personal' ], [ [ 'Site' ], [ 'Other' ] ], 'Personal' ], [ [ 'Personal', 'Work' ], [ [ 'Site', 'Personal' ], [ 'Other', 'Work' ] ], undefined ] ] as const) {
         await loadSite(page, SIGN_IN, { list_logins: { ...LOGINS, entries: [ { ...entry, vault: vaults[0] }, { ...other, vault: vaults[1] } ] } });
         await page.locator('#username').click();
         await expect.poll(() => listOpened(page)).toBe(1);
@@ -619,7 +619,7 @@ test('On a page that shows only a password, the list says it fills the password,
     expect((await sentWith(page, 'fill_login'))[0][2]).toBe('password');
 });
 
-test('A code field\'s list says it fills a code, never a value, and offers no new login', async ({ page }) => {
+test('A code field\'s list says it fills a code, never a value', async ({ page }) => {
     await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, { list_logins: TWO_LOGINS, fill_totp: { state: 'done', totp: '482913' } });
     await page.locator('#code').click();
     await expect.poll(() => listOpened(page)).toBe(1);
@@ -632,14 +632,15 @@ test('A code field\'s list says it fills a code, never a value, and offers no ne
     expect(await sentWith(page, 'fill_login')).toEqual([]);
 });
 
-test('The arrow keys reach New login and Unlock, and Enter on a list with no login chosen is left to the page', async ({ page }) => {
-    await loadSite(page, SIGN_IN, { list_logins: LOGINS });
+test('Where no login is saved, the list says how one gets there and offers nothing to press', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { list_logins: { ...LOGINS, entries: [] } });
     await page.locator('#username').click();
-    await settle(page);
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
-    await expect.poll(() => sentWith(page, 'open_keypaste')).toEqual([ [ 'new-login', '' ] ]);
+    const list = page.locator('.kpxcAutocomplete-container--visible');
+    await expect(list).toContainText('No login saved here yet. Sign in, and keypaste saves it.');
+    await expect(list.locator('button, [role=button], [role=option]')).toHaveCount(0);
+});
 
+test('The arrow keys reach Unlock, and Enter on a list with no login chosen is left to the page', async ({ page }) => {
     await loadSite(page, SIGN_IN, { list_logins: { state: 'locked', site: 'site.test' } });
     await page.locator('#username').click();
     await settle(page);

@@ -222,25 +222,8 @@
     color: var(--kp-muted);
     display: flex;
     font-size: 12px;
-    gap: 12px;
     height: 32px;
-    padding: 0 12px 0 6px;
-}
-
-.kpxcAutocomplete-action {
-    align-items: center;
-    border-radius: 6px;
-    cursor: default;
-    display: flex;
-    flex: none;
-    gap: 8px;
-    height: 24px;
-    padding: 0 6px;
-}
-
-.kpxcAutocomplete-action.kpxcAutocomplete--chosen {
-    background-color: var(--kp-sel);
-    color: var(--kp-ink);
+    padding: 0 12px;
 }
 
 .kpxcAutocomplete-foot__vault {

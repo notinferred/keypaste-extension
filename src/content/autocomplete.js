@@ -255,12 +255,7 @@ class Autocomplete {
 
     drawFooter(row) {
         const footer = kpxcUI.createElement('div', 'kpxcAutocomplete-foot');
-        if (row.act) {
-            const action = kpxcUI.createElement('div', 'kpxcAutocomplete-action', { role: 'button', 'aria-label': row.text });
-            action.append(createIcon(row.icon), kpxcUI.createElement('span', '', {}, row.text));
-            footer.append(this.answering(action, action, row));
-        }
-        footer.append(kpxcUI.createElement('span', 'kpxcAutocomplete-foot__vault', {}, row.vaultName ?? ''));
+        footer.append(kpxcUI.createElement('span', 'kpxcAutocomplete-foot__vault', {}, row.vaultName));
         return footer;
     }
 

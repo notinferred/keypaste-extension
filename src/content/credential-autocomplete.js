@@ -47,7 +47,7 @@ const hasLeft = function(field) {
 
 /**
  * The list a click on keypaste's field icon opens: the site, its logins in every open vault by username and the vaults that are
- * locked, then New login. It holds no password; a pick asks keypaste for that one login and fills it.
+ * locked. It holds no password; a pick asks keypaste for that one login and fills it.
  */
 class CredentialAutocomplete extends Autocomplete {
     constructor() {
@@ -210,8 +210,9 @@ class CredentialAutocomplete extends Autocomplete {
             rows.push({ kind: 'note', text: tr('loginListNoLogins') });
         }
 
-        const vaultName = vaults.size === 1 ? [ ...vaults ][0] : '';
-        rows.push({ kind: 'footer', icon: 'plus', text: tr('loginListNewLogin'), act: 'new-login', vault: this.elements[0]?.vault ?? '', vaultName });
+        if (vaults.size === 1) {
+            rows.push({ kind: 'footer', vaultName: [ ...vaults ][0] });
+        }
         return rows;
     }
 
@@ -347,12 +348,6 @@ class CodeAutocomplete extends CredentialAutocomplete {
         const filled = await sendMessage('page_get_login_id');
         this.answer = answer;
         this.elements = [ ...(answer.entries ?? []) ].sort((a, b) => (b.uuid === filled) - (a.uuid === filled));
-    }
-
-    rows() {
-        // A login made here would have no code, so the footer only names the vault, and stands only when there is one to name.
-        return super.rows().map(row => (row.kind === 'footer' ? { kind: 'footer', vaultName: row.vaultName } : row))
-            .filter(row => row.kind !== 'footer' || row.vaultName);
     }
 
     async pick(uuid) {
