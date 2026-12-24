@@ -707,6 +707,18 @@ for (const [ what, [ above, name, below = '' ] ] of Object.entries(ASKED_NAMES))
     });
 }
 
+test('A typed address of a kind sites give for themselves is asked about by itself where the page has it', async ({ context }) => {
+    const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE('<p>info@site.test</p><p>Invited by sam@site.test</p>') } });
+    await r.tab.locator('#email').fill('info@site.test');
+    await r.tab.locator('#next').click();
+    await r.tab.waitForURL('**/password*');
+    await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+    await r.tab.locator('#pass').fill('made-up-1');
+    await r.tab.locator('#go').click();
+    await says(r, 'barSaveTitle');
+    await names(r, 'info@site.test');
+});
+
 test('Accounts a page offers are asked about beside another login of the site, and not when keypaste has one of them', async ({ context }) => {
     for (const [ logins, asks ] of [ [ [ 'old@site.test' ], true ], [ [ 'sam@site.test' ], false ] ] as const) {
         const page = await context.browser()!.newContext();

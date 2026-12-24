@@ -410,10 +410,18 @@ page.discardDraft = async function(tab, args = [], sender) {
 
 const isStepNamed = (sent, step) => step !== undefined && sent.foundName === step.username.toLowerCase();
 
+// An address a site gives for itself, which is no one's username.
+const SITE_ADDRESS = /^(support|help(desk)?|info|contact|service|sales|privacy|hello|no-?reply|admin|office|team|security|feedback|press|jobs|billing|legal|abuse)@/;
+
 // The accounts a password may be for, by the addresses its page shows above it: the one typed in the step before where the page's words
 // have it, and otherwise what they or its buttons name. Empty when they name none, which leaves the one typed.
 const namesAskedAbout = function({ said = [], offered = [] } = {}, step) {
-    return said.includes(step.username.toLowerCase()) ? [] : said.length > 0 ? said : offered;
+    if (said.includes(step.username.toLowerCase())) {
+        return [];
+    }
+
+    const [ people, choices ] = [ said, offered ].map(addresses => addresses.filter(address => !SITE_ADDRESS.test(address)));
+    return people.length > 0 ? people : choices;
 };
 
 /**

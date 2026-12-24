@@ -62,8 +62,6 @@ const SUCCESS = holding('success(fully)?', 'welcome', '(signed|logged) in');
 const NEWSLETTER = /subscri|newsletter/i;
 // A page that is not sure of the person, or knows them already, whatever else it shows.
 const CHECKS = holding('(it is|it[\'’]?s|this is|you are) (really )?you', 'security check', '(are|you[\'’]re) (a )?human', 'verify (your identity|it|that)', 'confirm your identity', 'already have an account');
-// An address a site gives for itself, which is no one's username.
-const SITE_ADDRESS = /^(support|help(desk)?|info|contact|service|sales|privacy|hello|no-?reply|admin|office|team|security|feedback|press|jobs|billing|legal|abuse)@/;
 const ADDRESS = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 
 // Marks a page puts on a refusal in any language.
@@ -204,8 +202,8 @@ kpxcAnswer.namedAddress = function() {
 };
 
 /**
- * The addresses the page shows above a password, in its words or fields, or else in its links and buttons, where the person chooses among
- * them. The background names the login by them when it asks whether to save it; none of them makes it save one without asking.
+ * The addresses the page shows above a password: said in its words or fields, and offered in its links and buttons, where the person
+ * chooses among them. The background names the login by them when it asks whether to save it; none of them makes it save one without asking.
  */
 kpxcAnswer.namesAbove = function(field) {
     const { roots, all } = readPage();
@@ -229,9 +227,7 @@ kpxcAnswer.namesAbove = function(field) {
         }
     }
     words.push(...all('input').filter(input => [ 'text', 'email' ].includes(input.type) && isAbove(input)).map(({ value }) => value));
-    const isPerson = (address) => !SITE_ADDRESS.test(address);
-    const [ said, offered ] = [ words, choices ].map(texts => addressesIn(texts).filter(isPerson));
-    return said.length > 0 ? { said } : { offered };
+    return { said: addressesIn(words), offered: addressesIn(choices) };
 };
 
 const noteLeaving = () => (kpxcAnswer.leavingAt = performance.now());
