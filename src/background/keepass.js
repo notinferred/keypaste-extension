@@ -68,7 +68,7 @@ keepass.ask = async function(kpAction, tab, messageData, triggerUnlock = false) 
 keepass.listLogins = async function(tab, args = []) {
     try {
         const [ url, submitUrl, topUrl, { askTrust = true, unlock = false } = {} ] = args;
-        const associated = unlock || await keepass.testAssociation(tab);
+        const associated = unlock || await keepass.testAssociation(tab, [ true ]);
         if (!associated || !unlock && !keepass.isConnected) {
             return { state: !keepass.isKeypasteAvailable ? 'disconnected' : keepass.isDatabaseClosed ? 'locked' : 'unpaired' };
         }
@@ -348,8 +348,13 @@ keepass.beginPairing = async function(tab, _args, sender) {
 };
 
 const endPairing = function() {
-    keepass.pairing?.end();
+    const pairing = keepass.pairing;
     keepass.pairing = null;
+    pairing?.end();
+    // A popup opened since the pairing began shows it from the status alone, so it is told to look again.
+    if (pairing?.started) {
+        browser.runtime.sendMessage({ action: 'pairing_ended' }).catch(() => {});
+    }
 };
 
 // Pairs with the key whose code the page shows and sends, and with no other.
@@ -372,7 +377,7 @@ keepass.associate = async function(tab, [ code ] = [], sender) {
         }
 
         await keepass.getDatabaseHash(tab);
-        if (keepass.isDatabaseClosed && keepass.isKeypasteAvailable && keepass.isKeypasteRunning) {
+        if (!isEnded() && keepass.isDatabaseClosed && keepass.isKeypasteAvailable && keepass.isKeypasteRunning) {
             await keepass.waitForUnlock(tab, pairing);
         }
 
@@ -530,6 +535,9 @@ keepass.testAssociation = async function(tab, args = []) {
     }
 };
 
+// How long keypaste has to answer a new connection.
+const KEY_EXCHANGE_TIMEOUT_MS = 1500;
+
 keepass.getDatabaseHash = async function(tab, args = []) {
     if (!keepass.isConnected && !keepass.keyExchange) {
         keepass.handleError(tab, kpErrors.TIMEOUT_OR_NOT_CONNECTED);
@@ -537,7 +545,7 @@ keepass.getDatabaseHash = async function(tab, args = []) {
     }
 
     // A request sealed before the key exchange has answered would go to keypaste with no key to open it.
-    if ((!keepass.serverPublicKey || !keepass.isConnected) && !await (keepass.keyExchange ?? keepass.changePublicKeys(tab))) {
+    if ((!keepass.serverPublicKey || !keepass.isConnected) && !await (keepass.keyExchange ?? keepass.changePublicKeys(tab, true, KEY_EXCHANGE_TIMEOUT_MS))) {
         return '';
     }
 
@@ -841,7 +849,7 @@ keepass.getCryptoKeys = function() {
 // Connection
 //--------------------------------------------------------------------------
 
-keepass.reconnect = async function(tab = null, connectionTimeout = 1500) {
+keepass.reconnect = async function(tab = null, connectionTimeout = KEY_EXCHANGE_TIMEOUT_MS) {
     const keyExchange = keepass.keyExchange = (async () => {
         await keepassClient.replaceNative();
         keepass.features = [];
@@ -862,6 +870,9 @@ keepass.reconnect = async function(tab = null, connectionTimeout = 1500) {
     const hash = await keepass.getDatabaseHash(tab, [ !!connectionTimeout, false, connectionTimeout ]);
     if (hash !== '') {
         keepass.clearErrorMessage(tab);
+    } else {
+        // The news of a lock can go down with the connection it was sent on.
+        page.clearPopupLogins();
     }
 
     await keepass.testAssociation(null, [ true ]);

@@ -7,7 +7,7 @@ const ASKED = [ { id: 'Chrome on laptop', created: 1 } ];
 
 /**
  * The whole background over a keypaste that speaks the sealed protocol. window.ask sends a message as a sender would, window.seen
- * holds each request keypaste got, window.hold names an action it answers only at window.release(), and storage writes land late, in order.
+ * holds each request keypaste got, window.hold names an action it answers only at window.release(), window.mute one it never answers, and storage writes land late, in order.
  */
 const startBackground = async (page: Page, { locked = false, paired = true } = {}) => {
     await page.route('https://background.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Background</title>' }));
@@ -44,6 +44,10 @@ const startBackground = async (page: Page, { locked = false, paired = true } = {
                 },
                 postMessage: (request: any) => {
                     const nonce = keepassClient.incrementedNonce(request.nonce);
+                    if (request.action === window.mute) {
+                        return;
+                    }
+
                     if (request.action === 'change-public-keys') {
                         client = nacl.util.decodeBase64(request.publicKey);
                         send({ action: request.action, publicKey: nacl.util.encodeBase64(server.publicKey), nonce, success: 'true' });
@@ -51,7 +55,7 @@ const startBackground = async (page: Page, { locked = false, paired = true } = {
                     }
 
                     const asked = JSON.parse(nacl.util.encodeUTF8(nacl.box.open(nacl.util.decodeBase64(request.message), nacl.util.decodeBase64(request.nonce), client, server.secretKey)));
-                    window.seen.push({ action: request.action, key: asked.key });
+                    window.seen.push({ action: request.action, key: asked.key, unlock: request.triggerUnlock === 'true' });
                     const answer = () => {
                         const reply = { hash: 'h1', id: asked.id ?? 'New pairing', entries: [], nonce, success: 'true' };
                         const box = nacl.box(nacl.util.decodeUTF8(JSON.stringify(reply)), nacl.util.decodeBase64(nonce), client, server.secretKey);
@@ -301,4 +305,84 @@ test('A website\'s content script learns no pairing\'s name from any status', as
         await window.ask('get_connected_database', SITE), await window.ask('reconnect', SITE) ]), SITE);
     expect(said).toContain('"associated":true');
     expect(said).not.toContain('Chrome on laptop');
+});
+
+test('Cancel while a pairing waits for its connection asks for no unlock after it', async ({ page }) => {
+    await startBackground(page, { locked: true, paired: false });
+    for (let after = 0; after <= 40; after += 4) {
+        const result = await page.evaluate(async ({ OWN, after }) => {
+            const { code } = await window.ask('begin_pairing', OWN);
+            keepass.reconnect();
+            const pairing = window.ask('associate', OWN, [ code ]);
+            await new Promise(resolve => setTimeout(resolve, after));
+            const before = window.seen.length;
+            keepass.cancelWaiting(OWN.tab);
+            const answer = await pairing;
+            await keepass.endingWaits;
+            await new Promise(resolve => setTimeout(resolve, 100));
+            return { answer, unlocks: window.seen.slice(before).filter((request: any) => request.unlock).length, waits: keepass.unlockWaits };
+        }, { OWN, after });
+        expect(result, `${after} ms in`).toEqual({ answer: 0, unlocks: 0, waits: 0 });
+    }
+});
+
+for (const mute of [ 'change-public-keys', 'get-databasehash', 'test-associate' ]) {
+    test(`A keypaste that never answers ${mute} hangs no status, list or code`, async ({ page }) => {
+        await startBackground(page);
+        const hung = await page.evaluate(async ({ OWN, SITE, mute }) => {
+            window.mute = mute;
+            const hung: string[] = [];
+            const ends = (what: string, asked: Promise<unknown>) => Promise.race([ asked.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 5000)) ])
+                .then(ended => ended || hung.push(what));
+            // The list first, while the connection still counts as open.
+            await ends('list', window.ask('list_logins', SITE, [ '', {} ]));
+            await ends('reconnect', keepass.reconnect());
+            await ends('list again', window.ask('list_logins', SITE, [ '', {} ]));
+            await ends('status', window.ask('get_status', OWN));
+            await ends('setup', window.ask('get_setup_status', OWN));
+            await ends('code', window.ask('begin_pairing', OWN));
+            return hung;
+        }, { OWN, SITE, mute });
+        expect(hung).toEqual([]);
+    });
+}
+
+test('A reconnect that finds keypaste locked tells the popup its logins may no longer be shown, and one that finds it open does not', async ({ page }) => {
+    await startBackground(page);
+    // The background's own start clears once too.
+    await held(page);
+    const told = await page.evaluate(async () => {
+        const told: string[][] = [];
+        for (const locked of [ false, true ]) {
+            const said: string[] = [];
+            browser.runtime.sendMessage = async ({ action }: { action: string }) => said.push(action);
+            const reconnecting = keepass.reconnect();
+            window.locked = locked;
+            await reconnecting;
+            told.push(said);
+        }
+        return told;
+    });
+    expect(told).toEqual([ [], [ 'logins_cleared' ] ]);
+});
+
+test('While keypaste asks about a pairing its code is in the status of the extension\'s own pages alone, and its end is told without it', async ({ page }) => {
+    await startBackground(page, { paired: false });
+    const result = await page.evaluate(async ({ OWN, SITE }) => {
+        const POPUP = { url: browser.runtime.getURL('popups/popup.html') };
+        const told: object[] = [];
+        window.hold = 'associate';
+        const { code } = await window.ask('begin_pairing', OWN);
+        const pairing = window.ask('associate', OWN, [ code ]);
+        await window.until(() => window.release);
+        browser.runtime.sendMessage = async (message: object) => told.push(message);
+        const status = (sender: object, args?: unknown[]) => Promise.race([ window.ask('get_status', sender, args), new Promise(resolve => setTimeout(() => resolve('hung'), 2000)) ]);
+        const own = [ await status(POPUP, [ true ]), await status(POPUP), await status(OWN) ].map((answer: any) => answer.pairing?.code === code);
+        const others = JSON.stringify([ await status(SITE, [ true ]), await status(SITE), await status({ ...SITE, url: 'https://chrome-extension://test/' }), await status({ ...SITE, url: undefined }) ]);
+        window.release();
+        await pairing;
+        return { own, leaked: others.includes(code) || others.includes('pairing'), others, told, after: 'pairing' in (await status(POPUP) as object) };
+    }, { OWN, SITE });
+    expect(result.others).not.toContain('hung');
+    expect(result).toMatchObject({ own: [ true, true, true ], leaked: false, told: [ { action: 'pairing_ended' } ], after: false });
 });
