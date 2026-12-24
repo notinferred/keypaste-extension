@@ -943,3 +943,26 @@ test('The shortcut in a code or new-password field keypaste drew no icon in open
     await askByShortcut(page, 'fresh');
     await expect(openedList(page)).toContainText(message('generatorOfferTitle'));
 });
+
+// A tab opened in the background, as the content scripts see it until the person shows it.
+const setHidden = (page: Page, hidden: boolean) => page.evaluate(hidden => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+const OBSERVING = { load_settings: { showLoginFormIcon: true, showNotifications: true, useObserver: true, autoSubmit: false } };
+const iconFields = (page: Page) => page.evaluate(() => kpxcUsernameIcons.icons.map(icon => icon.inputField.id));
+
+test('A sign-in a page draws while its tab is in the background gets its icon when the tab is shown', async ({ page }) => {
+    await loadSite(page, `<form><input id="news" type="email" ${FIELD}></form><div id="app"></div>`, { ...CHANGES_FILL, ...OBSERVING });
+    await setHidden(page, true);
+    await page.evaluate(body => (document.getElementById('app').innerHTML = body), SIGN_IN);
+    await afterAnswers(page);
+    expect(await iconFields(page)).toEqual([]);
+
+    await setHidden(page, false);
+    await expect.poll(() => iconFields(page)).toEqual([ 'username' ]);
+    await setHidden(page, true);
+    await setHidden(page, false);
+    await afterAnswers(page);
+    expect(await iconFields(page)).toEqual([ 'username' ]);
+});
