@@ -728,6 +728,15 @@ for (const [ order, names ] of [ [ 'last', { user: 'dana', u2: 'sam' } ], [ 'fir
     expect(r.received.join()).not.toContain('dana');
 });
 
+for (const type of [ 'number', 'url', 'search' ]) test(`A sign-up whose name, typed in a ${type} field, the page hides is not sent with another name`, async ({ page }) => {
+    await loadSite(page, inForm(`${NAME}<div id="one">${JOIN_NAME.replace('<input', `<input type="${type}"`)}</div>${JOIN_PASSWORDS}<button id="go">Continue</button>`));
+    await fillAll(page, { user: 'dana', u2: '1234' });
+    await page.evaluate(NAME_HIDDEN.hidden);
+    await fillAll(page, { p2: 'sam-new', p3: 'sam-new' });
+    await page.locator('#go').click();
+    expect(await sent(page)).toEqual([]);
+});
+
 test('A sign-in whose button says so is sent though the page has hidden another name typed in it', async ({ page }) => {
     const form = inForm(`${NAME}<div id="one">${JOIN_NAME}</div>${PASS}<button id="go">Log in</button><button>Continue</button>`);
     const sends = { click: () => page.locator('#go').click(), Enter: () => page.locator('#pass').press('Enter') };
