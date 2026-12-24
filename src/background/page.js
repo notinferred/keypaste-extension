@@ -645,15 +645,17 @@ page.removeNeverSite = async function(tab, args = []) {
     return true;
 };
 
-// Suffixes under which each name is a site of its own: country codes' second levels such as co.uk, and shared hosts.
+// Suffixes under which each name is a site of its own: country codes' second levels such as co.uk, shared hosts,
+// and longer registry endings.
 const SECOND_LEVELS = new Set([ 'ac', 'co', 'com', 'edu', 'gov', 'net', 'org', 'ne', 'or', 'go', 'gob', 'mil' ]);
-const SHARED_HOSTS = [ 'github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'blogspot.com',
-    'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'web.app', 'firebaseapp.com', 's3.amazonaws.com' ];
+const SHARED_SUFFIXES = [ 'github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'blogspot.com',
+    'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'web.app', 'firebaseapp.com', 's3.amazonaws.com',
+    'geek.nz', 'school.nz', 'maori.nz', 'asso.fr', 'info.pl', 'tokyo.jp', 'firm.in', 'police.uk', 'blog.br', 'store.ro' ];
 
 /**
  * A host's registrable domain, such as example.com for login.example.com, shop.co.uk for www.shop.co.uk and alice.github.io
  * for itself. The extension bundles no public suffix list, so this knows two-letter country codes' common second levels and
- * the shared hosts above; an address or a single-label host stays as it is.
+ * the shared suffixes above; an address or a single-label host stays as it is.
  */
 const registrableDomain = function(host = '') {
     const name = host.toLowerCase().replace(/\.$/, '');
@@ -662,7 +664,7 @@ const registrableDomain = function(host = '') {
     }
 
     const labels = name.split('.');
-    const shared = SHARED_HOSTS.find(suffix => name.endsWith(`.${suffix}`));
+    const shared = SHARED_SUFFIXES.find(suffix => name.endsWith(`.${suffix}`));
     if (shared) {
         return labels.slice(-(shared.split('.').length + 1)).join('.');
     }
@@ -680,7 +682,7 @@ const siteOf = function(url) {
     const site = registrableDomain(hostOf(url));
     const labels = site.split('.');
     if (labels.length < 2 || /^[\d.]+$/.test(site) || site.includes(':')
-        || SHARED_HOSTS.some(suffix => suffix === site || suffix.endsWith(`.${site}`)) || labels[0] === 'blogspot'
+        || SHARED_SUFFIXES.some(suffix => suffix === site || suffix.endsWith(`.${site}`)) || labels[0] === 'blogspot'
         || (labels.length === 2 && labels[1].length === 2 && labels[0].length <= 3)) {
         return null;
     }

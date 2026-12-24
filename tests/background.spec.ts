@@ -263,6 +263,7 @@ test('An unanswered offer is given to five pages at most, and then its login is 
     expect(result).toEqual({ given: [ true, true, true, true, true, false ], held: false });
 });
 
+const REGISTRY_ENDINGS = [ 'geek.nz', 'school.nz', 'maori.nz', 'asso.fr', 'info.pl', 'tokyo.jp', 'firm.in', 'police.uk', 'blog.br', 'store.ro' ];
 test('A login is kept only on https addresses of its own site, and on its exact origin where the site can\'t be told', async ({ page }) => {
     const kept = (from: string, to: string) => page.evaluate(async ({ from, to, TAB }) => {
         const tab = { ...TAB, url: from };
@@ -283,6 +284,7 @@ test('A login is kept only on https addresses of its own site, and on its exact 
         [ 'https://example.com/', 'https://a.b.example.com:8443/' ],
         [ 'https://login.shop.co.uk/', 'https://www.shop.co.uk/' ],
         [ 'https://a.alice.github.io/', 'https://alice.github.io/' ],
+        ...REGISTRY_ENDINGS.map(ending => [ `https://login.alice.${ending}/`, `https://alice.${ending}/` ]),
         [ 'http://localhost:3000/', 'http://localhost:3000/next' ],
         [ 'https://192.0.2.1/', 'https://192.0.2.1/next' ],
         [ 'https://alice.me.uk/', 'https://alice.me.uk/next' ],
@@ -310,6 +312,7 @@ test('A login is kept only on https addresses of its own site, and on its exact 
         [ 'https://alice.blogspot.co.uk/', 'https://sam.blogspot.co.uk/' ],
         [ 'https://alice.me.uk/', 'https://sam.me.uk/' ],
         [ 'https://alice.co.uk/', 'https://sam.co.uk/' ],
+        ...REGISTRY_ENDINGS.flatMap(ending => [ [ `https://alice.${ending}/`, `https://sam.${ending}/` ], [ `https://alice.${ending}/`, `https://${ending}/` ] ]),
         [ 'https://accounts.example.com/', 'about:blank' ],
     ]) {
         expect(await kept(from, to), `${from} to ${to}`).toEqual([ false, false ]);
