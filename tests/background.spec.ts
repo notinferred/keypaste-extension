@@ -1287,7 +1287,7 @@ test('Whatever a page answers, keypaste saves by itself only a login that needs 
 
     expect(await answered({})).toEqual([ 'done', 1, false ]);
     expect(await answered({ username: '' })).toEqual(refused);
-    expect(await answered({ foundName: true })).toEqual(refused);
+    expect(await answered({ foundName: '' })).toEqual(refused);
     expect(await answered({ kind: 'change' })).toEqual(refused);
     expect(await answered({ unsent: true })).toEqual(refused);
     expect(await answered({ asked: true })).toEqual(refused);

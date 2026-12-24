@@ -38,20 +38,18 @@ const startingWith = (...words) => new RegExp(`^(${words.join('|')})(?![\\p{L}])
 const holding = (...words) => new RegExp(`(?<![\\p{L}])(${words.join('|')})(?![\\p{L}])`, 'iu');
 const only = (...words) => new RegExp(`^(${words.join('|')})[.!]?$`, 'iu');
 
-const SIGN_OUT = only('(sign|log)[ -]?(out|off)( .{1,40})?', 'abmelden', 'ausloggen', 'cerrar sesión', 'salir', '(se )?déconnecter', 'déconnexion',
-    'esci', 'disconnetti(ti)?', 'sair', '(terminar|encerrar) sessão', 'uitloggen', 'afmelden', 'wyloguj( się)?', 'logga ut', 'log(g)? (ud|ut)',
-    'выйти', 'выход', 'çıkış( yap)?', 'ログアウト', 'サインアウト', '로그아웃', '退出(登录)?', '登出');
+// Not the words that also say to leave or exit, such as "Salir", which a page that refused the login may show.
+const SIGN_OUT = only('(sign|log)[ -]?(out|off)( .{1,40})?', 'abmelden', 'ausloggen', 'cerrar sesión', '(se )?déconnecter', 'déconnexion',
+    'disconnetti(ti)?', '(terminar|encerrar) sessão', 'uitloggen', 'wyloguj( się)?', 'logga ut', 'log(g)? (ud|ut)', 'ログアウト', 'サインアウト', '로그아웃', '退出登录', '登出');
 const SIGN_OUT_ADDRESS = /[/_.-](sign|log)[-_]?(out|off)(?![a-z])/i;
 const SIGN_IN = startingWith('((back|return|go) to |please )?(sign|log)[ -]?(in|on)(?! (activity|history|and|&|alerts|settings))', 'sign[ -]?up', 'register', 'create (an |your )?account',
     'forgot(ten)? (your |my )?password', 'anmelden', 'einloggen', 'registrieren', 'iniciar sesión', 'acceder', 'registrarse', '(se )?connecter', 'connexion', 's[\'’]inscrire',
     'accedi', 'registrati', 'entrar', 'iniciar sessão', 'inloggen', 'aanmelden', 'zaloguj', 'logga in', 'log(g)? (ind|inn)', 'войти', 'giriş', 'ログイン', 'サインイン', '로그인', '登录', '登入');
 const SIGN_IN_ADDRESS = /[/_.-](sign|log)[-_]?(in|on)(?![a-z])/i;
-// What comes before a username on a page that greets the person.
-const GREETING = 'hi|hello|hey|welcome( back)?|(signed|logged) in as|hallo|willkommen( zurück)?|angemeldet als|hola|bienvenid[oa]|bonjour|bienvenue|ciao|benvenut[oa]|olá|bem-vind[oa]|welkom|witaj|привет';
-const GREETED = new RegExp(`^(${GREETING})[,:]? |^@`, 'iu');
-// What a site says once it took a sign-up.
-const SIGNED_UP = holding('(check|verify|confirm) your (e-?mail|inbox)( address)?', 'account (has been |was |is )?created', 'konto (wurde )?(erstellt|angelegt)', 'cuenta creada',
+// What a site says once it took a sign-up, but not when it asks for what was typed to be put right, as "Check your email address" does.
+const SIGNED_UP = holding('(check|verify|confirm) your (e-?mail|inbox)(?! (address|is)|,? (and|or|&) )', 'account (has been |was |is )?created', 'konto (wurde )?(erstellt|angelegt)', 'cuenta creada',
     'compte (a été )?créé', 'account creato', 'conta criada');
+const CORRECTS = holding('mis-?spel(t|led|ling)s?', 'mis-?typed', 'typos?', '(is|are) correct', 'spelling');
 
 const REFUSAL = holding('incorrect', 'invalid', 'wrong', 'fail(ed|ure)?', 'error', 'denied', 'expired', 'unsuccessful', 'locked', 'blocked', 'suspended', 'disabled', 'try again', 'too many',
     'no (such )?(account|user)', 'not (correct|found|match|recogni[sz]ed|registered|valid)', 'doesn[\'’]t (match|exist)', '(cannot|can[\'’]t|couldn[\'’]t|unable to) (find|log|sign|verify)', 'already (exists|in use|registered|taken|used)', 'falsch(es|er|e)?', 'ungültig(es|er|e)?', 'gesperrt', 'incorrect[oa]s?', 'incorrecte?', 'inválid[oa]s?', 'invalide',
@@ -69,13 +67,13 @@ const ADDRESS = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 // Marks a page puts on a refusal in any language.
 const REFUSAL_MARKS = '[role=alert], [role=alertdialog], [aria-invalid=true], [class*=error i], [id*=error i], [class*=invalid i], [class*=alert-danger i]';
 const CONTROLS = 'a, button, summary, [role=button], [role=link], [role=menuitem], input[type=submit], input[type=button]';
+// What a page offers several names in.
+const CHOICES = 'select, input[type=radio], [role=option], [role=radio], [role=listbox]';
 
 // A page with less to say than this has nothing but its refusal to be read for, or nothing but that it is busy.
 const SHORT_PAGE_CHARS = 300;
 // Sign lines and labels are short; a longer one is prose.
 const SIGN_CHARS = 80;
-// Shorter names turn up on a page by chance.
-const NAME_CHARS = 4;
 // Less of a sign than this in view, as of one clipped to a pixel for screen readers alone, is not shown.
 const SEEN_PX = 4;
 // A frame of another site smaller than this has no room for a form.
@@ -89,6 +87,8 @@ const isDrawn = (element) => {
     const { width, height } = element.getBoundingClientRect();
     return width > 0 && height > 0 && getComputedStyle(element).visibility === 'visible' && !kpxcForm.isFaded(element);
 };
+
+kpxcAnswer.isDrawn = isDrawn;
 
 const shadowRootOf = function(element) {
     try {
@@ -140,12 +140,6 @@ const isInReach = function(element) {
     return right - left >= SEEN_PX && bottom - top >= SEEN_PX && (view === window || isInReach(view.frameElement));
 };
 
-// Whether a line is the whole username alone or a greeting to it, since any other sentence with it may be a refusal, as "No account for dana" is.
-const namesPerson = function(line, username) {
-    const name = line.replace(GREETED, '').replace(/[.!]$/, '');
-    return username.length >= NAME_CHARS && (username.includes('@') ? name.toLowerCase() === username.toLowerCase() : name === username);
-};
-
 // Whether the line of a way to sign out has words that are neither the username nor another control's, which may name someone else.
 const isBesideOther = function(control, username) {
     const { parentElement: parent } = control;
@@ -155,43 +149,57 @@ const isBesideOther = function(control, username) {
     return /\p{L}/u.test(rest) && !(username && rest.includes(username));
 };
 
-// The element that shows a line, which for one without an address is no control, as a link says Contact on a site where that is a username.
-const showsLine = ({ all }, line, isShown) => all('body *').concat(all(':not(html, body, body *)'))
-    .some(element => element.textContent.length <= SIGN_CHARS * 2 && element.innerText?.trim() === line && isShown(element)
-        && (line.includes('@') || !(element.closest(CONTROLS) || element.querySelector(CONTROLS))));
+// The words on a page that say the site took a sign-up, outside links and buttons.
+const signUpWords = ({ all, lines }, isShown) => (lines.some(line => CORRECTS.test(line)) ? [] : lines.filter(line => line.length <= SIGN_CHARS && SIGNED_UP.test(line)))
+    .filter(line => all('*').some(element => element.textContent.length <= SIGN_CHARS * 2 && element.innerText?.trim() === line && isShown(element)
+        && !element.closest(CONTROLS) && !element.querySelector(CONTROLS)));
 
 /**
- * The signs on a page that the person is signed in, each by its words: a control to sign out, the username they sent, and after a
- * sign-up what a site says once it took one. isShown says which elements count as shown.
+ * The signs on a page that the person is signed in, each by its words: a control to sign out, and after a sign-up what a site says once
+ * it took one. isShown says which elements count as shown.
  */
-const signsOn = function(page, { username = '', kind = '' }, isShown) {
-    const isSign = (line) => line.length <= SIGN_CHARS && (namesPerson(line, username) || (kind === 'new' && SIGNED_UP.test(line)));
-    return [ ...page.all(CONTROLS).filter(control => signsOut(control) && isShown(control)).map(control => labelOf(control) || addressOf(control)),
-        ...page.lines.filter(line => isSign(line) && showsLine(page, line, isShown)) ].map(sign => sign.toLowerCase().slice(0, SIGN_CHARS));
-};
+const signsOn = (page, kind, isShown) => [ ...page.all(CONTROLS).filter(control => signsOut(control) && isShown(control)).map(control => labelOf(control) || addressOf(control)),
+    ...(kind === 'new' ? signUpWords(page, isShown) : []) ].map(sign => sign.toLowerCase().slice(0, SIGN_CHARS));
+
+const addressesIn = (texts) => [ ...new Set(texts.flatMap(text => text.match(ADDRESS) ?? []).map(address => address.toLowerCase())) ];
 
 // Whether a page with a way to sign out shows someone else signed in: another address than the one sent, or other words beside it.
 const showsOther = function({ all, lines }, username = '') {
     const controls = all(CONTROLS).filter(isDrawn);
     const waysOut = controls.filter(signsOut);
-    const addresses = [ ...lines, ...controls.map(labelOf) ].flatMap(text => text.match(ADDRESS) ?? []);
-    return waysOut.length > 0 && (addresses.some(address => address.toLowerCase() !== username.toLowerCase()) || waysOut.some(control => isBesideOther(control, username)));
+    const addresses = addressesIn([ ...lines, ...controls.map(labelOf) ]);
+    return waysOut.length > 0 && (addresses.some(address => address !== username.toLowerCase()) || waysOut.some(control => isBesideOther(control, username)));
 };
 
 // Notes the page a login is sent from, to tell it from what the site shows next, and answers the signs it already had, which prove nothing.
-kpxcAnswer.waitFor = function({ field, scope, button, username, kind }) {
+kpxcAnswer.waitFor = function({ field, scope, button, kind }) {
     const page = readPage();
     kpxcAnswer.sent = { field, scope, button, lines: new Set(page.lines), marks: new Map(page.all(REFUSAL_MARKS).map(mark => [ mark, mark.textContent ])),
-        signs: [ ...new Set(signsOn(page, { username, kind }, isDrawn)) ] };
+        signs: [ ...new Set(signsOn(page, kind, isDrawn)) ] };
     kpxcAnswer.carriedOn = false;
     kpxcAnswer.codeGiven = false;
     kpxcAnswer.watchLeaving();
     return kpxcAnswer.sent.signs;
 };
 
-// The words with a letter on the page the login was sent from, which tell the background whether it named the username of the step before.
-kpxcAnswer.wordsSent = () => [ ...new Set([ ...kpxcAnswer.sent.lines ].filter(line => line.length <= SIGN_CHARS).flatMap(line => line.split(/[\s,;:()<>"“”]+/))) ]
-    .slice(0, 200);
+/**
+ * The one address the page names as the username a password is for, which the background holds against the one typed in a step before.
+ * None when it shows another, offers a choice, or shows it only in a link or button, which may lead to another account.
+ */
+kpxcAnswer.namedAddress = function() {
+    const { all, lines } = readPage();
+    const controls = all(CONTROLS).filter(isDrawn);
+    const inputs = all('input').filter(input => [ 'text', 'email' ].includes(input.type) && isDrawn(input));
+    const addresses = addressesIn([ ...lines, ...inputs.map(input => input.value), ...controls.map(labelOf) ]);
+    const holds = (text) => text.toLowerCase().includes(addresses[0]);
+    if (addresses.length !== 1 || controls.some(control => holds(`${labelOf(control)} ${control.textContent}`)) || all(CHOICES).some(isDrawn)) {
+        return '';
+    }
+
+    const isNamed = inputs.some(input => holds(input.value))
+        || all('*').some(element => element.textContent.length <= SIGN_CHARS * 2 && holds(element.textContent) && isInReach(element));
+    return isNamed ? addresses[0] : '';
+};
 
 const noteLeaving = () => (kpxcAnswer.leavingAt = performance.now());
 
@@ -255,7 +263,7 @@ kpxcAnswer.read = function({ username, kind, signs: signsBefore = [] } = {}) {
     const isUnseen = (frame) => frame.contentDocument === null && isDrawn(frame) && frame.clientWidth >= FRAME_FORM_PX.width && frame.clientHeight >= FRAME_FORM_PX.height;
     const before = [ ...signsBefore, ...(sent?.signs ?? []) ];
     const isClear = !all('iframe, frame').some(isUnseen) && !showsOther(page, username)
-        && signsOn(page, { username, kind }, isInReach).some(sign => !before.includes(sign));
+        && signsOn(page, kind, isInReach).some(sign => !before.includes(sign));
     return isClear ? Step.SIGNED_IN : Step.UNCLEAR;
 };
 

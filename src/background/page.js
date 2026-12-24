@@ -436,10 +436,10 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         url: url,
         submitUrl: sent.submitUrl ?? '',
         username: username || (step?.username ?? ''),
-        // Whether the username is the person's: typed or filled by keypaste here, or in the step before and named again by the page, and
-        // not one the page put there.
-        nameGiven: username ? !sent.foundName || username.toLowerCase() === step?.username.toLowerCase()
-            : Array.isArray(sent.words) && sent.words.some(word => word.replace(/\.$/, '') === step?.username),
+        // Whether the username is the person's: typed or filled by keypaste in sight, or in the step before and the one address the page
+        // names, which foundName gives.
+        nameGiven: sent.foundName === undefined || (step !== undefined && sent.foundName === step.username.toLowerCase()
+            && [ '', sent.foundName ].includes(username.toLowerCase())),
         password: String(sent.password),
         kind: sent.kind,
         signs: Array.isArray(sent.signs) ? sent.signs.map(String) : [],

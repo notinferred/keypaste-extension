@@ -414,6 +414,9 @@ const WELCOME_TO = '<h1>Welcome to Shop</h1><p>Offers today</p>';
 const UNCLEAR = {
     'a locked account': '<h1>Your account has been locked</h1><p>Contact support to unlock it.</p>',
     'no account of that name': '<h1>No account for dana</h1><a href="/">Back</a>',
+    'the username': '<h1>Home</h1><p>dana</p>',
+    'a greeting to the username': '<h1>Hello, dana!</h1>',
+    'a button that also says to leave': '<h1>Los datos no coinciden</h1><button>Salir</button>',
     'the username in a sentence': '<p>We couldn\'t find dana.</p><p>Check the spelling.</p>',
     'a refusal in another language': '<h1>Falsches Kennwort</h1><a href="/">Zurück</a>',
     'a refusal beside a way out': `<p>Incorrect password</p>${SIGN_OUT}`,
@@ -438,7 +441,6 @@ const UNCLEAR = {
     'a way out off the screen': `<nav style="position:fixed;left:-400px;width:300px">${SIGN_OUT}</nav><h1>Shop</h1>`,
     'a way out in a closed menu': `<nav style="height:0;overflow:hidden">${SIGN_OUT}</nav><h1>Shop</h1>`,
     'a way out clipped to a pixel': `<div style="position:absolute;width:1px;height:1px;overflow:hidden">${SIGN_OUT}</div><h1>Shop</h1>`,
-    'the username in a closed menu': '<nav style="height:0;overflow:hidden"><p>dana</p></nav><h1>Shop</h1>',
 };
 for (const [ what, body ] of Object.entries(UNCLEAR)) {
     test(`A page that shows ${what} gives no clear sign, so the login is asked about`, async ({ context }) => {
@@ -451,9 +453,8 @@ for (const [ what, body ] of Object.entries(UNCLEAR)) {
 const SIGNS = {
     'a way to sign out in another language': '<h1>Übersicht</h1><button>Abmelden</button>',
     'a way to sign out by its address': '<h1>Home</h1><a href="/logout"><svg width="24" height="24"></svg></a>',
+    'a way out by the address of a button that says to leave': '<h1>Inicio</h1><a href="/logout">Salir</a>',
     'a way to sign out in a shadow root': `<h1>Home</h1>${inShadow('<button>Log out</button>')}`,
-    'the username': '<h1>Home</h1><p>dana</p>',
-    'a greeting to the username': '<h1>Hello, dana!</h1>',
     'a way out below the screen': `<h1>Home</h1><div style="height:3000px"></div>${SIGN_OUT}`,
     'a way out beside other links': `<nav><a href="/orders">Orders</a> ${SIGN_OUT}</nav><h1>Home</h1>`,
     'a way out and builds that failed': `<h1>Builds</h1><p>3 failed builds</p>${'<p>Nightly build of the main branch, finished in two minutes.</p>'.repeat(8)}${SIGN_OUT}`,
@@ -469,14 +470,14 @@ for (const [ what, body ] of Object.entries(SIGNS)) {
 }
 
 test('What the page with the form already showed is no sign on the page after it', async ({ context }) => {
-    const header = '<p>dana</p>';
+    const header = SIGN_OUT;
     const r = await run(context, header + FORM, { [`${HOME}/welcome`]: { body: `${header}<h1>Offers</h1>` } });
     await says(r, 'barSaveTitle');
     expect(await written(r)).toEqual([]);
 });
 
 const CREATE = signIn('/welcome', '<button id="go">Create account</button>');
-for (const words of [ 'Check your email', 'Please verify your email address', 'Your account has been created' ]) {
+for (const words of [ 'Check your email', 'Please verify your email', 'Your account has been created' ]) {
     test(`"${words}" is a clear sign after a sign-up, and none after a sign-in`, async ({ context }) => {
         const pages = { [`${HOME}/welcome`]: { body: `<h1>${words}</h1><p>See you soon.</p>` }, [`${HOME}/in`]: { body: FORM } };
         const r = await begin(context, CREATE, pages);
@@ -494,21 +495,15 @@ for (const words of [ 'Check your email', 'Please verify your email address', 'Y
 const NOT_TAKEN = {
     'a greeting': '<h1>Welcome back!</h1><p>We are open by invitation only for now.</p>',
     'a greeting to a site not open there': '<p>Hi, we are not in your country yet.</p>',
+    'a check of the address': '<h1>Please check your email address</h1>',
+    'a check of the address and password': '<h1>Check your email and password</h1>',
+    'a check of the address\'s spelling': '<h1>Check your email</h1><p>It looks misspelt.</p>',
+    'a check that the address is right': '<h1>Check your email is correct</h1>',
     'word that they already have an account': '<h1>Check your email</h1><p>It looks like you already have an account with us.</p>',
 };
 for (const [ what, body ] of Object.entries(NOT_TAKEN)) {
     test(`A sign-up answered with ${what} is asked about`, async ({ context }) => {
         const r = await run(context, CREATE, { [`${HOME}/welcome`]: { body } });
-        await says(r, 'barSaveTitle');
-        expect(await written(r)).toEqual([]);
-    });
-}
-
-for (const [ name, label ] of [ [ 'contact@site.test', 'Contact' ], [ 'support', 'support' ] ]) {
-    test(`A link that says ${label} is no sign that ${name} is signed in`, async ({ context }) => {
-        const r = await begin(context, FORM, { [`${HOME}/welcome`]: { body: `<h1>We will be back soon</h1><footer><a href="/c">${label}</a></footer>` } });
-        await r.typeIn(name);
-        await r.tab.locator('#go').click();
         await says(r, 'barSaveTitle');
         expect(await written(r)).toEqual([]);
     });
@@ -553,7 +548,7 @@ const LEFT = {
         document.getElementById('go').addEventListener('click', () => setTimeout(() => (said.textContent = 'Nope'), 200))</script>`, (r: Run) => r.tab.keyboard.press('Escape') ],
     'goes back within the page': [ `<script>history.pushState(1, '', '/#in'); addEventListener('popstate', () => { ${replaceMain(WELCOME_TO)} })</script>${inPlace('document.getElementById("main").insertAdjacentHTML("beforeend", "<p role=alert>Nope</p>");')}`,
         (r: Run) => r.tab.evaluate(() => history.back()) ],
-    'cancels the code it asks for': [ inPlace(replaceMain(`<p>Enter the code</p><input autocomplete="one-time-code" ${F}><button id="cancel" onclick="document.getElementById('main').innerHTML = '<p>dana</p>'">Cancel</button>`)),
+    'cancels the code it asks for': [ inPlace(replaceMain(`<p>Enter the code</p><input autocomplete="one-time-code" ${F}><button id="cancel" onclick="document.getElementById('main').innerHTML = '<button>Sign out</button>'">Cancel</button>`)),
         (r: Run) => r.tab.locator('#cancel').click() ],
 } as const;
 for (const [ how, [ body, leave ] ] of Object.entries(LEFT)) {
@@ -613,11 +608,14 @@ test('A username the page filled in and the person never touched is asked about'
 
 const FIRST = `<input id="email" type="email" name="email" autocomplete="username" ${F}>`;
 const SECOND = `<input id="pass" type="password" ${F}><button id="go">Sign in</button>`;
+const stepInPlace = (shows: string, says = '') => `<main id="main"><form onsubmit="event.preventDefault()">${says}${FIRST}<button id="next">Next</button></form></main>
+    <script>document.getElementById('next').addEventListener('click', () => setTimeout(() => { ${replaceMain(shows)} }, 100))</script>`;
 const STEPS = {
     'on two pages': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, `<form action="/welcome"><p>dana@site.test</p>${SECOND}</form>` ],
     'on two pages, the second naming it': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, `<form action="/welcome"><input autocomplete="username" value="dana@site.test" ${F}>${SECOND}</form>` ],
-    'in place': [ `<form action="/welcome"><div id="a">${FIRST}<button type="button" id="next">Next</button></div><div id="b" style="display:none">${SECOND}</div></form>
+    'in place': [ `<form action="/welcome"><div id="a">${FIRST}<button type="button" id="next">Next</button></div><div id="b" style="display:none"><p>dana@site.test</p>${SECOND}</div></form>
         <script>next.onclick = () => { a.style.display = 'none'; b.style.display = ''; }</script>`, '' ],
+    'in a form put in its place': [ stepInPlace(`<form action="/welcome"><p>dana@site.test</p>${SECOND}</form>`), '' ],
 };
 for (const [ how, [ first, second ] ] of Object.entries(STEPS)) {
     test(`A sign-in that asks for the username first, ${how}, is saved with it`, async ({ context }) => {
@@ -659,6 +657,13 @@ for (const [ state, logins, then ] of [ [ 'locked', [], 'barSaveTitle' ], [ 'dis
 const PASSWORD_PAGE = (shows = '') => `<form action="/welcome">${shows}${SECOND}</form>`;
 const OTHER_NAMES = {
     'does not name it': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE() ],
+    'offers it only as a link': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE('<h2>sam@site.test</h2><a href="/">Use dana@site.test</a>') ],
+    'names it in a button': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE('<button type="button">dana@site.test</button>') ],
+    'offers a choice of names': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE('<p>dana@site.test</p><label><input type="radio">Someone else</label>') ],
+    'names another in place': [ stepInPlace(PASSWORD_PAGE('<p>sam@site.test</p>')), '' ],
+    'names another beside a field sent for something else': [ `<form onsubmit="event.preventDefault()"><p>Stay in touch</p>${FIRST}<button id="next">Send</button></form>${PASSWORD_PAGE('<p>Unlock for sam@site.test</p>')}`, '' ],
+    'keeps it out of sight': [ `<form action="/welcome"><div id="a">${FIRST}<button type="button" id="next">Next</button></div><div id="b" style="display:none">${SECOND}</div></form>
+        <script>next.onclick = () => { a.style.display = 'none'; b.style.display = ''; }</script>`, '' ],
     'names another': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE('<p>sam@site.test</p>') ],
     'came after a newsletter\'s form': [ `<form action="/password"><p>Newsletter</p>${FIRST}<button id="next">Subscribe</button></form>`, PASSWORD_PAGE('<p>dana@site.test</p>') ],
 };
@@ -667,7 +672,9 @@ for (const [ what, [ first, second ] ] of Object.entries(OTHER_NAMES)) {
         const r = await begin(context, first, { [`${HOME}/password`]: { body: second } });
         await r.tab.locator('#email').fill('dana@site.test');
         await r.tab.locator('#next').click();
-        await r.tab.waitForURL('**/password*');
+        if (second) {
+            await r.tab.waitForURL('**/password*');
+        }
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
         await r.tab.locator('#go').click();

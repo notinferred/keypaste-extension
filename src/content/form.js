@@ -69,8 +69,6 @@ kpxcForm.lastSubmission = { scope: null, at: 0 };
 // The last password field the person filled, and the one keypaste's password was applied to, until its form is sent.
 kpxcForm.lastGiven = null;
 kpxcForm.applied = null;
-// The username the person sent on this page in a form with no password.
-kpxcForm.stepName = '';
 // The password fields whose value the person gave: typed, or a generated password they chose with Use.
 kpxcForm.chosenByPerson = new WeakSet();
 // A mark of each field's value at the last keystroke in it, which tells a script's change since without keeping the value.
@@ -323,13 +321,13 @@ kpxcForm.submitted = function(scope, { kind, from, button } = {}) {
 
     kpxcForm.lastSubmission = { scope: scope, at: performance.now() };
     kpxcForm.applied = null;
-    // A step before on this page asked for the username.
-    const username = name?.value || kpxcForm.stepName;
-    const signs = kpxcAnswer.waitFor({ field, scope, button, username, kind: form.kind });
+    const username = name?.value ?? '';
+    const signs = kpxcAnswer.waitFor({ field, scope, button, kind: form.kind });
     kpxcAnswer.isAwaited = window.self === window.top;
-    sendMessage('remember_submitted_login', [ { ...loginFrom(field, username, form.kind),
-        ...(signs.length > 0 ? { signs } : {}), ...(name?.value && !kpxcForm.namesGiven.has(name) ? { foundName: true } : {}),
-        ...(username ? {} : { words: kpxcAnswer.wordsSent() }) } ]);
+    // A username typed in a step before, on this page or another, is taken for this password's only when the page names it.
+    const isTyped = username !== '' && kpxcForm.namesGiven.has(name) && kpxcAnswer.isDrawn(name);
+    sendMessage('remember_submitted_login', [ { ...loginFrom(field, username, form.kind), ...(signs.length > 0 ? { signs } : {}),
+        ...(isTyped ? {} : { foundName: kpxcAnswer.namedAddress() }) } ]);
 };
 
 // The username a form with no password asks for first, as a sign-in in two steps does, which the background joins to the password sent next.
@@ -337,7 +335,6 @@ const noteNameStep = function(scope) {
     const name = kpxcForm.inputsOf(scope).find(input => kpxcForm.isShown(input) && kpxcForm.namesGiven.get(input) && kpxcNewPassword.isNameField(input)
         && kpxcNewPassword.isMarkedUsername(input) && kpxcForm.isNameKept(input));
     if (name && !kpxcAnswer.isNewsletter(name.form) && !kpxcForm.inputsOf(scope).some(input => kpxcForm.isPasswordField(input) && kpxcForm.isShown(input))) {
-        kpxcForm.stepName = name.value;
         sendMessage('remember_username', [ name.value ]);
     }
 };
@@ -370,7 +367,7 @@ kpxcForm.noteApplied = async function() {
     if (field && kpxcForm.holdsGiven(field)) {
         kpxcForm.applied = field;
         kpxcAnswer.isAwaited = false;
-        kpxcAnswer.waitFor({ field, scope: scopeOf(field), username: givenName(field), kind: 'new' });
+        kpxcAnswer.waitFor({ field, scope: scopeOf(field), kind: 'new' });
         await kpxcForm.holdApplied();
     }
 };
