@@ -247,27 +247,39 @@ const coverList = (page: Page, { clickThrough = false, inShadow = false } = {}) 
     (inShadow ? host.attachShadow({ mode: 'closed' }) : host).append(cover);
     document.body.append(host);
     cover.showPopover();
+    window.coveredAt = performance.now();
     return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }, { clickThrough, inShadow });
 
-test('A cover the page opens over the list goes under it, and Enter counts only once the list has been seen on top a moment', async ({ page }) => {
-    await loadSite(page, SIGN_IN, PICKS);
-    await page.evaluate(() => kpxc.updateDatabaseState());
-    await page.locator('#username').click();
-    await settle(page);
-    await coverList(page, { clickThrough: true });
+// Presses Enter over a list the page has just covered, and says whether it came before the list, back on top, had been seen long enough:
+// a busy machine can press later, when Enter counts again.
+const enterInTime = async (page: Page, cover: { clickThrough?: boolean } = {}) => {
+    await page.evaluate(() => window.addEventListener('keydown', () => (window.pressedAt = performance.now()), { once: true, capture: true }));
+    await coverList(page, cover);
     await page.locator('#username').press('Enter');
     await afterAnswers(page);
+    return page.evaluate(() => window.pressedAt - window.coveredAt < 500);
+};
+
+test('A cover the page opens over the list goes under it, and Enter counts only once the list has been seen on top a moment', async ({ page }) => {
+    const openSettled = async () => {
+        await loadSite(page, SIGN_IN, PICKS);
+        await page.evaluate(() => kpxc.updateDatabaseState());
+        await page.locator('#username').click();
+        await settle(page);
+    };
+    await expect(async () => {
+        await openSettled();
+        expect(await enterInTime(page, { clickThrough: true })).toBe(true);
+    }).toPass({ timeout: 15000 });
     expect(await sentWith(page, 'fill_login')).toEqual([]);
 
-    // The page takes its cover away as the key goes down, before keypaste hears it.
-    await page.evaluate(() => {
-        document.getElementById('cover').remove();
-        window.addEventListener('keydown', () => document.getElementById('cover')?.remove(), true);
-    });
-    await coverList(page);
-    await page.locator('#username').press('Enter');
-    await afterAnswers(page);
+    await expect(async () => {
+        await openSettled();
+        // The page takes its cover away as the key goes down, before keypaste hears it.
+        await page.evaluate(() => window.addEventListener('keydown', () => document.getElementById('cover')?.remove(), true));
+        expect(await enterInTime(page)).toBe(true);
+    }).toPass({ timeout: 15000 });
     expect(await sentWith(page, 'fill_login')).toEqual([]);
     await expect(page.locator('#username')).toHaveValue('');
 
