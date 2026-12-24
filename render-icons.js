@@ -1,27 +1,30 @@
 #!/usr/bin/env node
 'use strict';
 
-// Draws src/icons/ from the brand's tiles in assets/brand/: the mark as SVG and PNG, its inverse for dark login fields,
-// and each toolbar state as the favicon cut with a badge. Sizes up to 32 px use the favicon cut, as scripts/render-app-icon.py does. Needs only Node.
+// Writes src/common/icons.js, every icon the extension draws, from third_party/, and src/icons/: keypaste's symbol for the toolbar in
+// light and dark ink, on its own and with each state's badge, and on its dark tile where the surroundings are unknown. Needs only Node.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 
-const BRAND = path.join(__dirname, '..', 'assets', 'brand');
+const SOURCES = path.join(__dirname, 'third_party');
+const LIBRARY = path.join(SOURCES, 'notinferred-icons');
 const ICONS = path.join(__dirname, 'src', 'icons');
-const MARK_SIZES = [ 16, 32, 48, 96, 128 ];
-const STATE_SIZES = [ 16, 32 ];
 const SUPERSAMPLE = 16;
-const INK = '#111214';
-// The Web Store's 128 px icon is 96 px of artwork in 16 px of transparent padding; smaller sizes fill their canvas so
-// the k stays legible in the toolbar and on the extensions page.
+
+const INKS = { light: '#F2F2F0', dark: '#03060C' };
+const TOOLBAR_SIZES = [ 16, 32 ];
+// The tile the desktop app's icon has: the browser's extensions page and the stores show it on any colour.
+const TILE = { fill: '#03060C', radius: 15 };
+const TILE_SIZES = [ 16, 32, 48, 96, 128 ];
+// The Web Store's 128 px icon is 96 px of artwork in 16 px of transparent padding.
 const STORE_SIZE = 128;
 const STORE_ARTWORK = 96 / 128;
+// The symbol's own clear space inside the tile.
+const SYMBOL_ON_TILE = 0.86;
 
-const BADGE = { cx: 49, cy: 49, r: 12, ring: 14.5 };
-// System blue as it is drawn on a light surface; the mark's own dot is its dark-surface value.
-const BLUE_ON_LIGHT = '#007AFF';
+const BADGE = { cx: 47, cy: 47, r: 15, gap: 18.5, ink: '#03060C' };
 
 const rect = (x1, y1, x2, y2) => [ [ x1, y1 ], [ x2, y1 ], [ x2, y2 ], [ x1, y2 ] ];
 
@@ -38,68 +41,47 @@ const arc = function(cx, cy, r, from, to, steps = 16) {
     });
 };
 
-const shackle = [
-    ...arc(49, 45.5, 4.5, Math.PI, 0), [ 53.5, 48 ], [ 51.5, 48 ],
-    ...arc(49, 45.5, 2.5, 0, Math.PI), [ 46.5, 48 ], [ 44.5, 48 ]
-];
+const shackle = [ ...arc(47, 43, 5.5, Math.PI, 0), [ 52.5, 46 ], [ 49.5, 46 ], ...arc(47, 43, 2.5, 0, Math.PI), [ 44.5, 46 ], [ 41.5, 46 ] ];
 
-// Each state's badge fill and glyph, its shape saying the state as well as its colour.
+// Each state's badge and glyph, its shape saying the state as well as its colour.
 const STATES = {
-    locked: { fill: '#F2F2F0', glyph: [ shackle, rect(43, 48, 55, 57) ] },
-    disconnected: { fill: '#F7857D', glyph: [ bar(Math.PI / 4, 6.5, 1.75), bar(-Math.PI / 4, 6.5, 1.75) ] },
-    unpaired: { fill: '#F2B544', glyph: [ rect(47.25, 40.5, 50.75, 51), rect(47.25, 53.5, 50.75, 57) ] },
+    locked: { fill: '#E8C37A', glyph: [ shackle, rect(39, 45.5, 55, 56) ] },
+    disconnected: { fill: '#FF9B9B', glyph: [ bar(Math.PI / 4, 8, 2), bar(-Math.PI / 4, 8, 2) ] },
+    unpaired: { fill: '#E8C37A', glyph: [ rect(45, 36.5, 49, 49), rect(45, 52.5, 49, 57) ] },
 };
 
+const QUADRATIC_STEPS = 12;
+
+// A path's outlines as points, for the absolute commands keypaste's symbol uses.
 const contours = function(d) {
-    const tokens = d.match(/[MLHVZ]|-?[0-9.]+/g);
+    const tokens = d.match(/[A-Za-z]|-?[0-9.]+/g);
     const shapes = [];
     let points = [];
+    let command = '';
     for (let i = 0; i < tokens.length;) {
-        const command = tokens[i++];
-        const here = points[points.length - 1];
+        if (/[A-Za-z]/.test(tokens[i])) {
+            command = tokens[i++];
+        }
+        const next = () => +tokens[i++];
+        const here = points.at(-1);
         if (command === 'M') {
-            points = [ [ +tokens[i++], +tokens[i++] ] ];
+            points = [ [ next(), next() ] ];
+            command = 'L';
         } else if (command === 'L') {
-            points.push([ +tokens[i++], +tokens[i++] ]);
-        } else if (command === 'H') {
-            points.push([ +tokens[i++], here[1] ]);
-        } else if (command === 'V') {
-            points.push([ here[0], +tokens[i++] ]);
+            points.push([ next(), next() ]);
+        } else if (command === 'Q') {
+            const [ cx, cy, x, y ] = [ next(), next(), next(), next() ];
+            for (let step = 1; step <= QUADRATIC_STEPS; step++) {
+                const t = step / QUADRATIC_STEPS;
+                points.push([ here[0], here[1] ].map((from, axis) => (1 - t) ** 2 * from + 2 * t * (1 - t) * [ cx, cy ][axis] + t ** 2 * [ x, y ][axis]));
+            }
         } else if (command === 'Z') {
             shapes.push(points);
-            points = [];
         } else {
-            throw new Error(`The brand outline uses ${command}, which this script does not draw`);
+            throw new Error(`The symbol uses ${command}, which this script does not draw`);
         }
     }
     return shapes;
-};
-
-const tile = function(name) {
-    const svg = fs.readFileSync(path.join(BRAND, name), 'utf8');
-    const radius = Number(/<rect [^>]*rx="([0-9.]+)"/.exec(svg)[1]);
-    const fill = /<rect [^>]*fill="(#[0-9A-F]+)"/i.exec(svg)[1];
-    const paths = [ ...svg.matchAll(/<path fill="(#[0-9A-F]+)" d="([^"]+)"\/>/gi) ].map(([ , color, d ]) => ({ fill: color, d }));
-    return { radius, fill, paths };
-};
-
-// A design is its tile and its layers, each a fill and even-odd contours or a circle, painted in order.
-const design = function(base, state) {
-    const layers = base.paths.map(({ fill, d }) => ({ fill, contours: contours(d) }));
-    if (state) {
-        layers.push({ fill: base.fill, circle: { cx: BADGE.cx, cy: BADGE.cy, r: BADGE.ring } });
-        layers.push({ fill: state.fill, circle: { cx: BADGE.cx, cy: BADGE.cy, r: BADGE.r } });
-        for (const contour of state.glyph) {
-            layers.push({ fill: INK, contours: [ contour ] });
-        }
-    }
-    return { radius: base.radius, fill: base.fill, layers };
-};
-
-// The mark for a dark login field: the tile and the k. swap colours, and the dot takes system blue's light value.
-const inverse = function(base) {
-    const [ glyph, dot ] = base.paths;
-    return { ...base, fill: glyph.fill, paths: [ { ...glyph, fill: base.fill }, { ...dot, fill: BLUE_ON_LIGHT } ] };
 };
 
 const insideTile = function(x, y, r) {
@@ -122,51 +104,44 @@ const insideContours = function(x, y, shapes) {
     return inside;
 };
 
-const inside = function(layer, x, y) {
-    if (layer.circle) {
-        const { cx, cy, r } = layer.circle;
-        return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
-    }
-    return insideContours(x, y, layer.contours);
-};
+const insideCircle = (x, y, r) => (x - BADGE.cx) ** 2 + (y - BADGE.cy) ** 2 <= r * r;
 
 const rgb = (hex) => [ 1, 3, 5 ].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
-// share is the tile's width as a fraction of the canvas, centred.
-const render = function(art, size, share = 1) {
+// The colour at a point of the 64-unit drawing, or null where nothing is drawn: a badge stands clear of the symbol by its gap.
+const colorAt = function(x, y, { ink, tile, state }) {
+    if (state && insideCircle(x, y, BADGE.gap)) {
+        return !insideCircle(x, y, BADGE.r) ? null : state.glyph.some(shape => insideContours(x, y, [ shape ])) ? BADGE.ink : state.fill;
+    }
+
+    const scale = tile ? SYMBOL_ON_TILE : 1;
+    if (insideContours(32 + (x - 32) / scale, 32 + (y - 32) / scale, symbol)) {
+        return ink;
+    }
+
+    return tile && insideTile(x, y, tile.radius) ? tile.fill : null;
+};
+
+// share is the drawing's width as a fraction of the canvas, centred.
+const render = function(drawing, size, share = 1) {
     const pixels = Buffer.alloc(size * size * 4);
     const step = 64 / size / SUPERSAMPLE / share;
     const origin = 32 - 32 / share;
     for (let py = 0; py < size; py++) {
         for (let px = 0; px < size; px++) {
-            const sum = [ 0, 0, 0, 0 ];
-            for (let sy = 0; sy < SUPERSAMPLE; sy++) {
-                for (let sx = 0; sx < SUPERSAMPLE; sx++) {
-                    const x = origin + (px * SUPERSAMPLE + sx + 0.5) * step;
-                    const y = origin + (py * SUPERSAMPLE + sy + 0.5) * step;
-                    if (!insideTile(x, y, art.radius)) {
-                        continue;
-                    }
-                    let fill = art.fill;
-                    for (const layer of art.layers) {
-                        if (inside(layer, x, y)) {
-                            fill = layer.fill;
-                        }
-                    }
-                    const [ r, g, b ] = rgb(fill);
-                    sum[0] += r;
-                    sum[1] += g;
-                    sum[2] += b;
-                    sum[3] += 1;
+            const sum = [ 0, 0, 0 ];
+            let covered = 0;
+            for (let sample = 0; sample < SUPERSAMPLE ** 2; sample++) {
+                const x = origin + (px * SUPERSAMPLE + sample % SUPERSAMPLE + 0.5) * step;
+                const y = origin + (py * SUPERSAMPLE + Math.floor(sample / SUPERSAMPLE) + 0.5) * step;
+                const color = colorAt(x, y, drawing);
+                if (color) {
+                    rgb(color).forEach((value, channel) => (sum[channel] += value));
+                    covered += 1;
                 }
             }
-            const offset = (py * size + px) * 4;
-            const covered = sum[3];
             if (covered > 0) {
-                pixels[offset] = Math.round(sum[0] / covered);
-                pixels[offset + 1] = Math.round(sum[1] / covered);
-                pixels[offset + 2] = Math.round(sum[2] / covered);
-                pixels[offset + 3] = Math.round(255 * covered / (SUPERSAMPLE * SUPERSAMPLE));
+                pixels.set([ ...sum.map(value => Math.round(value / covered)), Math.round(255 * covered / SUPERSAMPLE ** 2) ], (py * size + px) * 4);
             }
         }
     }
@@ -215,43 +190,60 @@ const png = function(pixels, size) {
     ]);
 };
 
-const number = (value) => String(Math.round(value * 100) / 100);
-
-const svg = function(base, state, label) {
-    const lines = [
-        `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 64 64" role="img" aria-label="${label}">`,
-        `  <rect width="64" height="64" rx="${base.radius}" fill="${base.fill}"/>`,
-        ...base.paths.map(({ fill, d }) => `  <path fill="${fill}" d="${d}"/>`),
-    ];
-    if (state) {
-        lines.push(`  <circle cx="${BADGE.cx}" cy="${BADGE.cy}" r="${BADGE.ring}" fill="${base.fill}"/>`);
-        lines.push(`  <circle cx="${BADGE.cx}" cy="${BADGE.cy}" r="${BADGE.r}" fill="${state.fill}"/>`);
-        for (const contour of state.glyph) {
-            lines.push(`  <path fill="${INK}" d="M${contour.map(([ x, y ]) => `${number(x)} ${number(y)}`).join('L')}Z"/>`);
-        }
-    }
-    lines.push('</svg>', '');
-    return lines.join('\n');
-};
-
 const write = function(name, data) {
     fs.writeFileSync(path.join(ICONS, name), data);
-    console.log(`icons/${name}`);
 };
 
-const appIcon = tile('keypaste-app-icon.svg');
-const favicon = tile('keypaste-favicon.svg');
+const pathsOf = (file) => [ ...fs.readFileSync(file, 'utf8').matchAll(/<path [^>]*?\bd="([^"]+)"/g) ].map(([ , d ]) => d);
 
-write('keypaste.svg', svg(favicon, null, 'keypaste'));
-write('keypaste-inverse.svg', svg(inverse(favicon), null, 'keypaste'));
-write('keypaste-large.svg', svg(appIcon, null, 'keypaste').replace('width="32" height="32"', 'width="128" height="128"'));
-for (const size of MARK_SIZES) {
-    const share = size === STORE_SIZE ? STORE_ARTWORK : 1;
-    write(`keypaste-${size}.png`, png(render(design(size <= 32 ? favicon : appIcon), size, share), size));
+const iris = pathsOf(path.join(SOURCES, 'keypaste-brand', 'iris.svg'));
+const symbol = iris.flatMap(contours);
+
+fs.rmSync(ICONS, { recursive: true, force: true });
+fs.mkdirSync(ICONS, { recursive: true });
+for (const size of TILE_SIZES) {
+    write(`keypaste-${size}.png`, png(render({ ink: INKS.light, tile: TILE }, size, size === STORE_SIZE ? STORE_ARTWORK : 1), size));
 }
-for (const [ name, state ] of Object.entries(STATES)) {
-    write(`keypaste-${name}.svg`, svg(favicon, state, `keypaste, ${name}`));
-    for (const size of STATE_SIZES) {
-        write(`keypaste-${name}-${size}.png`, png(render(design(favicon, state), size), size));
+for (const [ name, ink ] of Object.entries(INKS)) {
+    for (const size of TOOLBAR_SIZES) {
+        write(`toolbar-${name}-${size}.png`, png(render({ ink }, size), size));
+        for (const [ state, badge ] of Object.entries(STATES)) {
+            write(`toolbar-${name}-${state}-${size}.png`, png(render({ ink, state: badge }, size), size));
+        }
     }
 }
+
+const icons = fs.readdirSync(path.join(LIBRARY, 'interface')).sort().map(file => {
+    const small = path.join(LIBRARY, 'small', file);
+    return [ path.basename(file, '.svg'), pathsOf(fs.existsSync(small) ? small : path.join(LIBRARY, 'interface', file)) ];
+});
+const list = icons.map(([ name, paths ]) => `    '${name}': [ ${paths.map(d => `'${d}'`).join(', ')} ],`).join('\n');
+fs.writeFileSync(path.join(__dirname, 'src', 'common', 'icons.js'), `'use strict';
+
+// Written by render-icons.js. The notinferred icons library's interface icons and keypaste's symbol, both AGPL-3.0-only, as SVG paths.
+const ICON_PATHS = {
+${list}
+};
+
+const SYMBOL_PATHS = [ ${iris.map(d => `'${d}'`).join(', ')} ];
+
+const drawSvg = function(className, viewBox, paths) {
+    const namespace = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(namespace, 'svg');
+    svg.setAttribute('class', className);
+    svg.setAttribute('viewBox', viewBox);
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of paths) {
+        const path = document.createElementNS(namespace, 'path');
+        path.setAttribute('d', d);
+        svg.append(path);
+    }
+    return svg;
+};
+
+// An interface icon, stroked in the text's colour by the stylesheet's .kp-icon.
+const createIcon = (name) => drawSvg('kp-icon', '0 0 24 24', ICON_PATHS[name]);
+
+// keypaste's symbol, filled in the text's colour by the stylesheet's .kp-symbol.
+const createSymbol = () => drawSvg('kp-symbol', '0 0 64 64', SYMBOL_PATHS);
+`);

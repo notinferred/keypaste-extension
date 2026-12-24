@@ -26,7 +26,7 @@ class SaveBar {
             return;
         }
 
-        const colorStyleSheet = createStylesheet('css/colors.css');
+        const colorStyleSheet = createStylesheet('css/on-page.css');
         const styleSheet = createStylesheet('css/bar.css');
         this.wrapper = kpxcUI.createElement('div');
         this.wrapper.style.all = 'unset';
@@ -78,14 +78,16 @@ class SaveBar {
      * Shows one message: its words, a line under them, and buttons, each { text, act, primary }, where act runs on a genuine click.
      * A bar replaces whatever the bar showed before, so proposals show one at a time.
      */
-    show({ text, detail = '', icon = 'key-round', buttons = [], status = false }) {
+    show({ text, detail = '', icon = 'key', buttons = [], status = false }) {
         this.ensureContainer();
         clearTimeout(this.hideTimer);
 
-        const mark = kpxcUI.createElement('img', 'kpxc-bar__mark', { src: browser.runtime.getURL('icons/keypaste.svg'), alt: '' });
+        const mark = createSymbol();
+        mark.classList.add('kpxc-bar__mark');
+        this.container.classList.toggle('kp-on-dark', kpxcUI.isOnDarkBackground(document.body));
         const words = kpxcUI.createElement('div', 'kpxc-bar__words', { role: status ? 'status' : 'alert' });
         const title = kpxcUI.createElement('div', 'kpxc-bar__text');
-        title.append(kpxcUI.createIcon(icon), kpxcUI.createElement('span', '', {}, text));
+        title.append(createIcon(icon), kpxcUI.createElement('span', '', {}, text));
         words.append(title);
         if (detail) {
             words.append(kpxcUI.createElement('div', 'kpxc-bar__detail', {}, detail));
@@ -172,7 +174,7 @@ class SaveBar {
         }
 
         const locked = kpxc.databaseState !== DatabaseState.UNLOCKED;
-        this.show({ text: tr(locked ? 'unlockingInKeypaste' : act === 'choose' ? 'barChoosing' : 'barSaving'), icon: locked ? 'lock' : 'key-round', status: true });
+        this.show({ text: tr(locked ? 'unlockingInKeypaste' : act === 'choose' ? 'barChoosing' : 'barSaving'), icon: locked ? 'lock' : 'key', status: true });
         const result = await sendMessage('answer_save_offer', [ offer.id, act ]) ?? { state: 'refused' };
         this.showWritten(result);
     }
@@ -189,14 +191,14 @@ class SaveBar {
         } else if (result.state === 'done') {
             this.hide();
         } else {
-            this.show({ text: tr(result.state === 'locked' ? 'loginListKeypasteLocked' : 'barNotSaved'), icon: 'triangle-alert', buttons: [ dismiss ] });
+            this.show({ text: tr(result.state === 'locked' ? 'loginListKeypasteLocked' : 'barNotSaved'), icon: 'alert-triangle', buttons: [ dismiss ] });
             this.hideAfter(REPORT_SHOWN_MS);
         }
     }
 
     async undo(uuid) {
         const result = await sendMessage('undo_login', [ uuid ]) ?? { state: 'refused' };
-        this.show({ text: tr(result.state === 'done' ? 'barUndone' : 'barNotUndone'), icon: result.state === 'done' ? 'circle-check' : 'triangle-alert', status: true,
+        this.show({ text: tr(result.state === 'done' ? 'barUndone' : 'barNotUndone'), icon: result.state === 'done' ? 'circle-check' : 'alert-triangle', status: true,
             buttons: [ { text: tr('notificationDismiss'), act: () => this.hide() } ] });
         this.hideAfter(REPORT_SHOWN_MS);
     }
@@ -204,7 +206,7 @@ class SaveBar {
     // After Use filled a generated password: keypaste keeps it as a draft login until it is saved, and Cancel removes the draft.
     showDraft(kept) {
         if (!kept) {
-            this.show({ text: tr('barDraftNotKept'), icon: 'triangle-alert', buttons: [ { text: tr('notificationDismiss'), act: () => this.hide() } ] });
+            this.show({ text: tr('barDraftNotKept'), icon: 'alert-triangle', buttons: [ { text: tr('notificationDismiss'), act: () => this.hide() } ] });
             this.hideAfter(REPORT_SHOWN_MS);
             return;
         }
@@ -218,7 +220,7 @@ class SaveBar {
 
     async cancelDraft() {
         const result = await sendMessage('discard_draft') ?? { state: 'refused' };
-        this.show({ text: tr(result.state === 'done' ? 'barDraftRemoved' : 'barNotUndone'), icon: result.state === 'done' ? 'circle-check' : 'triangle-alert', status: true,
+        this.show({ text: tr(result.state === 'done' ? 'barDraftRemoved' : 'barNotUndone'), icon: result.state === 'done' ? 'circle-check' : 'alert-triangle', status: true,
             buttons: [ { text: tr('notificationDismiss'), act: () => this.hide() } ] });
         this.hideAfter(REPORT_SHOWN_MS);
     }

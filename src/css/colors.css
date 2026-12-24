@@ -1,126 +1,83 @@
-/* keypaste's Native palette with system blue as the accent, the same colours keypaste.com uses, for the pages and the content scripts' shadow roots */
-/* In a shadow root the palette is declared on its top elements, not its host: a page can style the host, and a value it sets there
-   would pass into the root and could, for one, make keypaste's list transparent over a decoy. */
-:root,
-:host > * {
-    color-scheme: light;
-    --kp-window: #FFFFFF;
-    --kp-panel: #F5F5F7;
-    --kp-card: #FFFFFF;
-    --kp-hover: #EDEDEF;
-    --kp-active: #E5E5EA;
-    --kp-line-subtle: #E4E4E7;
-    --kp-line: #D1D1D6;
-    --kp-line-strong: #C7C7CC;
-    --kp-edge: #86868B;
-    --kp-edge-hover: #6B6B70;
-    --kp-text: #1D1D1F;
-    --kp-text-secondary: #515154;
-    --kp-text-muted: #6B6B70;
-    --kp-text-disabled: #A6A6AB;
-    --kp-accent: #0070EB;
-    --kp-accent-hover: #0061CC;
-    --kp-accent-press: #0053AE;
-    --kp-accent-tint: #DBECFF;
+/* Written by render-styles.js from styles/. */
+:root {
+    color-scheme: dark;
+    --kp-ground: #0B111C;
+    --kp-ink: #E6EBF3;
+    --kp-text2: #C3CBD7;
+    --kp-muted: #8A96A8;
+    --kp-dim: #788495;
+    --kp-ring: rgb(255 255 255 / 0.09);
+    --kp-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
+    --kp-line: rgb(255 255 255 / 0.07);
+    --kp-footer: rgb(4 7 13 / 0.6);
+    --kp-fill-label: #8FB8FF;
+    --kp-button: rgb(255 255 255 / 0.06);
+    --kp-button-hover: rgb(255 255 255 / 0.1);
+    --kp-button-ink: #C3CBD7;
+    --kp-hover: rgb(255 255 255 / 0.035);
+    --kp-success: #9FD8B0;
+    --kp-warn: #E8C37A;
+    --kp-danger: #FF9B9B;
+    --kp-danger-tint: rgb(255 120 120 / 0.12);
+    --kp-window: #03060C;
+    --kp-accent: #4B93FF;
+    --kp-focus: #4B93FF;
+    --kp-accent-button: #2A6AD8;
+    --kp-accent-button-hover: #3576E6;
     --kp-on-accent: #FFFFFF;
-    --kp-ring: #007AFF;
-    --kp-glow: rgb(0 122 255 / 0.28);
-    --kp-ok: #1A7A35;
-    --kp-warn: #9A5B00;
-    --kp-danger: #C4261F;
-    --kp-danger-tint: rgb(196 38 31 / 0.10);
-    --kp-info: #5856D6;
-    --kp-tile-1: #3A7BD5;
-    --kp-tile-2: #2F9E6E;
-    --kp-tile-3: #C2410C;
-    --kp-tile-4: #7C4DCC;
-    --kp-tile-5: #B4235A;
-    --kp-tile-6: #5B6472;
-    --kp-tile-7: #0E7490;
-    --kp-shadow-popover: 0 8px 24px rgb(0 0 0 / 0.25), 0 0 0 0.5px rgb(0 0 0 / 0.25);
-    --kp-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-    --kp-mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-    :root,
-    :host > * {
-        color-scheme: dark;
-        --kp-window: #1E1E1F;
-        --kp-panel: #252527;
-        --kp-card: #2A2A2C;
-        --kp-hover: #2E2E30;
-        --kp-active: #3A3A3C;
-        --kp-line-subtle: #333336;
-        --kp-line: #444448;
-        --kp-line-strong: #545458;
-        --kp-edge: #7C7C82;
-        --kp-edge-hover: #98989D;
-        --kp-text: #F5F5F7;
-        --kp-text-secondary: #B4B4BA;
-        --kp-text-muted: #949499;
-        --kp-text-disabled: #5A5A5F;
-        --kp-accent: #0072E5;
-        --kp-accent-hover: #0063C6;
-        --kp-accent-press: #0054A8;
-        --kp-accent-tint: #193655;
-        --kp-ring: #0A84FF;
-        --kp-glow: rgb(10 132 255 / 0.28);
-        --kp-ok: #3DD06B;
-        --kp-warn: #FFB340;
-        --kp-danger: #FF6961;
-        --kp-danger-tint: rgb(255 105 97 / 0.14);
-        --kp-info: #A09EFF;
-    }
+    --kp-accent-text: #8FB8FF;
+    --kp-sel: rgb(75 147 255 / 0.14);
+    --kp-fill-control: rgb(255 255 255 / 0.05);
+    --kp-fill-table: rgb(255 255 255 / 0.025);
+    --kp-pane-side: rgb(4 7 13 / 0.92);
+    --kp-pane-list: rgb(6 10 18 / 0.8);
+    --kp-sans: Gantari, system-ui, sans-serif;
+    --kp-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 @media (prefers-contrast: more) {
-    :root,
-    :host > * {
-        --kp-line-subtle: #6E6E73;
-        --kp-line: #545458;
-        --kp-line-strong: #3A3A3C;
-        --kp-edge: #3A3A3C;
-        --kp-edge-hover: #1D1D1F;
-        --kp-text: #000000;
-        --kp-text-secondary: #1D1D1F;
-        --kp-text-muted: #3A3A3C;
-        --kp-text-disabled: #545458;
+    :root {
+        --kp-ink: #FFFFFF;
+        --kp-text2: #E6EBF3;
+        --kp-muted: #C3CBD7;
+        --kp-dim: #A3ADBC;
+        --kp-ring: rgb(255 255 255 / 0.45);
+        --kp-line: rgb(255 255 255 / 0.4);
+        --kp-fill-label: #A8C8FF;
+        --kp-accent-text: #A8C8FF;
+        --kp-accent: #8FB8FF;
+        --kp-focus: #8FB8FF;
+        --kp-accent-button: #8FB8FF;
+        --kp-accent-button-hover: #A8C8FF;
+        --kp-on-accent: #03060C;
+        --kp-danger: #FFC2C2;
+        --kp-success: #C4ECD0;
+        --kp-warn: #F5DCA8;
+        --kp-button: rgb(255 255 255 / 0.1);
+        --kp-button-hover: rgb(255 255 255 / 0.16);
+        --kp-button-ink: #FFFFFF;
+        --kp-fill-control: rgb(255 255 255 / 0.1);
+        --kp-hover: rgb(255 255 255 / 0.08);
+        --kp-fill-table: rgb(255 255 255 / 0.06);
+        --kp-footer: #04070D;
+        --kp-pane-side: #04070D;
+        --kp-pane-list: #060A12;
     }
 }
 
-@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-    :root,
-    :host > * {
-        --kp-line-subtle: #8E8E93;
-        --kp-line: #A1A1A6;
-        --kp-line-strong: #C7C7CC;
-        --kp-edge: #C7C7CC;
-        --kp-edge-hover: #F5F5F7;
-        --kp-text: #FFFFFF;
-        --kp-text-secondary: #F5F5F7;
-        --kp-text-muted: #D1D1D6;
-        --kp-text-disabled: #A1A1A6;
-    }
+/* The library's 1.6-unit stroke on its 24-unit grid, scaled with the icon. */
+.kp-icon {
+    fill: none;
+    flex: none;
+    height: 16px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+    width: 16px;
 }
 
-/* Every inherited property also passes from the host the page can style, so the shadow root's top elements start from none of
-   them; each element's own rules then set what it shows. */
-:host > * {
-    all: initial;
-    color: var(--kp-text);
-    direction: ltr;
-    font: 400 13px/1.4 var(--kp-sans);
-    -webkit-user-select: none;
-    user-select: none;
-    /* Generic families only: a page's @font-face can take any other name, and redraw keypaste's words as its own. */
-    --kp-sans: system-ui, sans-serif;
-    --kp-mono: monospace;
-}
-
-/* The page's ::selection rule passes from the host too, and a page can select everything. */
-:host > *::selection,
-:host > * *::selection {
-    background-color: Highlight;
-    color: HighlightText;
+.kp-symbol {
+    fill: currentColor;
+    flex: none;
 }

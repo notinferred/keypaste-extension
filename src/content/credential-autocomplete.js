@@ -14,8 +14,8 @@ const databaseNewsOf = function(locked) {
 // What the list says when it has no logins to show, with the way forward.
 const STATE_ROWS = {
     unpaired: { kind: 'status', icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
-    disconnected: { kind: 'status', icon: 'triangle-alert', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'retry' },
-    refused: { kind: 'status', icon: 'triangle-alert', text: tr('loginListRefused'), button: tr('popupReloadButton'), act: 'retry' },
+    disconnected: { kind: 'status', icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'retry' },
+    refused: { kind: 'status', icon: 'alert-triangle', text: tr('loginListRefused'), button: tr('popupReloadButton'), act: 'retry' },
     frame: { kind: 'status', icon: 'info', text: tr('credentialsBlockedInIframe') },
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
@@ -37,8 +37,8 @@ class CredentialAutocomplete extends Autocomplete {
     // What a pick does, from the field the list opened in: the list's header says it and each login's second line names what goes in.
     heading() {
         return this.part === FillPart.PASSWORD
-            ? { icon: 'key-round', text: tr('fillListPassword') }
-            : { icon: 'key-round', text: tr('fillListLogin') };
+            ? { icon: 'key', text: tr('fillListPassword') }
+            : { icon: 'key', text: tr('fillListLogin') };
     }
 
     // Names what a pick fills of a login, never a value: its username, or where the page shows only a password, Password and whose.
@@ -206,7 +206,7 @@ const kpxcUserAutocomplete = new CredentialAutocomplete();
  */
 class CodeAutocomplete extends CredentialAutocomplete {
     heading() {
-        return { icon: 'timer', text: tr('fillListCode') };
+        return { icon: 'one-time-code', text: tr('fillListCode') };
     }
 
     fills(entry) {

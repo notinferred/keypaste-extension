@@ -458,6 +458,8 @@ const initContentScript = async function() {
         kpxcIcons.switchIcons();
         kpxcForm.watchSubmits();
         if (window.self === window.top) {
+            // A frame's scheme can be its parent page's choice, so only the top document reports.
+            reportColorScheme();
             // A form that led to this page may have left a login for keypaste's bar to offer.
             await kpxcSaveBar.offerSubmitted();
         }

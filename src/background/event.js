@@ -155,6 +155,7 @@ kpxcEvent.messageHandlers = {
     'get_connected_database': kpxcEvent.onGetConnectedDatabase,
     'get_login_list': page.getLoginList,
     'get_pairing': kpxcEvent.onGetPairing,
+    'color_scheme': browserAction.useScheme,
     'get_status': kpxcEvent.onGetStatus,
     'get_tab_information': kpxcEvent.onGetTabInformation,
     'iframe_detected': kpxcEvent.onIframeDetected,

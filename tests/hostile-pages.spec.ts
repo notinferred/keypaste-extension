@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import palette from '../styles/palette.js';
 import { CONTENT_SCRIPTS, afterAnswers, iconSettled, loadSite, message, sentWith, settle, settleAfter, showing } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
@@ -157,7 +158,7 @@ for (const zoom of [ '0.25', '4' ]) {
     }
 }
 
-for (const [ zoom, continued ] of [ [ '1', 1 ], [ '9', 0 ], [ '0.2', 0 ] ] as const) {
+for (const [ zoom, continued ] of [ [ '1', 1 ], [ '9', 0 ], [ '0.3', 0 ], [ '0.2', 0 ] ] as const) {
     test(`A click on a key icon the page has zoomed to ${zoom} ${continued ? 'continues the last fill' : 'continues nothing'}`, async ({ page }) => {
         await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form>`, {
             list_logins: LOGINS, continuation_left: 60000, continue_login: { ...LOGINS.entries[0], password: 'made-up' },
@@ -479,3 +480,40 @@ test('A page\'s inherited styles leave keypaste\'s icons drawn', async ({ page }
     });
     expect(drawn).toEqual([ '1', '1', 'none' ]);
 });
+
+test('A page that registers the names of keypaste\'s colours takes none of them away', async ({ page }) => {
+    await showBar(page);
+    const names = Object.keys(palette.dark);
+    const drawn = () => page.evaluate(() => [ '.kpxc-bar', '.kpxc-bar__text', '.kpxc-bar__button' ].map(selector => {
+        const style = getComputedStyle(kpxcSaveBar.shadowRoot.querySelector(selector));
+        return [ style.backgroundColor, style.color ];
+    }));
+    const before = await drawn();
+    await page.addStyleTag({ content: names.map(name => `@property --kp-${name} { syntax: "<length>"; inherits: false; initial-value: 0px }`).join('')
+        + 'body > div { color: transparent !important }' });
+    expect(await drawn()).toEqual(before);
+});
+
+for (const field of [ '#03060C', '#F2F2F0' ]) {
+    test(`A field painted ${field} behind the key icon leaves the icon readable`, async ({ page }) => {
+        const image = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="28"><rect width="240" height="28" fill="${field}"/></svg>`)}`;
+        await loadSite(page, `<form><input id="password" type="password" ${FIELD}></form>`, {
+            list_logins: LOGINS, continuation_left: 60000, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
+        await page.addStyleTag({ content: `div { stroke-opacity: 0 !important; fill-opacity: 0 !important } * { cursor: none !important } #password { background: ${field === '#03060C' ? '#fff' : '#000'} url("${image}") !important }` });
+        await page.evaluate(() => kpxc.updateDatabaseState());
+        await iconSettled(page);
+        const colours = await page.evaluate(() => {
+            const icon = kpxcUsernameIcons.icons[0].icon;
+            const luminance = (colour: string) => relativeLuminance(channelsOf(colour));
+            const { backgroundColor, color, opacity } = getComputedStyle(icon);
+            const [ ground, ink ] = [ luminance(backgroundColor), luminance(color) ];
+            const drawing = getComputedStyle(icon.querySelector('svg'));
+            return { alpha: channelsOf(backgroundColor)[3], opacity, cursor: getComputedStyle(icon).cursor, drawn: [ drawing.strokeOpacity, drawing.fillOpacity ], contrast: (Math.max(ground, ink) + 0.05) / (Math.min(ground, ink) + 0.05) };
+        });
+        expect(colours.alpha).toBe(1);
+        expect(colours.drawn).toEqual([ '1', '1' ]);
+        expect(colours.opacity).toBe('1');
+        expect(colours.cursor).toBe('default');
+        expect(colours.contrast).toBeGreaterThan(4.5);
+    });
+}

@@ -1,0 +1,123 @@
+.kpxc-bar {
+    align-items: center;
+    background: var(--kp-ground);
+    border: 1px solid var(--kp-ring);
+    border-radius: 10px;
+    box-shadow: var(--kp-shadow);
+    box-sizing: border-box;
+    color: var(--kp-ink);
+    display: none;
+    font: 400 13px/1.4 var(--kp-sans);
+    font-style: normal;
+    gap: 12px;
+    inset: 12px auto auto 50%;
+    letter-spacing: normal;
+    max-width: calc(100vw - 24px);
+    opacity: 1;
+    padding: 10px 12px;
+    position: fixed !important;
+    text-align: start;
+    text-transform: none;
+    transform: translateX(-50%);
+    width: 640px;
+    word-spacing: normal;
+    z-index: 2147483646;
+}
+
+.kpxc-bar--visible {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.kpxc-bar__mark {
+    border-radius: 5px;
+    flex: none;
+    height: 24px;
+    width: 24px;
+}
+
+.kpxc-bar__words {
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.kpxc-bar__text {
+    align-items: center;
+    display: flex;
+    font-weight: 600;
+    gap: 6px;
+}
+
+.kpxc-bar__text span,
+.kpxc-bar__detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.kpxc-bar__detail {
+    color: var(--kp-muted);
+    font-size: 12px;
+}
+
+.kp-icon {
+    color: var(--kp-muted);
+    fill: none;
+    flex: none;
+    height: 14px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.5;
+    width: 14px;
+}
+
+.kpxc-bar__actions {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.kpxc-bar__button {
+    background-color: var(--kp-ground);
+    border: 0;
+    border-radius: 7px;
+    box-shadow: inset 0 0 0 1px var(--kp-ring);
+    color: var(--kp-ink);
+    font: 500 13px/1 var(--kp-sans);
+    height: 28px;
+    padding: 0 12px;
+    white-space: nowrap;
+}
+
+.kpxc-bar__button:hover {
+    background-color: var(--kp-hover);
+}
+
+.kpxc-bar__button--primary {
+    background-color: var(--kp-accent-button);
+    box-shadow: none;
+    color: var(--kp-on-accent);
+}
+
+.kpxc-bar__button--primary:hover {
+    background-color: var(--kp-accent-button-hover);
+}
+
+.kpxc-bar__button:focus-visible {
+    box-shadow: 0 0 0 2px var(--kp-ground), 0 0 0 4px var(--kp-focus);
+    outline: none;
+}
+
+/* Forced colours drop grounds and shadows, so what they marked is outlined. */
+@media (forced-colors: active) {
+    .kpxc-bar__button {
+        border: 1px solid ButtonText;
+    }
+
+    .kpxc-bar__button:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
+}

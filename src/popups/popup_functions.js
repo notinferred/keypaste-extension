@@ -5,6 +5,7 @@ const $ = function(elem) {
 };
 
 async function initSettings() {
+    reportColorScheme();
     $('#settings #options-button').addEventListener('click', () => {
         browser.runtime.openOptionsPage().then(close());
     });

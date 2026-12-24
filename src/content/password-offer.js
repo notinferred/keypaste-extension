@@ -41,7 +41,7 @@ class PasswordOffer extends Autocomplete {
         const { state } = this.offer;
 
         if (state === 'asking' || state === 'unlocking') {
-            rows.push({ kind: 'status', icon: state === 'unlocking' ? 'lock' : 'key-round', text: tr(state === 'unlocking' ? 'unlockingInKeypaste' : 'generatorAsking') });
+            rows.push({ kind: 'status', icon: state === 'unlocking' ? 'lock' : 'key', text: tr(state === 'unlocking' ? 'unlockingInKeypaste' : 'generatorAsking') });
         } else if (state === 'done') {
             const fills = this.form.confirmField ? tr('generatorFillsBoth') : tr('generatorFillsOne');
             rows.push({ kind: 'offer', text: tr('generatorOfferTitle'), length: this.offer.password.length, detail: tr('generatorLength', [ this.offer.password.length ]) + ' · ' + fills });
@@ -50,11 +50,11 @@ class PasswordOffer extends Autocomplete {
         } else if (state === 'locked') {
             rows.push({ kind: 'status', icon: 'lock', text: tr('loginListKeypasteLocked'), button: tr('popupReloadButton'), act: 'another' });
         } else if (state === 'disconnected') {
-            rows.push({ kind: 'status', icon: 'triangle-alert', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'another' });
+            rows.push({ kind: 'status', icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'another' });
         } else if (state === 'unpaired') {
             rows.push({ kind: 'status', icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' });
         } else {
-            rows.push({ kind: 'status', icon: 'triangle-alert', text: tr('generatorRefused'), button: tr('popupReloadButton'), act: 'another' });
+            rows.push({ kind: 'status', icon: 'alert-triangle', text: tr('generatorRefused'), button: tr('popupReloadButton'), act: 'another' });
         }
 
         rows.push({ kind: 'action', icon: 'x', text: tr('generatorNotNow'), act: 'not-now' });

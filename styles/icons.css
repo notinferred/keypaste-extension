@@ -1,0 +1,16 @@
+/* The library's 1.6-unit stroke on its 24-unit grid, scaled with the icon. */
+.kp-icon {
+    fill: none;
+    flex: none;
+    height: 16px;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+    width: 16px;
+}
+
+.kp-symbol {
+    fill: currentColor;
+    flex: none;
+}
