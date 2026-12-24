@@ -287,3 +287,55 @@ test('A double click on the icon fills a code once and opens no list', async ({ 
     expect(await sentWith(page, 'continue_login')).toHaveLength(1);
     await expect(page.locator(POPUP)).toHaveCount(0);
 });
+
+test('A click on the icon right after one beside it, on the same spot, still fills', async ({ page }) => {
+    await loadSite(page, `<input id="code" autocomplete="one-time-code" ${FIELD}>`, { ...ANSWERS, continue_login: { state: 'done', uuid: LOGIN.uuid, totp: '482913' } });
+    await iconSettled(page);
+    const { x, y, width, height } = (await icon(page).boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    // The browser counts this press with one the page took on the same spot, as when the icon has just come under the pointer.
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await expect(page.locator('#code')).toHaveValue('482913');
+});
+
+test('A fill that ends leaves one begun since to hold back a second click on its icon', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    const held = await page.evaluate(async () => {
+        const [ user, search ] = [ 'user', 'search' ].map(id => document.getElementById(id) as HTMLInputElement);
+        const ends: (() => void)[] = [];
+        const begin = (field: HTMLInputElement) => kpxcFill.during(field, 0, async (letGo: () => void) => {
+            await new Promise<void>(resolve => ends.push(resolve));
+            await kpxcFill.notTaken([], letGo);
+        });
+        const first = begin(search);
+        const second = begin(user);
+        ends[0]();
+        await first;
+        const other = kpxcFill.underWay?.field === user;
+        ends[1]();
+        // Let go as soon as it is in, before the page's fields are looked at.
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const own = kpxcFill.underWay === undefined;
+        await second;
+        return [ other, own ];
+    });
+    expect(held).toEqual([ true, true ]);
+});
+
+test('A double click fills once also when the page has the icon drawn anew in between', async ({ page }) => {
+    await loadSite(page, `<input id="code" autocomplete="one-time-code" ${FIELD}>`, { ...ANSWERS, continue_login: { state: 'done', uuid: LOGIN.uuid, totp: '482913' } });
+    await iconSettled(page);
+    const { x, y, width, height } = (await icon(page).boundingBox())!;
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(page.locator('#code')).toHaveValue('482913');
+    await page.evaluate(() => {
+        kpxcUsernameIcons.icons.splice(0).forEach((one: { removeIcon(): void }) => one.removeIcon());
+        kpxcUsernameIcons.newIcon(document.getElementById('code'), kpxc.databaseState, kpxcIcons.iconTypes.ONE_TIME_CODE);
+    });
+    await page.waitForFunction(([ x, y ]) => document.elementFromPoint(x, y)?.id !== 'code', [ x + width / 2, y + height / 2 ]);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await looked(page);
+    await expect(page.locator(POPUP)).toHaveCount(0);
+});

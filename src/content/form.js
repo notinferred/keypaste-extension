@@ -327,7 +327,7 @@ kpxcForm.submitted = function(scope, { kind, from, button } = {}) {
     // A username typed in a step before, on this page or another, is taken for this password's only when the page names it.
     const isTyped = username !== '' && kpxcForm.namesGiven.has(name) && kpxcAnswer.isDrawn(name);
     sendMessage('remember_submitted_login', [ { ...loginFrom(field, username, form.kind), ...(signs.length > 0 ? { signs } : {}),
-        ...(isTyped ? {} : { foundName: kpxcAnswer.namedAddress() }) } ]);
+        ...(isTyped ? {} : { foundName: kpxcAnswer.namedAddress(), ...(form.kind === 'change' ? {} : { above: kpxcAnswer.namesAbove(field) }) }) } ]);
 };
 
 // The username a form with no password asks for first, as a sign-in in two steps does, which the background joins to the password sent next.

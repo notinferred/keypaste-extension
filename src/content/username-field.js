@@ -102,6 +102,11 @@ UsernameFieldIcon.prototype.watchField = function(field) {
     }
 };
 
+// Longer than any browser lets a double click take by default.
+const REPEAT_MS = 1000;
+// Each field's last click on an icon of its, kept as the page has the icon drawn anew.
+const lastClicks = new WeakMap();
+
 UsernameFieldIcon.prototype.createIcon = function(field) {
     const size = this.calculateIconSize(field);
 
@@ -149,8 +154,11 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
         }
 
         e.stopPropagation();
-        // The second click of a double click is a repeat, also of a fill that is in by then.
-        if (e.detail > 1) {
+        // The second click of a double click on this icon is a repeat, also of a fill that is in by then; a click elsewhere before it is none.
+        const last = lastClicks.get(field);
+        const isRepeat = e.detail > 1 && last?.iconType === iconClass.iconType && e.detail === last.count + 1 && e.timeStamp - last.at < REPEAT_MS;
+        lastClicks.set(field, { iconType: iconClass.iconType, count: e.detail, at: e.timeStamp });
+        if (isRepeat) {
             return;
         }
 

@@ -201,6 +201,35 @@ kpxcAnswer.namedAddress = function() {
     return isNamed ? addresses[0] : '';
 };
 
+/**
+ * The addresses the page shows above a password: said in its words or fields, and offered in its links and buttons, where the person
+ * chooses among them. The background names the login by them when it asks whether to save it; none of them makes it save one without asking.
+ */
+kpxcAnswer.namesAbove = function(field) {
+    const { roots, all } = readPage();
+    const { bottom } = field.getBoundingClientRect();
+    const isAbove = (element) => element.checkVisibility() && isDrawn(element) && element.getBoundingClientRect().top < bottom;
+    const [ words, choices ] = [ [], [] ];
+    for (const root of roots.filter(root => (root.ownerDocument ?? root) === document)) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            let element = walker.currentNode.parentElement;
+            if (!walker.currentNode.data.includes('@') || !element || element.closest('script, style, noscript, textarea, option') || !isAbove(element)) {
+                continue;
+            }
+
+            const choice = element.closest(`${CONTROLS}, ${CHOICES}`);
+            // An address can be split into parts, each in its own element, so the whole line is read.
+            while (!choice && element.parentElement && getComputedStyle(element).display.startsWith('inline')) {
+                element = element.parentElement;
+            }
+            (choice ? choices : words).push(choice ? choice.innerText : Array.from(element.querySelectorAll(CONTROLS)).reduce((text, { innerText }) => text.replace(innerText, ' '), element.innerText));
+        }
+    }
+    words.push(...all('input').filter(input => [ 'text', 'email' ].includes(input.type) && isAbove(input)).map(({ value }) => value));
+    return { said: addressesIn(words), offered: addressesIn(choices) };
+};
+
 const noteLeaving = () => (kpxcAnswer.leavingAt = performance.now());
 
 kpxcAnswer.watchLeaving = function() {
