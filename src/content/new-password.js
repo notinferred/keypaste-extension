@@ -3,6 +3,10 @@
 // Words in a form's name, address, classes or submit button that make a lone password field a sign-up's.
 const SIGN_UP_WORDS = /sign.?up|regist|create.?(an.?|your.?)?account|new.?account|join|enrol/i;
 
+// Words that make it a sign-in's, there or in the page's title, address and headings, and those of a link beside one.
+const SIGN_IN_WORDS = /\b(log|sign).?(in|on)\b|welcome back/i;
+const FORGOT_WORDS = /(forgot|lost|reset)\b.*\b(password|passcode)/i;
+
 /**
  * @Object kpxcNewPassword
  * Finds the fields that take a new password: autocomplete="new-password", the second of a password and its confirmation, a
@@ -141,15 +145,28 @@ const USERNAME_WORDS = /user|log.?in|e.?mail|phone|mobile/i;
 kpxcNewPassword.isMarkedUsername = (input) => /\b(username|email|tel)\b/.test(autocompleteOf(input))
     || [ 'email', 'tel' ].includes(input.getLowerCaseAttribute('type')) || USERNAME_WORDS.test(kpxcForm.namesOf(input).join(' '));
 
-const isSignUpForm = function(form) {
-    if (!form) {
+const wordsOfForm = function(form) {
+    const button = kpxcForm.getFormSubmitButton(form);
+    return [ form.id, form.name, form.className, form.getAttribute('action'), button?.textContent, button?.value ].filter(word => typeof word === 'string').join(' ');
+};
+
+const isSignUpForm = (form) => Boolean(form) && SIGN_UP_WORDS.test(wordsOfForm(form));
+
+/**
+ * Whether a password field could be a sign-in's or a sign-up's: the only one there, with nothing in the field, its form or the page that
+ * says which. In a page of another language, whose words say nothing here, it stays what it was taken for.
+ */
+kpxcNewPassword.isEitherField = function(field) {
+    const { kind, fields } = kpxcNewPassword.formOf(field);
+    const { lang } = document.documentElement;
+    if (kind !== 'login' || fields.length !== 1 || autocompleteOf(field) === 'current-password' || says(field, CURRENT_WORDS) || !/^(en\b|$)/i.test(lang)) {
         return false;
     }
 
-    const button = kpxcForm.getFormSubmitButton(form);
-    const words = [ form.id, form.name, form.className, form.getAttribute('action'), button?.textContent, button?.value ]
-        .filter(word => typeof word === 'string').join(' ');
-    return SIGN_UP_WORDS.test(words);
+    const texts = (selector) => Array.from(document.querySelectorAll(selector)).map(element => element.textContent || element.value || '');
+    const saysSignIn = [ field.form ? wordsOfForm(field.form) : '', document.title, location.pathname, ...texts('h1, h2, h3, legend, button, input[type=submit]') ]
+        .some(text => SIGN_IN_WORDS.test(text));
+    return !saysSignIn && !texts('a, button').some(text => FORGOT_WORDS.test(text));
 };
 
 // Words in a password field's names, labels and hints that say whether it takes the password in use, a new one or a repeat of it.

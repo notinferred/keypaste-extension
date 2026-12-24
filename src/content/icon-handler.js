@@ -1,7 +1,8 @@
 'use strict';
 
-// How far in from its field's edge the icon stands, in pixels.
+// How far in from its field's edge the icon stands, and how far apart two in one field do, in pixels.
 const ICON_INSET = 8;
+const ICON_GAP = 4;
 
 /**
  * @Object kpxcIcons
@@ -16,14 +17,14 @@ kpxcIcons.iconTypes = {
     ONE_TIME_CODE: 2
 };
 
-// Adds an icon to input field
-kpxcIcons.addIcon = async function(field, iconType) {
+// Adds an icon to input field; one of a pair stands beside the other, each with its own job.
+kpxcIcons.addIcon = async function(field, iconType, { pair = false } = {}) {
     if (!field || !Object.values(kpxcIcons.iconTypes).includes(iconType)) {
         return;
     }
 
-    if (kpxcUsernameIcons.isValid(field, iconType)) {
-        kpxcUsernameIcons.newIcon(field, kpxc.databaseState, iconType);
+    if (kpxcUsernameIcons.isValid(field, iconType, { pair })) {
+        kpxcUsernameIcons.newIcon(field, kpxc.databaseState, iconType, { pair });
         kpxcIcons.icons.push({
             field: field,
             iconType: iconType
@@ -31,7 +32,8 @@ kpxcIcons.addIcon = async function(field, iconType) {
     }
 };
 
-// Draws the key icon on the page's new-password fields and one-time code fields, before any login icon can take them.
+// Draws the icons on the page's new-password fields and one-time code fields, before any login icon can take them, and both a login's and a
+// new password's on a field that could be either, where a click in the field itself lists the logins.
 kpxcIcons.addPurposeIcons = function(root = document) {
     if (!kpxc.settings.showLoginFormIcon || !root?.querySelectorAll) {
         return;
@@ -40,6 +42,9 @@ kpxcIcons.addPurposeIcons = function(root = document) {
     for (const field of root.querySelectorAll('input[type=password]')) {
         if (!kpxcIcons.hasIcon(field) && kpxcNewPassword.isNewPasswordField(field)) {
             kpxcIcons.addIcon(field, kpxcIcons.iconTypes.NEW_PASSWORD);
+        } else if (!kpxcIcons.hasIcon(field) && kpxcNewPassword.isEitherField(field)) {
+            kpxcIcons.addIcon(field, kpxcIcons.iconTypes.DEFAULT, { pair: true });
+            kpxcIcons.addIcon(field, kpxcIcons.iconTypes.NEW_PASSWORD, { pair: true });
         }
     }
 
@@ -104,7 +109,7 @@ kpxcIcons.activate = async function(field, { iconType, direct = false, reaching 
     }
 
     if (iconType === kpxcIcons.iconTypes.NEW_PASSWORD) {
-        await kpxcPasswordOffer.open(field, { chosen });
+        await kpxcPasswordOffer.open(field, { chosen: chosen || !kpxcNewPassword.isNewPasswordField(field) });
     } else if (iconType === kpxcIcons.iconTypes.ONE_TIME_CODE) {
         await kpxcCodeAutocomplete.open(field, { chosen });
     } else {
@@ -230,8 +235,8 @@ kpxcIcons.initIcons = async function(combinations = []) {
     }
 };
 
-kpxcIcons.hasIcon = function(field) {
-    return !field ? false : kpxcIcons.icons.some(i => i.field === field);
+kpxcIcons.hasIcon = function(field, iconType) {
+    return !field ? false : kpxcIcons.icons.some(i => i.field === field && (iconType === undefined || i.iconType === iconType));
 };
 
 kpxcIcons.monitorIconPosition = function(iconClass) {
@@ -276,8 +281,13 @@ kpxcIcons.setIconPosition = function(icon, field, rtl = false) {
     }
 
     // As far in from the field's edge as from its top, and past whatever the site has put there.
-    const inset = Math.min(offset, ICON_INSET) + kpxcIcons.siteIconInset(field, rtl) / zoom;
-    icon.style.visibility = inset + size > field.offsetWidth / 2 ? 'hidden' : 'visible';
+    const edge = Math.min(offset, ICON_INSET) + kpxcIcons.siteIconInset(field, rtl) / zoom;
+    const fits = (inset) => inset + size <= field.offsetWidth / 2;
+    // Of a pair, the symbol stands in from the wand, or takes its place where the field has room for one.
+    const beyond = edge + size + ICON_GAP;
+    const pair = icon.getAttribute('pair');
+    const inset = pair === 'symbol' && fits(beyond) ? beyond : edge;
+    icon.style.visibility = fits(pair === 'wand' ? beyond : inset) ? 'visible' : 'hidden';
     icon.style.left = rtl
         ? Pixels(left + scrollLeft + inset)
         : Pixels(left + scrollLeft + field.offsetWidth - size - inset);

@@ -163,7 +163,7 @@ for (const zoom of [ '0.25', '4' ]) {
 
 for (const [ zoom, continued ] of [ [ '1', 1 ], [ '9', 0 ], [ '0.3', 0 ], [ '0.2', 0 ] ] as const) {
     test(`A click on a key icon the page has zoomed to ${zoom} ${continued ? 'continues the last fill' : 'continues nothing'}`, async ({ page }) => {
-        await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form>`, {
+        await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" autocomplete="current-password" ${FIELD}></form>`, {
             list_logins: LOGINS, continue_login: { ...LOGINS.entries[0], password: 'made-up' },
             get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
         await page.evaluate(() => kpxc.updateDatabaseState());
@@ -545,7 +545,7 @@ test('A page that registers the names of keypaste\'s colours takes none of them 
 for (const field of [ '#03060C', '#F2F2F0' ]) {
     test(`A field painted ${field} behind the key icon leaves the icon readable`, async ({ page }) => {
         const image = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="28"><rect width="240" height="28" fill="${field}"/></svg>`)}`;
-        await loadSite(page, `<form><input id="password" type="password" ${FIELD}></form>`, {
+        await loadSite(page, `<form><input id="password" type="password" autocomplete="current-password" ${FIELD}></form>`, {
             list_logins: LOGINS, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
         await page.addStyleTag({ content: `div { stroke-opacity: 0 !important; fill-opacity: 0 !important } * { cursor: none !important } #password { background: ${field === '#03060C' ? '#fff' : '#000'} url("${image}") !important }` });
         await page.evaluate(() => kpxc.updateDatabaseState());

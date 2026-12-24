@@ -13,8 +13,8 @@ const kpxcUsernameIcons = {};
 kpxcUsernameIcons.icons = [];
 kpxcUsernameIcons.detectedFields = [];
 
-kpxcUsernameIcons.newIcon = function(field, databaseState = DatabaseState.DISCONNECTED, iconType = kpxcIcons.iconTypes.DEFAULT) {
-    kpxcUsernameIcons.icons.push(new UsernameFieldIcon(field, databaseState, iconType));
+kpxcUsernameIcons.newIcon = function(field, databaseState = DatabaseState.DISCONNECTED, iconType = kpxcIcons.iconTypes.DEFAULT, options = {}) {
+    kpxcUsernameIcons.icons.push(new UsernameFieldIcon(field, databaseState, iconType, options));
     kpxcUsernameIcons.watch();
 };
 
@@ -22,11 +22,11 @@ kpxcUsernameIcons.switchIcon = function(state) {
     kpxcUsernameIcons.icons.forEach(u => u.switchIcon(state));
 };
 
-kpxcUsernameIcons.isValid = function(field, iconType = kpxcIcons.iconTypes.DEFAULT) {
+kpxcUsernameIcons.isValid = function(field, iconType = kpxcIcons.iconTypes.DEFAULT, { pair = false } = {}) {
     if (!field
         || (field.offsetWidth < MIN_INPUT_FIELD_OFFSET_WIDTH && !isBesideField(field, iconType))
         || field.readOnly
-        || kpxcIcons.hasIcon(field)
+        || kpxcIcons.hasIcon(field, pair ? iconType : undefined)
         || !kpxcFields.isVisible(field)) {
         return false;
     }
@@ -36,9 +36,10 @@ kpxcUsernameIcons.isValid = function(field, iconType = kpxcIcons.iconTypes.DEFAU
 
 
 class UsernameFieldIcon extends Icon {
-    constructor(field, databaseState = DatabaseState.DISCONNECTED, iconType = kpxcIcons.iconTypes.DEFAULT) {
+    constructor(field, databaseState = DatabaseState.DISCONNECTED, iconType = kpxcIcons.iconTypes.DEFAULT, { pair = false } = {}) {
         super(field, databaseState);
         this.iconType = iconType;
+        this.pair = pair;
         this.beside = isBesideField(field, iconType);
 
         this.initField(field);
@@ -118,7 +119,8 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
             'aria-label': text,
             'size': size,
             'popover': 'manual',
-            ...(this.beside ? { 'beside': 'true' } : {})
+            ...(this.beside ? { 'beside': 'true' } : {}),
+            ...(this.pair ? { 'pair': this.iconType === kpxcIcons.iconTypes.DEFAULT ? 'symbol' : 'wand' } : {})
         });
 
     icon.append(this.iconType === kpxcIcons.iconTypes.DEFAULT ? createSymbol() : createIcon(ICON_KINDS[this.iconType]));
@@ -147,7 +149,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
         }
 
         e.stopPropagation();
-        iconClicked(field, icon, iconClass.mayFill(e));
+        iconClicked(field, icon, iconClass.iconType, iconClass.mayFill(e));
     });
 
     icon.addEventListener('mousedown', ev => ev.stopPropagation());
@@ -237,14 +239,14 @@ UsernameFieldIcon.prototype.watchFieldBackground = function(field) {
     }
 };
 
-const iconClicked = async function(field, icon, direct) {
+const iconClicked = async function(field, icon, iconType, direct) {
     if (!kpxcFields.isVisible(field)) {
         icon.parentNode.removeChild(icon);
         return;
     }
 
     // The person's click is the only thing that asks keypaste for this page's logins; the list says if keypaste is locked.
-    await kpxcIcons.activate(field, { direct });
+    await kpxcIcons.activate(field, { iconType, direct });
 };
 
 // A code split into one box per digit has its icon beside its last box, which is too small to hold it.

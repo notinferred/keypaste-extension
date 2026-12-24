@@ -84,7 +84,7 @@ test('A click on a code field\'s key icon that continues the tab\'s last fill fi
 // Security review (2026-12-06): a page can disguise a password field as anything, so a click in the field itself never continues a
 // fill; it only opens the list, where the person picks.
 test('A click in a disguised password field opens the list and continues nothing; only the key icon continues', async ({ page }) => {
-    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" aria-label="Note"
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" autocomplete="current-password" aria-label="Note"
         style="display:block;width:240px;height:28px;margin:8px 0;border:0;background:transparent"></form>`, {
         get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
         continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
@@ -106,7 +106,7 @@ test('A click in a disguised password field opens the list and continues nothing
 
 // Security review (2026-12-06, THREATS T-59): a click on the key icon continues a fill with no list, so it counts only as a pick on
 // the list does; a page that moves the icon under a click on its way, or fades it over a decoy, gets the list, where the person picks.
-const PASSWORD_ONLY = `<div style="height:200px"></div><form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form><div style="height:2000px"></div>`;
+const PASSWORD_ONLY = `<div style="height:200px"></div><form onsubmit="event.preventDefault()"><input id="password" type="password" autocomplete="current-password" ${FIELD}></form><div style="height:2000px"></div>`;
 const CONTINUES = {
     get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
     continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
@@ -784,7 +784,7 @@ test('An Enter held down fills once and never sends the form', async ({ page }) 
 for (const own of [ 'button', 'background' ]) {
     test(`The field icon stands clear of a site's own ${own}`, async ({ page }) => {
         const image = "background:url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>') right no-repeat;padding-right:40px";
-        await loadSite(page, `<div style="position:relative;width:240px"><input id="password" type="password" style="display:block;width:240px;height:32px;box-sizing:border-box;${own === 'background' ? image : ''}">
+        await loadSite(page, `<div style="position:relative;width:240px"><input id="password" type="password" autocomplete="current-password" style="display:block;width:240px;height:32px;box-sizing:border-box;${own === 'background' ? image : ''}">
             ${own === 'button' ? '<button id="show" type="button" style="position:absolute;right:6px;top:4px;width:30px;height:24px">Show</button>' : ''}</div>`);
         const icon = page.locator('.kpxc-username-icon');
         await expect.poll(async () => {

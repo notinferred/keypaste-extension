@@ -529,3 +529,52 @@ test('A bar the page has faded takes no answer', async ({ page }) => {
     await page.getByRole('button', { name: message('barSave'), exact: true }).click();
     expect(await sentWith(page, 'answer_save_offer')).toEqual([]);
 });
+
+const ACCOUNT = (rest = '', button = 'Continue') => `<h1>Your account</h1><form onsubmit="return false"><input id="user" type="email" ${FIELD}><input id="lone" type="password" ${rest} ${FIELD}><button>${button}</button></form>`;
+const drawnOn = (page: Page, id: string) => page.evaluate(id => kpxcUsernameIcons.icons.filter(icon => icon.inputField.id === id).map(icon => icon.iconType).sort(), id);
+
+for (const [ what, body, icons ] of [
+    [ 'nothing that tells which', ACCOUNT(), [ 0, 1 ] ],
+    [ 'a mark for the password in use', ACCOUNT('autocomplete="current-password"'), [] ],
+    [ 'a mark for a new password', ACCOUNT('autocomplete="new-password"'), [ 1 ] ],
+    [ 'a button that signs in', ACCOUNT('', 'Sign in'), [] ],
+    [ 'a button that registers', ACCOUNT('', 'Create account'), [ 1 ] ],
+    [ 'a link for a forgotten password', `${ACCOUNT()}<a href="#">Forgot your password?</a>`, [] ],
+    [ 'a heading that signs in', `<h2>Log in to Site</h2>${ACCOUNT()}`, [] ],
+    [ 'a second password field', ACCOUNT().replace('<button>', `<input type="password" ${FIELD}><button>`), [ 1 ] ],
+] as const) {
+    test(`A password field with ${what} has the icons for what it can be`, async ({ page }) => {
+        await loadSite(page, body, { generate_password: HELD, ...KEEPS });
+        expect(await drawnOn(page, 'lone')).toEqual(icons);
+    });
+}
+
+test('Of the two icons in a field that could be either, each does its one job, and a click in the field lists the logins', async ({ page }) => {
+    const entry = { name: 'Site', login: 'dana', uuid: '0123456789abcdef0123456789abcdef', vault: '' };
+    await loadSite(page, ACCOUNT(), { generate_password: HELD, ...KEEPS, list_logins: { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [], entries: [ entry, { ...entry, login: 'sam', uuid: 'f' } ] } });
+    const icon = (pair: string) => page.locator(`.kpxc-username-icon[pair="${pair}"]`);
+    const [ field, symbol, wand ] = await Promise.all([ page.locator('#lone'), icon('symbol'), icon('wand') ].map(async drawn => (await drawn.boundingBox())!));
+    expect(symbol.x + symbol.width).toBeLessThan(wand.x);
+    expect(wand.x + wand.width).toBeLessThan(field.x + field.width);
+
+    const list = page.locator('.kpxcAutocomplete-container--visible').getByRole('listbox');
+    await icon('symbol').click();
+    await expect(list.getByRole('option')).toHaveCount(2);
+    await icon('wand').click();
+    await expect(popup(page)).toBeVisible();
+    await page.locator('#lone').click({ position: { x: 20, y: 10 } });
+    await expect(list.getByRole('option')).toHaveCount(2);
+    await expect(popup(page)).toBeHidden();
+
+    await icon('wand').click();
+    await settle(page);
+    await page.locator('[data-part="apply"]').click();
+    await expect(page.locator('#lone')).not.toHaveValue('');
+    await expect.poll(() => sentWith(page, 'keep_draft')).toHaveLength(1);
+});
+
+test('A field with room for one icon keeps keypaste\'s symbol alone', async ({ page }) => {
+    await loadSite(page, ACCOUNT().replaceAll('width:240px', 'width:80px'));
+    await expect(page.locator('.kpxc-username-icon[pair="symbol"]')).toBeVisible();
+    await expect(page.locator('.kpxc-username-icon[pair="wand"]')).toBeHidden();
+});
