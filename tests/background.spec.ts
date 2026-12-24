@@ -878,6 +878,7 @@ test('A closed connection\'s key seals nothing after it: a request then waits fo
         kept.push(keepass.serverPublicKey);
         connect();
         lost.at(-1)(keepassClient.nativePort);
+        await keepassClient.closing;
         kept.push(keepass.serverPublicKey);
 
         connect();

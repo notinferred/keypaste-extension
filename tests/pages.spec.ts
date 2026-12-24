@@ -6,7 +6,7 @@ import { CONTENT_SCRIPTS, loadSite, message, sentWith, stubExtension } from './e
 const FEATURES = [ 'fill', 'continued', 'frames' ];
 const STATUS = (status = {}) => ({
     keypasteAvailable: true, keypasteRunning: true, configured: true, associated: true, databaseClosed: false, encryptionKeyUnrecognized: false,
-    error: undefined, iframeDetected: false, identifier: 'Chrome on MacBook Pro', paired: true, features: FEATURES, ...status,
+    error: undefined, iframeDetected: false, paired: true, features: FEATURES, ...status,
 });
 const UNPAIRED = { configured: false, associated: false, paired: false };
 

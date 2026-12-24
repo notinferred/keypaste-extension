@@ -20,7 +20,7 @@ keepass.cancels = 0;
 keepass.pairing = null;
 // While the connection is replaced to end what waited on it, the promise of the new one.
 keepass.endingWaits = null;
-// While a new connection's keys are exchanged, the promise of whether they were.
+// While a new connection opens and its keys are exchanged, the promise of whether they were.
 keepass.keyExchange = null;
 keepass.keyPair = { publicKey: null, secretKey: null };
 keepass.previousDatabaseHash = '';
@@ -455,8 +455,6 @@ keepass.endWaits = async function(tab) {
     keepass.cancels++;
     const ending = keepass.endingWaits = (async () => {
         await keepassClient.disconnectNative();
-        // Each request let go finishes first, since it takes its answer to mean keypaste is out of reach.
-        await new Promise(resolve => setTimeout(resolve, 0));
         await keepass.reconnect(tab);
     })().catch(err => logError(`endWaits failed: ${err}`));
     await ending;
@@ -533,17 +531,17 @@ keepass.testAssociation = async function(tab, args = []) {
 };
 
 keepass.getDatabaseHash = async function(tab, args = []) {
-    if (!keepass.isConnected) {
+    if (!keepass.isConnected && !keepass.keyExchange) {
         keepass.handleError(tab, kpErrors.TIMEOUT_OR_NOT_CONNECTED);
         return '';
     }
 
     // A request sealed before the key exchange has answered would go to keypaste with no key to open it.
-    if (!keepass.serverPublicKey && !await (keepass.keyExchange ?? keepass.changePublicKeys(tab))) {
+    if ((!keepass.serverPublicKey || !keepass.isConnected) && !await (keepass.keyExchange ?? keepass.changePublicKeys(tab))) {
         return '';
     }
 
-    const [ enableTimeout = false, triggerUnlock = false ] = args;
+    const [ enableTimeout = false, triggerUnlock = false, timeoutValue ] = args;
     const kpAction = kpActions.GET_DATABASE_HASH;
     const [ nonce, incrementedNonce ] = keepassClient.getNonces();
 
@@ -567,7 +565,7 @@ keepass.getDatabaseHash = async function(tab, args = []) {
             keepass.clientID,
             triggerUnlock,
         );
-        const response = await keepassClient.sendNativeMessage(request, enableTimeout);
+        const response = await keepassClient.sendNativeMessage(request, enableTimeout, timeoutValue);
         if (response.message && response.nonce) {
             const res = keepassClient.decrypt(response.message, response.nonce);
             if (!res) {
@@ -770,8 +768,10 @@ keepass.unpair = async function(tab, { id, created } = {}) {
     try {
         await browser.storage.local.set({ 'keyRing': {} });
     } catch (err) {
-        // A pairing made since the write began stays.
-        keepass.keyRing = { ...held, ...keepass.keyRing };
+        // A pairing made since the write began stands in its place.
+        if (Object.keys(keepass.keyRing).length === 0) {
+            keepass.keyRing = held;
+        }
         throw err;
     }
     return true;
@@ -842,13 +842,12 @@ keepass.getCryptoKeys = function() {
 //--------------------------------------------------------------------------
 
 keepass.reconnect = async function(tab = null, connectionTimeout = 1500) {
-    keepassClient.connectToNative();
-    keepass.features = [];
-
-    keepass.generateNewKeyPair();
-    const keyExchange = keepass.keyExchange = keepass
-        .changePublicKeys(tab, !!connectionTimeout, connectionTimeout)
-        .catch(() => false);
+    const keyExchange = keepass.keyExchange = (async () => {
+        await keepassClient.replaceNative();
+        keepass.features = [];
+        keepass.generateNewKeyPair();
+        return keepass.changePublicKeys(tab, !!connectionTimeout, connectionTimeout);
+    })().catch(() => false);
     const keyChangeResult = await keyExchange;
     if (keepass.keyExchange === keyExchange) {
         keepass.keyExchange = null;
@@ -859,12 +858,13 @@ keepass.reconnect = async function(tab = null, connectionTimeout = 1500) {
         return false;
     }
 
-    const hash = await keepass.getDatabaseHash(tab);
+    // Timed as the key exchange is, so nothing that waits for the connection waits on a keypaste that stopped answering.
+    const hash = await keepass.getDatabaseHash(tab, [ !!connectionTimeout, false, connectionTimeout ]);
     if (hash !== '') {
         keepass.clearErrorMessage(tab);
     }
 
-    await keepass.testAssociation();
+    await keepass.testAssociation(null, [ true ]);
     await keepass.isConfigured();
     keepass.updateDatabaseHashToContent();
     return true;

@@ -14,12 +14,6 @@ kpxcEvent.onMessage = async function(request, sender) {
 };
 
 kpxcEvent.showStatus = async function(tab, configured, internalPoll, forceShowDefault = false) {
-    let keyId = null;
-    if (configured && keepass.databaseHash !== ''
-        && Object.hasOwn(keepass.keyRing, keepass.databaseHash)) {
-        keyId = keepass.keyRing[keepass.databaseHash].id;
-    }
-
     if (!internalPoll || forceShowDefault) {
         browserAction.showDefault(tab);
     }
@@ -36,7 +30,6 @@ kpxcEvent.showStatus = async function(tab, configured, internalPoll, forceShowDe
         error: errorMessage,
         iframeDetected: iframeDetected,
         features: keepass.features,
-        identifier: keyId,
         keypasteAvailable: keepass.isKeypasteAvailable,
         keypasteRunning: keepass.isKeypasteRunning,
         paired: Object.keys(keepass.keyRing ?? {}).length > 0,
@@ -91,13 +84,6 @@ kpxcEvent.lockDatabase = async function(tab) {
 kpxcEvent.onGetTabInformation = async function(tab) {
     const id = tab?.id || tabs.currentTabId;
     return tabs.getTabFromId(id);
-};
-
-kpxcEvent.onGetConnectedDatabase = async function() {
-    return Promise.resolve({
-        count: Object.keys(keepass.keyRing).length,
-        identifier: (keepass.keyRing[keepass.associated.hash]) ? keepass.keyRing[keepass.associated.hash].id : null
-    });
 };
 
 // The page's list opened with this many logins, which the toolbar shows.
@@ -170,7 +156,6 @@ kpxcEvent.messageHandlers = {
     'cancel_waiting': page.cancelWaiting,
     'check_database_hash': keepass.checkDatabaseHash,
     'frame_message': kpxcEvent.sendBackToTabs,
-    'get_connected_database': kpxcEvent.onGetConnectedDatabase,
     'get_pairing': forOwnPages(kpxcEvent.onGetPairing),
     'color_scheme': browserAction.useScheme,
     'get_setup_status': forOwnPages(kpxcEvent.onGetSetupStatus),

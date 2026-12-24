@@ -34,10 +34,14 @@ const startBackground = async (page: Page, { locked = false, paired = true } = {
             let client: Uint8Array;
             let open = true;
             const send = (answer: object) => setTimeout(() => open && on.message(answer), 5);
-            return {
+            const port = {
                 onMessage: { addListener: (listener: unknown) => (on.message = listener) },
-                onDisconnect: { addListener: () => {} },
+                onDisconnect: { addListener: (listener: unknown) => (on.disconnect = listener) },
                 disconnect: () => (open = false),
+                exit: () => {
+                    open = false;
+                    on.disconnect({});
+                },
                 postMessage: (request: any) => {
                     const nonce = keepassClient.incrementedNonce(request.nonce);
                     if (request.action === 'change-public-keys') {
@@ -63,6 +67,7 @@ const startBackground = async (page: Page, { locked = false, paired = true } = {
                     }
                 },
             };
+            return window.port = port;
         };
 
         Object.assign(window, { browser: {
@@ -201,4 +206,99 @@ test('A website\'s content script, or a sender that only looks like the extensio
     expect(answers).toEqual([]);
     expect(await page.evaluate(() => keepass.pairing ?? null)).toBeNull();
     expect(await page.evaluate((OWN) => window.ask('get_pairing', OWN), OWN)).toEqual({ id: 'Chrome on laptop', created: 1, lastUsed: 2 });
+});
+
+const LISTED = [ '', {} ];
+
+test('An answer that came just before keypaste\'s host exited still counts, and leaves the browser disconnected', async ({ page }) => {
+    await startBackground(page);
+    const result = await page.evaluate(async (SITE) => {
+        window.hold = 'set-login';
+        const saving = keepass.writeLogin(SITE.tab, [ 'set-login', SITE.url, '', { login: 'dana', password: 'typed-1', answer: 'save' } ]);
+        await window.until(() => window.release);
+        window.release();
+        window.port.exit();
+        const { state } = await saving;
+        window.hold = '';
+
+        await keepass.reconnect();
+        window.release = null;
+        window.hold = 'get-databasehash';
+        const looking = keepass.getDatabaseHash(SITE.tab);
+        await window.until(() => window.release);
+        window.release();
+        window.port.exit();
+        await looking;
+        await new Promise(resolve => setTimeout(resolve, 20));
+        return { state, available: keepass.isKeypasteAvailable, closed: keepass.isDatabaseClosed, hash: keepass.databaseHash, key: keepass.serverPublicKey };
+    }, SITE);
+    expect(result.state).toBe('done');
+    expect(result).toMatchObject({ available: false, closed: true, hash: '', key: '' });
+});
+
+test('The exit of a host already replaced ends nothing on the new connection', async ({ page }) => {
+    await startBackground(page);
+    const state = await page.evaluate(async ({ SITE, LISTED }) => {
+        const replaced = window.port;
+        await keepass.reconnect();
+        window.hold = 'get-logins';
+        const asking = window.ask('list_logins', SITE, LISTED);
+        await window.until(() => window.release);
+        replaced.exit();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        window.release();
+        return Promise.race([ asking.then((answer: any) => answer.state), new Promise(resolve => setTimeout(() => resolve('hung'), 2000)) ]);
+    }, { SITE, LISTED });
+    expect(state).toBe('unlocked');
+});
+
+test('A reconnect in the middle of open requests ends each of them and leaves a connection that answers', async ({ page }) => {
+    await startBackground(page);
+    for (const after of [ 0, 2, 6, 12, 20 ]) {
+        const result = await page.evaluate(async ({ SITE, LISTED, after }) => {
+            const asking = Array.from({ length: 4 }, () => window.ask('list_logins', SITE, LISTED));
+            const status = window.ask('get_status', SITE);
+            await new Promise(resolve => setTimeout(resolve, after));
+            const ended = await Promise.race([ Promise.all([ ...asking, status, keepass.reconnect(), keepass.reconnect() ]).then(() => true),
+                new Promise(resolve => setTimeout(() => resolve(false), 3000)) ]);
+            return { ended, connected: keepass.isConnected, waiting: keepassClient.isWaiting(), next: (await window.ask('list_logins', SITE, LISTED)).state };
+        }, { SITE, LISTED, after });
+        expect(result, `${after} ms in`).toEqual({ ended: true, connected: true, waiting: false, next: 'unlocked' });
+    }
+});
+
+test('An unpair whose write fails after a new pairing was made leaves the new one alone', async ({ page }) => {
+    await startBackground(page);
+    await page.evaluate(async ({ OWN, ASKED }) => {
+        const { set } = browser.storage.local;
+        let fail: (err: Error) => void;
+        browser.storage.local.set = () => new Promise((_resolve, reject) => (fail = reject));
+        const unpairing = window.ask('unpair', OWN, ASKED).catch(() => {});
+        await window.until(() => fail);
+        browser.storage.local.set = set;
+        keepass.saveKey('h2', 'New pairing', 'NEW-KEY');
+        fail(new Error('Disk full'));
+        await unpairing;
+    }, { OWN, ASKED });
+    expect(await held(page)).toEqual([ [ 'New pairing' ], [ 'New pairing' ] ]);
+});
+
+for (const silent of [ 'get-databasehash', 'test-associate' ]) {
+    test(`A status look is answered though the new connection never answers ${silent}`, async ({ page }) => {
+        await startBackground(page);
+        const answered = await page.evaluate(async ({ OWN, silent }) => {
+            window.hold = silent;
+            keepass.cancelWaiting(OWN.tab);
+            return Promise.race([ window.ask('get_setup_status', OWN).then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 8000)) ]);
+        }, { OWN, silent });
+        expect(answered).toBe(true);
+    });
+}
+
+test('A website\'s content script learns no pairing\'s name from any status', async ({ page }) => {
+    await startBackground(page);
+    const said = await page.evaluate(async (SITE) => JSON.stringify([ await window.ask('get_status', SITE, [ true ]), await window.ask('get_status', SITE),
+        await window.ask('get_connected_database', SITE), await window.ask('reconnect', SITE) ]), SITE);
+    expect(said).toContain('"associated":true');
+    expect(said).not.toContain('Chrome on laptop');
 });
