@@ -102,9 +102,9 @@ kpxcFill.fillLogin = async function(combination, login) {
     checkIdenticalPasswordFields(combination);
     checkReadOnlyUsernameField(combination);
 
-    // The page may have changed its form since the pick
-    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT')
-        && kpxcNewPassword.takesLogin(combination.password, combination)) {
+    // The page may have changed its form since the pick, and may again as the fill focuses the field.
+    const takesPassword = () => kpxcNewPassword.takesLogin(combination.password, combination);
+    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT') && takesPassword()) {
         // Show a notification if password length exceeds the length defined in input
         if (combination.password.maxLength
             && combination.password.maxLength > 0
@@ -112,8 +112,8 @@ kpxcFill.fillLogin = async function(combination, login) {
             kpxcUI.createNotification('warning', tr('errorMessagePaswordLengthExceeded'));
         }
 
-        await kpxcFill.setValueWithChange(combination.password, login.password);
-        await kpxc.setPasswordFilled(true);
+        await kpxcFill.setValueWithChange(combination.password, login.password, takesPassword);
+        await kpxc.setPasswordFilled(combination.password.value === login.password);
     }
 
     if (combination.username && usernameValue && combination.username !== combination.password &&
@@ -149,8 +149,8 @@ kpxcFill.performAutoSubmit = async function(combination, skipAutoSubmit) {
     }
 };
 
-// Sets a new value to input field and triggers necessary events
-kpxcFill.setValueWithChange = async function(field, value) {
+// Sets a new value to input field and triggers necessary events, unless the page answers the focus so that the field no longer takes it
+kpxcFill.setValueWithChange = async function(field, value, stillTakes = () => true) {
     if (!field || field?.readOnly) {
         return;
     }
@@ -177,6 +177,9 @@ kpxcFill.setValueWithChange = async function(field, value) {
 
     field.dispatchEvent(new FocusEvent('focus', { bubbles: false, cancelable: false }));
     field.dispatchEvent(new FocusEvent('focusin', { bubbles: true, cancelable: false }));
+    if (!stillTakes()) {
+        return;
+    }
 
     // https://w3c.github.io/uievents/#keypress-event-order
     field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: false, key: value }));
