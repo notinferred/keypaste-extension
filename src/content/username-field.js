@@ -164,7 +164,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
 UsernameFieldIcon.prototype.watchPlace = function() {
     // The icon grows with the page's zoom as its field does, but one the page has blown up or shrunk beyond that continues nothing.
     this.sight = new Sight(this.icon, this.shadowRoot.host, { attribute: ICON_READY_ATTRIBUTE, ownSize: false, 
-        fits: rect => rect.width >= MIN_ICON_SIZE / 2 && rect.width <= 2 * MAX_ICON_SIZE && isWhollyInWindow(rect) });
+        fits: rect => rect.width >= MIN_ICON_SIZE - 1 && rect.width <= 2 * MAX_ICON_SIZE && isWhollyInWindow(rect) });
     if (Date.now() < kpxcUsernameIcons.watchedUntil) {
         this.sight.start();
     } else {

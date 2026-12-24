@@ -6,6 +6,7 @@
     border-radius: 4px;
     box-sizing: border-box;
     color: #03060C;
+    cursor: default;
     overflow: visible;
     padding: 2px !important;
     position: absolute;
