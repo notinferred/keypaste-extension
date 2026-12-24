@@ -160,8 +160,9 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
  * page work, so the icons are watched only while the tab's last fill may continue here.
  */
 UsernameFieldIcon.prototype.watchPlace = function() {
-    // The icon grows with the page's zoom as its field does, but one the page has blown up beyond that continues nothing.
-    this.sight = new Sight(this.icon, this.shadowRoot.host, { attribute: ICON_READY_ATTRIBUTE, ownSize: false, fits: rect => rect.width <= 2 * MAX_ICON_SIZE });
+    // The icon grows with the page's zoom as its field does, but one the page has blown up or shrunk beyond that continues nothing.
+    this.sight = new Sight(this.icon, this.shadowRoot.host, { attribute: ICON_READY_ATTRIBUTE, ownSize: false, 
+        fits: rect => rect.width >= MIN_ICON_SIZE / 2 && rect.width <= 2 * MAX_ICON_SIZE && isWhollyInWindow(rect) });
     if (Date.now() < kpxcUsernameIcons.watchedUntil) {
         this.sight.start();
     } else {

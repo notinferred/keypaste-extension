@@ -44,8 +44,8 @@ class Autocomplete {
 
     ensureContainer() {
         if (this.wrapper) {
-            // A page that replaced its body took the host with it.
-            if (!this.wrapper.isConnected) {
+            // A page that replaced its body took the host with it, and one that moved it elsewhere could clip the list there.
+            if (this.wrapper.parentElement !== document.body) {
                 document.body.append(this.wrapper);
             }
             return;
@@ -94,7 +94,7 @@ class Autocomplete {
      * settling again, so a pick counts only once the list has been seen on top for LIST_SETTLE_MS.
      */
     raise() {
-        if (!this.isOpen() || !kpxcFields.popoverSupported) {
+        if (!this.isOpen() || !kpxcFields.popoverSupported || !this.container.matches(':popover-open')) {
             return;
         }
 
@@ -311,7 +311,9 @@ class Autocomplete {
         const viewport = window.self.visualViewport;
         // Below the field when it fits there, or when there is more room below than above.
         const below = rect.bottom + menuRect.height <= viewport.height || rect.top < viewport.height - rect.bottom;
-        const top = below ? rect.bottom + 4 : rect.top - menuRect.height - 4;
+        const beside = below ? rect.bottom + 4 : rect.top - menuRect.height - 4;
+        // Whole inside the window wherever the page puts the field, so its site and warning can always be read.
+        const top = Math.max(VIEWPORT_MARGIN, Math.min(beside, viewport.height - menuRect.height - VIEWPORT_MARGIN));
         const left = Math.max(VIEWPORT_MARGIN, Math.min(rect.left, viewport.width - menuRect.width - VIEWPORT_MARGIN));
 
         // In the top layer the list is placed against the viewport, beside the field; without one, against the page.

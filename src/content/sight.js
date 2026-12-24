@@ -54,8 +54,15 @@ const isTampered = function(element) {
 // Whether the browser can say that nothing is drawn over an element (IntersectionObserver v2, in Chromium); Firefox cannot.
 const OCCLUSION_SUPPORTED = typeof IntersectionObserverEntry !== 'undefined' && 'isVisible' in IntersectionObserverEntry.prototype;
 
-// How often a sight looks again for what no event reports, such as a style rule the page adds through the CSSOM to hide it.
-const SIGHT_INTERVAL_MS = 100;
+// A sight looks at every frame until its element has settled, then after a random pause up to this long: a page that covers or fades
+// the element between looks on a fixed beat could slip each one by.
+const SIGHT_PAUSE_MS = 100;
+
+// Whether an element's whole box is inside the window, so no part of it a person needs to read is cut off.
+const isWhollyInWindow = (rect) => rect.left >= -1 && rect.top >= -1 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1;
+
+// Whether an element is in the browser's top layer, where no box of the page's can clip it, in a host the page has not moved.
+const isOnTopLayer = (element, host) => host.parentElement === document.body && (!kpxcFields.popoverSupported || element.matches(':popover-open'));
 
 // How much the page's zoom on an element and its ancestors enlarges what is drawn in it, which reaches into the top layer too.
 const zoomOf = function(element) {
@@ -84,7 +91,7 @@ const keepOwnSize = function(element, zoom) {
  * whatever zoom the page gives its host or the page itself, and place puts it back where it belongs before each look.
  */
 class Sight {
-    constructor(element, host, { attribute = READY_ATTRIBUTE, ownSize = true, place = () => {}, fits = () => true } = {}) {
+    constructor(element, host, { attribute = READY_ATTRIBUTE, ownSize = true, place = () => {}, fits = isWhollyInWindow } = {}) {
         this.element = element;
         this.host = host;
         this.ownSize = ownSize;
@@ -119,19 +126,44 @@ class Sight {
         for (const event of [ 'scroll', 'resize' ]) {
             window.addEventListener(event, soon, { capture: true, passive: true, signal });
         }
-        const timer = setInterval(() => this.check(), SIGHT_INTERVAL_MS);
-        signal.addEventListener('abort', () => clearInterval(timer));
-
-        if (OCCLUSION_SUPPORTED) {
-            const occlusion = new IntersectionObserver(entries => {
-                this.unobscured = entries.at(-1).isVisible;
-                this.check({ restart: true });
-            }, { trackVisibility: true, delay: 100 });
-            occlusion.observe(this.element);
-            signal.addEventListener('abort', () => occlusion.disconnect());
-        }
 
         this.check({ restart: true });
+        this.keepLooking(signal);
+    }
+
+    keepLooking(signal) {
+        const look = () => {
+            if (signal.aborted) {
+                return;
+            }
+
+            this.check();
+            this.lookForCover(signal);
+            if (this.settling.settled) {
+                setTimeout(() => requestAnimationFrame(look), Math.random() * SIGHT_PAUSE_MS);
+            } else {
+                requestAnimationFrame(look);
+            }
+        };
+        requestAnimationFrame(look);
+    }
+
+    // Asks what is drawn over the element in this frame. An observer answers at once only the first time, and then at most every 100 ms,
+    // so each look has its own.
+    lookForCover(signal) {
+        if (!OCCLUSION_SUPPORTED) {
+            return;
+        }
+
+        const occlusion = new IntersectionObserver(entries => {
+            occlusion.disconnect();
+            const unobscured = entries.at(-1).isVisible;
+            if (!signal.aborted && unobscured !== this.unobscured) {
+                this.unobscured = unobscured;
+                this.check({ restart: true });
+            }
+        }, { trackVisibility: true, delay: 100 });
+        occlusion.observe(this.element);
     }
 
     get watching() {
@@ -158,7 +190,7 @@ class Sight {
         this.place();
 
         const rect = this.element.getBoundingClientRect();
-        const seen = rect.width > 0 && rect.height > 0 && this.unobscured && !isTampered(this.host) && this.fits(rect)
+        const seen = rect.width > 0 && rect.height > 0 && this.unobscured && isOnTopLayer(this.element, this.host) && !isTampered(this.host) && this.fits(rect)
             && !(this.ownSize && Math.abs((this.element.currentCSSZoom ?? 1) - 1) > 0.01)
             && (this.element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true);
         if (!seen) {

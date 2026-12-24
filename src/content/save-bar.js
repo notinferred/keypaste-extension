@@ -42,13 +42,14 @@ class SaveBar {
         this.sight = new Sight(this.container, this.wrapper, { place: () => this.keepAttached() });
     }
 
-    // Puts the bar back when the page replaced its body, as a sign-in that swaps the page in place does, and the bar went with it.
+    // Puts the bar back when the page replaced its body, as a sign-in that swaps the page in place does, or moved the bar into a box
+    // that could clip it. A move takes the bar out of the top layer.
     keepAttached() {
-        if (!this.wrapper.isConnected && document.body) {
+        if (this.wrapper.parentElement !== document.body && document.body) {
             document.body.append(this.wrapper);
-            if (this.isShown() && kpxcFields.popoverSupported) {
-                this.container.showPopover();
-            }
+        }
+        if (this.isShown() && kpxcFields.popoverSupported && !this.container.matches(':popover-open')) {
+            this.container.showPopover();
         }
     }
 

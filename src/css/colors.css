@@ -114,6 +114,9 @@
     font-variation-settings: normal;
     -webkit-text-fill-color: currentcolor;
     -webkit-text-stroke: 0;
+    -webkit-text-security: none;
+    -webkit-user-select: none;
+    user-select: none;
     text-shadow: none;
     text-emphasis: none;
     text-indent: 0;
@@ -129,4 +132,11 @@
     /* Generic families only: a page's @font-face can take any other name, and redraw keypaste's words as its own. */
     --kp-sans: system-ui, sans-serif;
     --kp-mono: monospace;
+}
+
+/* The page's ::selection rule passes from the host too, and a page can select everything. */
+:host > *::selection,
+:host > * *::selection {
+    background-color: Highlight;
+    color: HighlightText;
 }

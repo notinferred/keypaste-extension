@@ -10,8 +10,9 @@
     font-style: normal;
     inset: auto;
     letter-spacing: normal;
+    max-height: calc(100vh - 16px);
     max-width: calc(100vw - 16px);
-    min-width: 16em;
+    min-width: 208px;
     opacity: 1;
     overflow: hidden;
     padding: 4px;
@@ -27,7 +28,8 @@
 }
 
 .kpxcAutocomplete-container--visible {
-    display: block;
+    display: flex;
+    flex-direction: column;
 }
 
 .kpxcAutocomplete-heading {
@@ -79,7 +81,8 @@
 }
 
 .kpxcAutocomplete-items {
-    max-height: 15rem;
+    max-height: 240px;
+    min-height: 0;
     overflow-y: auto;
 }
 

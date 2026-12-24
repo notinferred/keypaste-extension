@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
+import { afterAnswers, iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const LOGIN = `<input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}>`;
@@ -153,18 +153,124 @@ for (const zoom of [ '0.25', '4' ]) {
     }
 }
 
-test('A key icon the page has blown up continues nothing, and its click opens the list', async ({ page }) => {
-    await loadSite(page, LOGIN, { list_logins: LOGINS, continuation_left: 60000, continue_login: { ...LOGINS.entries[0], password: 'made-up' },
-        get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
-    await page.evaluate(() => kpxc.updateDatabaseState());
-    await iconSettled(page);
-    await page.addStyleTag({ content: 'body > div:last-of-type { zoom: 9 !important }' });
-    await page.locator('body > [data-keypaste-icon-ready]').nth(1).waitFor({ state: 'detached' });
-    const icon = page.locator('.kpxc-username-icon').last();
-    expect((await icon.boundingBox())!.width).toBeGreaterThan(100);
-    await page.waitForTimeout(700);
-    await icon.click({ position: { x: 5, y: 5 } });
-    expect(await sentWith(page, 'continue_login')).toEqual([]);
+for (const [ zoom, continued ] of [ [ '1', 1 ], [ '9', 0 ], [ '0.2', 0 ] ] as const) {
+    test(`A click on a key icon the page has zoomed to ${zoom} ${continued ? 'continues the last fill' : 'continues nothing'}`, async ({ page }) => {
+        await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form>`, {
+            list_logins: LOGINS, continuation_left: 60000, continue_login: { ...LOGINS.entries[0], password: 'made-up' },
+            get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
+        await page.evaluate(() => kpxc.updateDatabaseState());
+        await iconSettled(page);
+        await page.addStyleTag({ content: `body > div:last-of-type { zoom: ${zoom} !important }` });
+        // Long enough that only the size, not the settling, can be what refuses the click.
+        await page.waitForTimeout(900);
+        const icon = (await page.locator('.kpxc-username-icon').boundingBox())!;
+        await page.mouse.click(icon.x + Math.min(icon.width / 2, 20), icon.y + Math.min(icon.height / 2, 20));
+        await afterAnswers(page);
+        expect(await sentWith(page, 'continue_login')).toHaveLength(continued);
+    });
+}
+
+test('A page that turns keypaste\'s words into dots or selects them away changes neither', async ({ page }) => {
+    await showBar(page);
+    await page.addStyleTag({ content: 'div { -webkit-text-security: disc !important; user-select: all !important } ::selection { color: transparent; background: transparent }' });
+    const drawn = await page.evaluate(() => {
+        getSelection()!.selectAllChildren(document.documentElement);
+        const words = kpxcSaveBar.shadowRoot.querySelector('.kpxc-bar__text span');
+        const style = getComputedStyle(words);
+        return { dots: style.webkitTextSecurity, selected: getComputedStyle(words, '::selection').color === 'rgba(0, 0, 0, 0)' };
+    });
+    expect(drawn).toEqual({ dots: 'none', selected: false });
+});
+
+// A box of the page's that shows only a sliver of whatever is inside it.
+const moveIntoSliver = (page: Page, host: string) => page.evaluate((host) => {
+    const sliver = document.createElement('section');
+    sliver.style.cssText = 'position:fixed;left:300px;top:300px;width:60px;height:14px;overflow:hidden;transform:translate(0,0)';
+    document.body.append(sliver);
+    sliver.append(host === 'bar' ? kpxcSaveBar.wrapper : kpxcUserAutocomplete.wrapper);
+}, host);
+
+test('A bar the page moves into a box that clips it comes back whole', async ({ page }) => {
+    await showBar(page);
+    const before = await page.locator('.kpxc-bar').boundingBox();
+    await moveIntoSliver(page, 'bar');
+    await expect.poll(() => page.evaluate(() => kpxcSaveBar.wrapper.parentElement === document.body && kpxcSaveBar.container.matches(':popover-open'))).toBe(true);
+    expect(await page.locator('.kpxc-bar').boundingBox()).toEqual(before);
+});
+
+test('A list the page moves into a box that clips it takes no pick', async ({ page }) => {
+    await openList(page);
+    await moveIntoSliver(page, 'list');
+    await page.waitForTimeout(900);
+    await expect(page.locator('[data-keypaste-ready]')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    expect(await picks(page)).toEqual([]);
+});
+
+test('A cover that flickers between looks keeps the bar from answering, where the browser can tell', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox', 'Firefox cannot tell that something is drawn over an element');
+    await showBar(page);
+    // Hidden three frames in twelve, moving its beat on whenever the bar has not become ready, as a page that can see the attribute would.
+    const answered = await page.evaluate(() => new Promise(done => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const cover = document.createElement('div');
+        cover.popover = 'manual';
+        cover.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;border:0;background:#fff;pointer-events:none';
+        host.attachShadow({ mode: 'closed' }).append(cover);
+        cover.showPopover();
+        const start = performance.now();
+        const before = document.querySelector('[data-keypaste-ready]')?.getAttribute('data-keypaste-ready');
+        let frame = 0;
+        let moved = start;
+        const tick = (now: number) => {
+            frame += 1;
+            cover.style.visibility = frame % 12 < 3 ? 'hidden' : 'visible';
+            const ready = document.querySelector('[data-keypaste-ready]')?.getAttribute('data-keypaste-ready');
+            if (ready && ready !== before) {
+                return done(true);
+            }
+            if (now - moved > 900) {
+                moved = now;
+                frame += 1;
+            }
+            if (now - start > 6000) {
+                return done(false);
+            }
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    }));
+    expect(answered).toBe(false);
+});
+
+test('A field the page pushes off the window leaves the whole list, its site and warning, inside it', async ({ page }) => {
+    await openList(page);
+    for (const top of [ -140, 700 ]) {
+        await page.evaluate(top => (document.getElementById('user')!.style.cssText += `;position:fixed;left:24px;top:${top}px`), top);
+        await page.waitForTimeout(200);
+        const list = (await page.locator('.kpxcAutocomplete-container--visible').boundingBox())!;
+        expect(list.y).toBeGreaterThanOrEqual(0);
+        expect(list.y + list.height).toBeLessThanOrEqual(600);
+    }
+});
+
+test('A page that detaches the open list cannot keep the bar under what it opens next', async ({ page }) => {
+    await loadSite(page, LOGIN, { list_logins: LOGINS, take_save_offer: SAVE_OFFER });
+    await page.evaluate(() => kpxcSaveBar.offerSubmitted());
+    await page.evaluate(() => kpxcUserAutocomplete.open(document.getElementById('user')));
+    await settle(page);
+    const box = (await updateButton(page).boundingBox())!;
+    await page.evaluate(() => kpxcUserAutocomplete.wrapper.remove());
+    await cover(page, '');
+    await expect.poll(() => onTop(page, box)).toBe(true);
+});
+
+test('A page\'s own text size does not shrink the list\'s rows', async ({ page }) => {
+    await openList(page);
+    const before = await page.locator('.kpxcAutocomplete-container--visible').boundingBox();
+    await page.addStyleTag({ content: 'html { font-size: 1px }' });
+    expect((await page.locator('.kpxcAutocomplete-container--visible').boundingBox())!.height).toBe(before!.height);
 });
 
 test('A cover the list cannot be hit through stops a click and Enter on it, where the browser can tell', async ({ page, browserName }) => {
