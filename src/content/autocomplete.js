@@ -196,7 +196,7 @@ class Autocomplete {
 
     // One line: an icon, its words, what tells it from another of the same words, and what Enter does while it is the one chosen.
     drawChoice(row) {
-        const choice = kpxcUI.createElement('div', `kpxcAutocomplete-item${row.primary ? ' kpxcAutocomplete-item--primary' : ''}`, {
+        const choice = kpxcUI.createElement('div', 'kpxcAutocomplete-item', {
             role: 'option',
             'aria-selected': 'false',
             'aria-label': row.label ?? row.text,
@@ -210,8 +210,6 @@ class Autocomplete {
             const hint = kpxcUI.createElement('span', 'kpxcAutocomplete-item__hint', {}, row.hint ?? '');
             hint.append(createIcon('return'));
             choice.append(hint);
-        } else if (row.key) {
-            choice.append(kpxcUI.createElement('span', 'kpxcAutocomplete-item__key', {}, row.key));
         }
 
         return this.answering(choice, choice, row);
@@ -347,6 +345,11 @@ class Autocomplete {
         }
     }
 
+    // The least and most the open list may be wide beside a field.
+    widthsFor(rect) {
+        return { least: Math.max(rect.width, this.minWidth), most: Math.max(rect.width, 420) };
+    }
+
     updatePosition() {
         if (!this.container || !this.input) {
             return;
@@ -354,8 +357,9 @@ class Autocomplete {
 
         // The list is drawn at its own size whatever the page's zoom, so it is placed in the viewport's own pixels.
         const rect = this.input.getBoundingClientRect();
-        setStyles(this.container, { minWidth: `min(${Pixels(Math.max(rect.width, this.minWidth))}, calc(100vw - ${Pixels(2 * VIEWPORT_MARGIN)}))` });
-        setStyles(this.list, { maxWidth: `max(${Pixels(rect.width)}, 420px)` });
+        const { least, most } = this.widthsFor(rect);
+        setStyles(this.container, { minWidth: `min(${Pixels(least)}, calc(100vw - ${Pixels(2 * VIEWPORT_MARGIN)}))` });
+        setStyles(this.list, { maxWidth: Pixels(most) });
 
         const menuRect = this.container.getBoundingClientRect();
         const viewport = window.self.visualViewport;
@@ -391,7 +395,7 @@ const handleOutsideClick = function(e, autocompleteMenu) {
     }
 };
 
-// keypaste's list of logins, its generated password offer and its list of codes, one open at a time.
+// keypaste's list of logins, its password popup and its list of codes, one open at a time.
 const fieldMenus = () => [ kpxcUserAutocomplete, kpxcPasswordOffer, kpxcCodeAutocomplete ];
 
 // The page's popovers, dialogs and fullscreen elements enter the top layer above whatever is already there, keypaste's key icons

@@ -1188,3 +1188,53 @@ test('The setup page\'s status reaches for keypaste again only once no connectio
     }, TAB);
     expect(reconnects).toEqual([ 0, 1 ]);
 });
+
+// keypaste's answers to generate-password, each from what was sent, with the features it announces once it is unlocked.
+const generating = (page: Page, { locked = false, features = [ 'generator' ], refusesSettings = false, gives = {} }) =>
+    page.evaluate(async ({ TAB, SENDER, locked, features, refusesSettings, gives }) => {
+        const asked = [];
+        keepass.isDatabaseClosed = locked;
+        keepass.features = locked ? [] : features;
+        keepass.askUnlocking = async (_action, _tab, message) => {
+            asked.push(message);
+            keepass.isDatabaseClosed = false;
+            keepass.features = features;
+            return refusesSettings && message.settings ? { errorCode: '6' } : { message: { password: 'made-up-1', generated: 'g', ...gives } };
+        };
+        const answer = await page.generatePassword(TAB, [ {}, 'password length=20 lower' ], SENDER);
+        return { asked, answer };
+    }, { TAB, SENDER, locked, features, refusesSettings, gives });
+
+test('The person\'s settings go only to a keypaste that follows them, or to a locked one, whose answer says whether it did', async ({ page }) => {
+    const plain = { url: TAB.url };
+    const chosen = { ...plain, settings: 'password length=20 lower' };
+    const held = { bits: '94', limits: 'max=16 lower' };
+    const adjustable = { state: 'done', password: 'made-up-1', generated: 'g', adjustable: true, bits: 94, limits: 'max=16 lower' };
+    const kept = { state: 'done', password: 'made-up-1', generated: 'g' };
+    expect(await generating(page, { gives: held })).toEqual({ asked: [ chosen ], answer: adjustable });
+    expect(await generating(page, { features: [ 'fill' ] })).toEqual({ asked: [ plain ], answer: kept });
+    expect(await generating(page, { locked: true, gives: held })).toEqual({ asked: [ chosen ], answer: adjustable });
+    // An older relay leaves the settings out, and a newer one refuses them for an older keypaste, which is then asked without them.
+    expect(await generating(page, { locked: true, features: [ 'fill' ] })).toEqual({ asked: [ chosen ], answer: kept });
+    expect(await generating(page, { locked: true, features: [ 'fill' ], refusesSettings: true })).toEqual({ asked: [ chosen, plain ], answer: kept });
+    expect((await generating(page, { refusesSettings: true })).answer).toEqual({ state: 'refused' });
+});
+
+test('A password applied or copied is named to keypaste by its id alone, and a keypaste that locked since is not asked to unlock for it', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const asked = [];
+        keepass.isDatabaseClosed = false;
+        keepass.askUnlocking = async (action, _tab, message) => (asked.push([ action, message ]), { message: { password: '', generated: 'history-1' } });
+        const used = await page.useGenerated(TAB, [ 'held-1' ], SENDER);
+        const framed = await page.useGenerated(TAB, [ 'held-1' ], { url: 'https://other.example/', frameId: 3 });
+        keepass.isDatabaseClosed = true;
+        const locked = await page.useGenerated(TAB, [ 'held-1' ], SENDER);
+        return { asked, used, framed, locked };
+    }, { TAB, SENDER });
+    expect(result).toEqual({
+        asked: [ [ 'generate-password', { url: TAB.url, used: 'held-1' } ] ],
+        used: { state: 'done', generated: 'history-1' },
+        framed: { state: 'frame' },
+        locked: { state: 'locked' },
+    });
+});

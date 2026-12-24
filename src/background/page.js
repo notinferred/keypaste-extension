@@ -325,15 +325,26 @@ page.holdsNothing = function(now = Date.now()) {
         && ![ ...page.continuations.values() ].some(continuation => continuation.until > now);
 };
 
-// A new password the person asked for in a page's new-password field, made to the field's rules.
+// A new password the person asked for in a page's new-password field, made to the field's rules and what the person chose.
 page.generatePassword = async function(tab, args = [], sender) {
     const url = pageUrlOf(tab, sender);
     if (!url) {
         return { state: 'frame' };
     }
 
-    const [ rules ] = args;
-    return await keepass.generatePassword(tab, [ url, rules ]);
+    const [ rules, settings ] = args;
+    return await keepass.generatePassword(tab, [ url, rules, settings ]);
+};
+
+// The person applied or copied a password keypaste holds for the page, so keypaste keeps it before it goes anywhere.
+page.useGenerated = async function(tab, args = [], sender) {
+    const url = pageUrlOf(tab, sender);
+    if (!url) {
+        return { state: 'frame' };
+    }
+
+    const [ generated ] = args;
+    return await keepass.useGenerated(tab, [ url, generated ]);
 };
 
 // The generated password was filled in the page, so keypaste keeps a draft login with it until the person saves or cancels.

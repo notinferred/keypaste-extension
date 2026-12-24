@@ -220,10 +220,11 @@ const refusalOf = function(errorCode) {
     return errorCode === String(kpErrors.ASSOCIATION_FAILED) ? 'unpaired' : 'refused';
 };
 
-// A new password for a page's field, made by keypaste to the field's own rules: passwordrules, minlength, maxlength and pattern.
+// A new password for a page's field, made by keypaste to the field's own rules: passwordrules, minlength, maxlength and pattern. One made to
+// the person's settings (feature generator) is adjustable: keypaste only holds it until useGenerated says it is applied or copied.
 keepass.generatePassword = async function(tab, args = []) {
     try {
-        const [ url, rules = {} ] = args;
+        const [ url, rules = {}, settings ] = args;
         const messageData = { url: url };
         for (const name of [ 'passwordrules', 'minlength', 'maxlength', 'pattern' ]) {
             if (rules[name]) {
@@ -231,14 +232,41 @@ keepass.generatePassword = async function(tab, args = []) {
             }
         }
 
-        const { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, messageData);
+        // What a locked keypaste decides is not known until it is unlocked for this request, so the settings go with it, and its answer
+        // says whether it followed them.
+        const decides = () => keepass.features.includes(Feature.GENERATOR);
+        const guessed = !decides() && keepass.isDatabaseClosed;
+        const adjusted = typeof settings === 'string' && (decides() || guessed);
+        let { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, adjusted ? { ...messageData, settings: settings } : messageData);
+        if (guessed && adjusted && !message?.password && refusalOf(errorCode) === 'refused' && !decides()) {
+            ({ message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, messageData));
+        }
+
         if (!message?.password) {
             return { state: refusalOf(errorCode) };
         }
 
-        return { state: 'done', password: message.password, generated: message.generated ?? '' };
+        const made = { state: 'done', password: message.password, generated: message.generated ?? '' };
+        return message.bits === undefined ? made : { ...made, adjustable: true, bits: Number(message.bits), limits: message.limits ?? '' };
     } catch (err) {
         logError(`generatePassword failed: ${err}`);
+        return { state: 'refused' };
+    }
+};
+
+// Has keypaste keep a password it holds, and answers with the generator history's id for it. A keypaste that locked since holds none, so
+// it is not asked to unlock.
+keepass.useGenerated = async function(tab, args = []) {
+    try {
+        const [ url, generated ] = args;
+        if (keepass.isDatabaseClosed) {
+            return { state: 'locked' };
+        }
+
+        const { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, { url: url, used: String(generated) });
+        return message?.generated ? { state: 'done', generated: message.generated } : { state: refusalOf(errorCode) };
+    } catch (err) {
+        logError(`useGenerated failed: ${err}`);
         return { state: 'refused' };
     }
 };

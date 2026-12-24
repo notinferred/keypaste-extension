@@ -164,7 +164,7 @@ test('A generated password taken with Use is sent when its field is scrolled awa
     await page.locator('#user').fill('dana');
     await page.locator('#new').click();
     await settle(page);
-    await page.getByText(message('generatorUse'), { exact: true }).click();
+    await page.getByText(message('generatorApply'), { exact: true }).click();
     await expect(page.locator('#new')).toHaveValue('made-up-generated');
     await page.locator('#go').click();
     const [ [ sent ] ] = await sentWith(page, REMEMBERED);

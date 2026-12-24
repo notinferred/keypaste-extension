@@ -967,7 +967,7 @@ test('The shortcut in a code or new-password field keypaste drew no icon in open
     await expect(openedList(page).locator('.kpxcAutocomplete--chosen .kpxcAutocomplete-item__hint')).toHaveText(message('fillHintCode'));
     await page.keyboard.press('Escape');
     await askByShortcut(page, 'fresh');
-    await expect(openedList(page)).toContainText(message('generatorOfferTitle'));
+    await expect(openedList(page)).toHaveAttribute('aria-label', message('generatorTitle'));
 });
 
 // A tab opened in the background, as the content scripts see it until the person shows it.
@@ -1164,7 +1164,7 @@ test('A password joined to its form from outside it is filled, and one whose con
     }
 });
 
-test('Use fills the new password\'s confirmation and no other field, seen or not', async ({ page }) => {
+test('Apply fills the new password\'s confirmation and no other field, seen or not', async ({ page }) => {
     const fresh = labelled('fresh', 'New password', 'autocomplete="new-password"');
     const far = '<div style="height:1500px"></div>';
     for (const [ body, value, taken ] of [
