@@ -220,6 +220,14 @@ test('A click elsewhere while keypaste is still being reached calls the list off
     await page.waitForTimeout(200);
     await expect(list(page)).toHaveCount(0);
 
+    // The fill shortcut goes on to another field only when told nothing was done here.
+    await page.evaluate(() => {
+        window.shortcut = kpxcIcons.activate(document.querySelector('#username'), { continuing: true });
+    });
+    await page.mouse.click(700, 550);
+    await page.evaluate(() => window.reached());
+    expect(await page.evaluate(() => window.shortcut)).toBe(true);
+
     await page.locator('#username').click();
     await page.evaluate(() => window.reached());
     await expect(list(page)).toHaveCount(1);

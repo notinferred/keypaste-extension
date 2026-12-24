@@ -66,15 +66,16 @@ kpxcIcons.iconTypeOf = function(field) {
  * the password page after the username's or the code page after the password's, fills with no list; a click in the field itself,
  * which a page can disguise, only opens the list. Reaching, the fill shortcut chose this frame's first login field, which the
  * person never pointed at, so only the login list may open there and only when keypaste already serves the frame. Says whether it
- * filled or showed anything.
+ * filled or showed anything, or the person called it off.
  */
 kpxcIcons.activate = async function(field, { continuing = false, reaching = false } = {}) {
     const iconType = kpxcIcons.iconTypeOf(field);
     const asked = kpxcIcons.asked = { field };
     await kpxc.reconnect();
-    // Connecting can wait behind an unlock, and the person may have clicked elsewhere meanwhile.
+    // Connecting can wait behind an unlock, and the person may have clicked elsewhere meanwhile. That settles the request: the fill
+    // shortcut must not go on to another field.
     if (kpxcIcons.asked !== asked) {
-        return false;
+        return true;
     }
 
     if (continuing && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field)) {
