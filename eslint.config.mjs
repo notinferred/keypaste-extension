@@ -83,6 +83,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             ManualFill: "readonly",
             matchesWithNodeName: "readonly",
             MAX_AUTOCOMPLETE_NAME_LEN: "readonly",
+            MAX_ICON_SIZE: "readonly",
             MAX_OPACITY: "readonly",
             menuContexts: "readonly",
             MIN_INPUT_FIELD_OFFSET_WIDTH: "readonly",

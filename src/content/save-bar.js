@@ -8,19 +8,21 @@ const REPORT_SHOWN_MS = 8 * 1000;
 /**
  * keypaste's bar at the top of the page, which offers to save a submitted login or update a changed password: drawn in a closed
  * shadow root in the browser's top layer, so the page can neither read nor restyle it, and answering only a person's trusted
- * click on a bar that has been on screen half a second, unobscured. The bar sends only the answer; the submitted login waits in
+ * click or key on a bar seen whole, on top and unchanged for half a second (Sight). The bar sends only the answer; the submitted login waits in
  * the extension's background and goes to keypaste from there.
  */
 class SaveBar {
     constructor() {
         this.wrapper = undefined;
         this.container = undefined;
-        this.settling = new Settling();
+        this.shadowRoot = undefined;
+        this.sight = undefined;
         this.hideTimer = undefined;
     }
 
     ensureContainer() {
         if (this.wrapper) {
+            this.keepAttached();
             return;
         }
 
@@ -33,10 +35,35 @@ class SaveBar {
 
         this.container = kpxcUI.createElement('div', 'kpxc-bar', { popover: 'manual', role: 'region', 'aria-label': tr('popupTitle') });
         this.container.style.margin = 0;
-        const shadowRoot = this.wrapper.attachShadow({ mode: 'closed' });
-        shadowRoot.append(colorStyleSheet, styleSheet, this.container);
+        this.shadowRoot = this.wrapper.attachShadow({ mode: 'closed' });
+        this.shadowRoot.append(colorStyleSheet, styleSheet, this.container);
         document.body.append(this.wrapper);
         kpxcUI.observeWrapper(this.wrapper);
+        this.sight = new Sight(this.container, this.wrapper, { place: () => this.keepAttached() });
+    }
+
+    // Puts the bar back when the page replaced its body, as a sign-in that swaps the page in place does, and the bar went with it.
+    keepAttached() {
+        if (!this.wrapper.isConnected && document.body) {
+            document.body.append(this.wrapper);
+            if (this.isShown() && kpxcFields.popoverSupported) {
+                this.container.showPopover();
+            }
+        }
+    }
+
+    // Puts the bar back on top of top-layer content the page opened after it, keeping the keyboard on the button that had it, and has
+    // it seen again before it answers.
+    raise() {
+        if (!this.isShown() || !kpxcFields.popoverSupported || !this.container.matches(':popover-open')) {
+            return;
+        }
+
+        const focused = this.shadowRoot.activeElement;
+        this.container.hidePopover();
+        this.container.showPopover();
+        focused?.focus({ preventScroll: true });
+        this.sight.check({ restart: true });
     }
 
     /**
@@ -60,7 +87,7 @@ class SaveBar {
         for (const button of buttons) {
             const element = kpxcUI.createElement('button', `kpxc-bar__button${button.primary ? ' kpxc-bar__button--primary' : ''}`, { type: 'button' }, button.text);
             element.addEventListener('click', e => {
-                if (this.isGenuine(e)) {
+                if (this.sight.counts(e, element)) {
                     e.stopPropagation();
                     button.act();
                 }
@@ -76,15 +103,15 @@ class SaveBar {
         this.container.classList.add('kpxc-bar--visible');
         // A bar with nothing to press, such as Saving…, never becomes ready, so a ready bar is always one that takes an answer.
         if (buttons.length > 0) {
-            this.settling.start(this.wrapper);
+            this.sight.start();
         } else {
-            this.settling.stop(this.wrapper);
+            this.sight.stop();
         }
     }
 
     hide() {
         clearTimeout(this.hideTimer);
-        this.settling.stop(this.wrapper);
+        this.sight?.stop();
         if (!this.container) {
             return;
         }
@@ -103,19 +130,6 @@ class SaveBar {
     hideAfter(ms) {
         clearTimeout(this.hideTimer);
         this.hideTimer = setTimeout(() => this.hide(), ms);
-    }
-
-    // As the list's picks: a trusted click, once the bar has been shown a moment, on a bar the page has not faded or covered.
-    isGenuine(e) {
-        if (!e.isTrusted || !this.settling.settled || isTampered(this.wrapper) || isTampered(this.container)) {
-            return false;
-        }
-
-        if (e.detail > 0) {
-            return document.elementFromPoint(e.clientX, e.clientY) === this.wrapper;
-        }
-
-        return true;
     }
 
     // Asks the background for the tab's submitted login and offers it, once.
