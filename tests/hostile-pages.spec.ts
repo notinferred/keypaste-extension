@@ -205,3 +205,23 @@ test('A page that replaces its body still gets the bar for the login sent on it'
     await page.evaluate(() => kpxcSaveBar.offerSubmitted());
     await expect(updateButton(page)).toBeVisible();
 });
+
+test('A font the page defines under a system font\'s name draws none of keypaste\'s words', async ({ page }) => {
+    await openList(page);
+    const width = () => page.evaluate(() => {
+        const text = document.createRange();
+        text.selectNodeContents(kpxcUserAutocomplete.shadowRoot.querySelector('.kpxcAutocomplete-item__label'));
+        return text.getBoundingClientRect().width;
+    });
+    const before = await width();
+    // Each name draws with the page's choice of a face far wider than any interface font.
+    await page.evaluate(async () => {
+        const names = [ '-apple-system', 'BlinkMacSystemFont', 'Segoe UI Variable', 'Segoe UI', 'system-ui', 'sans-serif', 'ui-monospace', 'SF Mono', 'Menlo', 'Cascadia Mono', 'monospace' ];
+        const face = [ 'Courier New', 'Liberation Mono', 'DejaVu Sans Mono' ].map(name => `local("${name}")`).join(',');
+        const style = document.createElement('style');
+        style.textContent = names.map(name => `@font-face { font-family: "${name}"; src: ${face}; size-adjust: 300% }`).join('');
+        document.head.append(style);
+        await Promise.all(names.map(name => document.fonts.load(`13px "${name}"`)));
+    });
+    expect(Math.abs(await width() - before)).toBeLessThanOrEqual(1);
+});

@@ -125,4 +125,8 @@
     paint-order: normal;
     cursor: auto;
     pointer-events: auto;
+    direction: ltr;
+    /* Generic families only: a page's @font-face can take any other name, and redraw keypaste's words as its own. */
+    --kp-sans: system-ui, sans-serif;
+    --kp-mono: monospace;
 }
