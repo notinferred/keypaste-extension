@@ -184,10 +184,19 @@ const isOnPage = function(input) {
 };
 
 // Whether a login's password may go into a password field: the only one of its form, or the one its form says takes the password in
-// use, never a new password's or its confirmation's, and none when the form does not say.
-kpxcNewPassword.takesLogin = function(field) {
+// use, never a new password's or its confirmation's, and none when the form does not say, unless the person asked in that very field.
+kpxcNewPassword.takesLogin = function(field, { asked = false } = {}) {
+    if (asked && field.getLowerCaseAttribute('type') !== 'password') {
+        return false;
+    }
+
     const fields = kpxcNewPassword.passwordFields(field, isOnPage);
-    return fields.length < 2 || !fields.includes(field) || currentAmong(fields) === field;
+    if (fields.length < 2 || !fields.includes(field)) {
+        return true;
+    }
+
+    const current = currentAmong(fields);
+    return current ? current === field : asked && !kpxcNewPassword.isNewPasswordField(field);
 };
 
 // Whether a field takes a new password, which keypaste's key icon offers to generate.

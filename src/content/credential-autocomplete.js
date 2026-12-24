@@ -17,6 +17,7 @@ const STATE_ROWS = {
     disconnected: { kind: 'status', icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'retry' },
     refused: { kind: 'status', icon: 'alert-triangle', text: tr('loginListRefused'), button: tr('popupReloadButton'), act: 'retry' },
     'not-filled': { kind: 'status', icon: 'alert-triangle', text: tr('loginListNotFilled'), button: tr('loginListTryAgain'), act: 'pick-again' },
+    'cannot-fill': { kind: 'status', icon: 'info', text: tr('loginListCannotFill') },
     frame: { kind: 'status', icon: 'info', text: tr('credentialsBlockedInIframe') },
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
@@ -56,12 +57,23 @@ class CredentialAutocomplete extends Autocomplete {
             uuid: entry.uuid, label: [ `${this.hint()} ${text}`, entry.login && entry.name, vault ].filter(Boolean).join(', ') };
     }
 
+    // What a pick in a field fills: the login keypaste recognised it in, or, where it recognised none, the field alone.
+    async combinationFor(field) {
+        return await kpxcFields.getCombination(field) ?? kpxc.combinationAskedAt(field);
+    }
+
     // Asks keypaste for the field's logins by name and shows the list beside it, whatever the answer, so its state is always said.
     // Reaching, the fill shortcut chose this frame, which the person never pointed at: keypaste asks no trust, and unless it served
     // the frame, as it does no frame it refuses and none while it is locked or out of reach, nothing shows. Says whether it showed.
     async open(field, { reaching = false } = {}) {
         const opening = this.opening = {};
-        const combination = await kpxcFields.getCombination(field);
+        const combination = await this.combinationFor(field);
+        if (!combination) {
+            await this.take({ state: 'cannot-fill' });
+            await this.showList(field);
+            return true;
+        }
+
         kpxc.submitUrl = kpxc.getFormActionUrl(combination);
         this.part = kpxcFill.partFor(combination);
         const answer = await kpxc.listLogins({ askTrust: !reaching });
@@ -181,7 +193,7 @@ class CredentialAutocomplete extends Autocomplete {
         this.closeList();
 
         const picked = this.opening = {};
-        const combination = await kpxcFields.getCombination(field);
+        const combination = await this.combinationFor(field);
         const refused = await kpxcFill.fillPicked(combination, uuid);
         if (refused && hasLeft(field)) {
             kpxcUI.createNotification('warning', tr(refused === 'locked' ? 'loginListKeypasteLocked' : 'loginListNotFilled'));

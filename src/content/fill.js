@@ -10,23 +10,36 @@ const kpxcFill = {};
 // since a fill skips a read-only one, as a page that reveals its password field after the username's keeps it until then.
 kpxcFill.partFor = function(combination) {
     const shown = (input) => Boolean(input) && kpxcFields.isVisible(input) && !input.readOnly;
-    return fillFor(shown(combination?.username), shown(combination?.password) && kpxcNewPassword.takesLogin(combination.password));
+    if (combination?.password && !kpxcNewPassword.takesLogin(combination.password, combination)) {
+        return FillPart.USERNAME;
+    }
+
+    return fillFor(shown(combination?.username), shown(combination?.password));
 };
 
 // The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept. Gives the
 // state a list shows when keypaste released nothing, and nothing once filled.
 kpxcFill.fillPicked = async function(combination, uuid) {
     if (!combination || !uuid) {
-        return;
+        return 'cannot-fill';
     }
 
-    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, kpxcFill.partFor(combination) ]);
+    const part = kpxcFill.partFor(combination);
+    if (part === FillPart.USERNAME && !combination.username) {
+        return 'cannot-fill';
+    }
+
+    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, part ]);
     if (login?.uuid !== uuid) {
         return login?.locked ? 'locked' : 'not-filled';
     }
 
     await sendMessage('page_set_login_id', uuid);
     await kpxcFill.fillLogin(combination, login);
+    // The field may have stopped taking what was asked, or the login may have nothing for it.
+    if (combination.asked && !(combination.username ?? combination.password).value) {
+        return 'cannot-fill';
+    }
 };
 
 /**
@@ -57,6 +70,7 @@ kpxcFill.fillContinued = async function(field) {
         return false;
     }
 
+    kpxcUserAutocomplete.closeList();
     await kpxcFill.fillLogin(combination, login);
     return true;
 };
@@ -68,6 +82,7 @@ kpxcFill.fillFromPopup = async function(uuid) {
         return;
     }
 
+    kpxcUserAutocomplete.closeList();
     const refused = await kpxcFill.fillPicked(kpxcFields.getCombinationFromAllInputs(), uuid);
     if (refused) {
         kpxcUI.createNotification('warning', tr(refused === 'locked' ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
@@ -87,7 +102,8 @@ kpxcFill.fillLogin = async function(combination, login) {
     checkReadOnlyUsernameField(combination);
 
     // The page may have changed its form since the pick
-    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT') && kpxcNewPassword.takesLogin(combination.password)) {
+    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT')
+        && kpxcNewPassword.takesLogin(combination.password, combination)) {
         // Show a notification if password length exceeds the length defined in input
         if (combination.password.maxLength
             && combination.password.maxLength > 0
@@ -104,7 +120,6 @@ kpxcFill.fillLogin = async function(combination, login) {
         await kpxcFill.setValueWithChange(combination.username, usernameValue);
     }
 
-    kpxcUserAutocomplete.closeList();
     await kpxcFill.performAutoSubmit(combination, false);
 };
 

@@ -63,6 +63,17 @@ kpxcIcons.iconTypeOf = function(field) {
     return group.length > 1 && kpxcIcons.icons.some(i => i.field === group.at(-1)) ? kpxcIcons.iconTypes.ONE_TIME_CODE : undefined;
 };
 
+// What a field keypaste drew no icon in offers when the person asks there by the shortcut or the menu.
+kpxcIcons.offerOf = async function(field) {
+    if (await kpxcFields.getCombination(field)) {
+        return kpxcIcons.iconTypes.DEFAULT;
+    } else if (kpxcCodeFields.isCodeField(field)) {
+        return kpxcIcons.iconTypes.ONE_TIME_CODE;
+    }
+
+    return kpxcNewPassword.isNewPasswordField(field) ? kpxcIcons.iconTypes.NEW_PASSWORD : kpxcIcons.iconTypes.DEFAULT;
+};
+
 /**
  * Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes. Continuing,
  * the person clicked keypaste's own key icon or pressed the fill shortcut, and a click that continues the tab's last fill, such as
@@ -72,8 +83,8 @@ kpxcIcons.iconTypeOf = function(field) {
  * filled or showed anything, or the person called it off.
  */
 kpxcIcons.activate = async function(field, { continuing = false, reaching = false } = {}) {
-    const iconType = kpxcIcons.iconTypeOf(field);
     const asked = kpxcIcons.asked = { field };
+    const iconType = kpxcIcons.iconTypeOf(field) ?? await kpxcIcons.offerOf(field);
     await kpxc.reconnect();
     // Connecting can wait behind an unlock, and the person may have clicked elsewhere meanwhile. That settles the request: the fill
     // shortcut must not go on to another field.

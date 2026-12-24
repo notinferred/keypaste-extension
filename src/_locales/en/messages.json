@@ -246,6 +246,10 @@
         "message": "Not filled. Denied or locked in keypaste.",
         "description": "A pick keypaste refused, or the person denied in keypaste."
     },
+    "loginListCannotFill": {
+        "message": "Can't fill this field.",
+        "description": "The page's list: the field the person asked in takes no username or password, or took none of the login picked."
+    },
     "loginListTryAgain": {
         "message": "Try again",
         "description": "The page's list: asks for the logins again after keypaste released none."

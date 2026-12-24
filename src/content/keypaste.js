@@ -49,28 +49,18 @@ kpxc.clearAllFromPage = function({ news } = {}) {
     sendMessage('get_status', [ true, true ]); // This is an internal function call, forceShowDefault
 };
 
-// Creates a new combination manually from active element
-kpxc.createCombination = async function(activeElement) {
-    const combination = {
-        username: null,
-        password: null,
-        passwordInputs: [],
-        form: null
-    };
-
-    if (!activeElement) {
-        return combination;
+/**
+ * What a pick fills in a field no login was recognised in, where the person asked with the shortcut or the menu: that field alone,
+ * with the username if it takes text and the password if it is a password's and not a new one's. undefined for any other field.
+ */
+kpxc.combinationAskedAt = function(field) {
+    const type = field.getLowerCaseAttribute('type');
+    const isPassword = type === 'password';
+    if (type === 'number' || !kpxcObserverHelper.inputTypes.includes(type) || kpxcCodeFields.isCodeField(field) || kpxcNewPassword.isNewPasswordField(field)) {
+        return undefined;
     }
 
-    combination.form = activeElement.form;
-
-    if (activeElement.getLowerCaseAttribute('type') === 'password') {
-        combination.password = activeElement;
-    } else {
-        combination.username = activeElement;
-    }
-
-    return combination;
+    return { username: isPassword ? null : field, password: isPassword ? field : null, passwordInputs: isPassword ? [ field ] : [], form: kpxc.getForm(field), asked: true };
 };
 
 // Switch credentials if database is changed or closed

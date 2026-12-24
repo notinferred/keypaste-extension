@@ -23,7 +23,7 @@ kpxcFields.getAllCombinations = async function(inputs) {
             continue;
         } else if (input.getLowerCaseAttribute('type') === 'password' && !kpxcNewPassword.takesLogin(input)) {
             // The username beside a new password still takes a login's, unless the password in use, asked for further on, takes both
-            if (usernameField && !kpxcNewPassword.passwordFields(input).some(kpxcNewPassword.takesLogin)) {
+            if (usernameField && !kpxcNewPassword.passwordFields(input).some(field => kpxcNewPassword.takesLogin(field))) {
                 combinations.push(kpxcFields.getExistingCombination({ username: usernameField, password: null, passwordInputs: [], form: input.form }));
                 usernameField = null;
             }

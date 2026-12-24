@@ -860,3 +860,86 @@ test('Postcodes, coupons, card codes, usernames and passwords are not one-time c
         <input name="verification_code_notes" maxlength="200" ${FIELD}>`);
     expect(await page.evaluate(() => [ ...document.querySelectorAll('input') ].filter(field => kpxcCodeFields.isCodeField(field)).map(field => field.name))).toEqual([]);
 });
+
+test('A lone password that has become a new one since its list opened is not asked of keypaste, and the list says so', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()">${password('one')}</form>`, CHANGES_FILL);
+    await page.locator('#one').click();
+    await settle(page);
+    await page.evaluate(fields => document.getElementById('one').insertAdjacentHTML('afterend', fields), password('two', 'autocomplete="current-password"'));
+    await settle(page);
+    await page.locator('#one').press('Enter');
+    await expect(page.locator('.kpxcAutocomplete-container--visible')).toContainText(message('loginListCannotFill'));
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+});
+
+const askByShortcut = (page: Page, id: string) => page.evaluate(id => {
+    document.getElementById(id).focus();
+    return kpxc.openFromShortcut();
+}, id);
+const pickByShortcut = async (page: Page, id: string) => {
+    expect(await askByShortcut(page, id)).toBe(true);
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => sentWith(page, 'fill_login')).toHaveLength(1);
+};
+const openedList = (page: Page) => page.locator('.kpxcAutocomplete-container--visible');
+
+test('A pick the shortcut opened in a text field keypaste drew no icon in asks for the username alone and fills it there', async ({ page }) => {
+    await loadSite(page, `<input id="member" name="member" ${FIELD}><input id="other" ${FIELD}>`, CHANGES_FILL);
+    expect(await page.evaluate(() => kpxc.combinations.length)).toBe(0);
+    await pickByShortcut(page, 'member');
+    await expect(page.locator('#member')).toHaveValue('dana');
+    expect((await sentWith(page, 'fill_login'))[0][2]).toBe('username');
+    expect((await inputValues(page)).other).toBe('');
+});
+
+test('A pick the shortcut opened in a password field no field beside it settles fills that field alone', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="username" ${FIELD}>${password('one')}${password('two')}${password('three')}</form>`, CHANGES_FILL);
+    await pickByShortcut(page, 'one');
+    await expect(page.locator('#one')).toHaveValue('s3cret');
+    expect((await sentWith(page, 'fill_login'))[0][2]).toBe('password');
+    expect(await inputValues(page)).toEqual({ username: '', one: 's3cret', two: '', three: '' });
+});
+
+test('A password asked for in a field the page shows as text by the time it comes is not filled, and the list says so', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()">${password('one')}${password('two')}${password('three')}</form>`, CHANGES_FILL);
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = m => {
+            if (m.action === 'fill_login') {
+                document.getElementById('one').type = 'text';
+            }
+            return send(m);
+        };
+    });
+    await pickByShortcut(page, 'one');
+    await expect(openedList(page)).toContainText(message('loginListCannotFill'));
+    expect(await inputValues(page)).toEqual({ one: '', two: '', three: '' });
+});
+
+test('A field that takes neither a username nor a password says so in the list, and keypaste is asked nothing', async ({ page }) => {
+    await loadSite(page, `<input id="amount" type="number" ${FIELD}><input id="site" type="url" ${FIELD}>`, CHANGES_FILL);
+    for (const id of [ 'amount', 'site' ]) {
+        expect(await askByShortcut(page, id)).toBe(true);
+        await expect(openedList(page)).toContainText(message('loginListCannotFill'));
+        await page.keyboard.press('Escape');
+    }
+    expect(await listOpened(page)).toBe(0);
+});
+
+test('A login with no username picked in a text field says it filled nothing', async ({ page }) => {
+    await loadSite(page, `<input id="member" ${FIELD}>`, { ...CHANGES_FILL, fill_login: { ...CHANGES_FILL.fill_login, login: '', password: '' } });
+    await pickByShortcut(page, 'member');
+    await expect(openedList(page)).toContainText(message('loginListCannotFill'));
+    await expect(page.locator('#member')).toHaveValue('');
+});
+
+test('The shortcut in a code or new-password field keypaste drew no icon in opens what such a field offers', async ({ page }) => {
+    await loadSite(page, '<div id="late"></div>', { ...CHANGES_FILL, fill_totp: { state: 'done', totp: '482913' } });
+    await page.evaluate(fields => (document.getElementById('late').innerHTML = fields), `<input id="code" name="otp" ${FIELD}>${password('fresh', 'autocomplete="new-password"')}`);
+    await askByShortcut(page, 'code');
+    await expect(openedList(page).locator('.kpxcAutocomplete--chosen .kpxcAutocomplete-item__hint')).toHaveText(message('fillHintCode'));
+    await page.keyboard.press('Escape');
+    await askByShortcut(page, 'fresh');
+    await expect(openedList(page)).toContainText(message('generatorOfferTitle'));
+});
