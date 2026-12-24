@@ -250,6 +250,11 @@ const iconClicked = async function(field, icon, iconType, direct) {
         return;
     }
 
+    // A second click while the first one's fill is under way asks for nothing more.
+    if (kpxcFill.underWay) {
+        return;
+    }
+
     // The person's click is the only thing that asks keypaste for this page's logins; the list says if keypaste is locked.
     await kpxcIcons.activate(field, { iconType, direct });
 };

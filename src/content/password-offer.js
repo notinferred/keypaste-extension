@@ -656,6 +656,7 @@ class PasswordOffer extends Autocomplete {
         }
 
         const fields = [ form.newField, form.confirmField ].filter(Boolean);
+        const given = fields.map(field => kpxcFill.giving(field, password, FillPart.PASSWORD));
         for (const field of fields) {
             await kpxcFill.setValueWithChange(field, password);
             kpxcForm.chosenByPerson.add(field);
@@ -663,7 +664,7 @@ class PasswordOffer extends Autocomplete {
         }
 
         sendMessage('new_password_given');
-        const missing = await kpxcFill.notTaken(fields.map(field => ({ field, value: password, part: FillPart.PASSWORD })));
+        const missing = await kpxcFill.notTaken(given);
         if (missing.length > 0) {
             fields.forEach(field => kpxcForm.chosenByPerson.delete(field));
             await this.tellNotIn('not-taken', form, offer);

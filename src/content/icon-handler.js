@@ -99,8 +99,7 @@ kpxcIcons.activate = async function(field, { iconType, direct = false, reaching 
         return true;
     }
 
-    if (direct && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field, { iconType, chosen })) {
-        field.focus();
+    if (direct && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field, { iconType, chosen, isCalledOff: () => kpxcIcons.asked !== asked })) {
         return true;
     }
 

@@ -13,6 +13,7 @@ const ANSWERS = {
     generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g', adjustable: true, bits: 119, limits: '' },
     use_generated: { state: 'done', generated: 'kept' },
     keep_draft: { state: 'done', written: 'drafted' },
+    open_keypaste: true,
 };
 const POPUP = '.kpxcAutocomplete-container--visible';
 const icon = (page: Page, i = 0) => page.locator('.kpxc-username-icon').nth(i);
@@ -49,6 +50,20 @@ test('A login the site cleared is said beside the field, and Try again fills it'
     await expect(page.locator(POPUP)).toHaveCount(0);
 });
 
+test('Try again on a form that now sends the login elsewhere shows the list with its warning, and fills nothing unasked', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ANSWERS);
+    await clears(page, 'user');
+    await clears(page, 'pass');
+    await page.evaluate(() => document.getElementById('pass')!.addEventListener('change', () => document.querySelector('form')!.setAttribute('action', 'https://other.test/take')));
+    await fillByIcon(page);
+    await expect(page.locator(POPUP)).toContainText(message('fillNotTaken'));
+    await page.evaluate(list => (window.answers.list_logins = list), { ...ANSWERS.list_logins, warning: 'This form sends to other.test' });
+    await press(page, message('loginListTryAgain'));
+    await expect(page.locator(POPUP)).toContainText('This form sends to other.test');
+    expect((await sentWith(page, 'fill_login')).map(args => args[1])).toEqual([ 'https://site.test/' ]);
+    expect((await sentWith(page, 'list_logins')).map(args => args[0])).toEqual([ 'https://site.test/', 'https://other.test/take' ]);
+});
+
 test('A login the site did not take opens in keypaste, where keypaste can', async ({ page }) => {
     await loadSite(page, SIGN_IN, ANSWERS);
     await clears(page, 'user');
@@ -56,6 +71,14 @@ test('A login the site did not take opens in keypaste, where keypaste can', asyn
     await fillByIcon(page);
     await press(page, message('fillOpenLogin'));
     expect(await sentWith(page, 'open_keypaste')).toEqual([ [ 'login', LOGIN.uuid ] ]);
+    await expect(page.locator(POPUP)).toHaveCount(0);
+
+    await loadSite(page, SIGN_IN, { ...ANSWERS, open_keypaste: false });
+    await clears(page, 'user');
+    await clears(page, 'pass');
+    await fillByIcon(page);
+    await press(page, message('fillOpenLogin'));
+    await expect(page.locator(POPUP)).toContainText(message('fillLoginNotOpened'));
 
     await loadSite(page, SIGN_IN, { ...ANSWERS, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued' ] } });
     await clears(page, 'user');
@@ -86,15 +109,26 @@ test('Where only the password was filled, the notice says so', async ({ page }) 
 });
 
 // What the page makes of the login it was given, without having refused it.
-for (const [ what, id, act ] of [
+for (const [ what, id, act, login ] of [
     [ 'writes the address in capitals', 'user', 'field.value = field.value.toUpperCase()' ],
     [ 'hides the username for the next step', 'user', 'field.value = ""; field.style.display = "none"' ],
     [ 'takes the form away', 'pass', 'field.form.remove()' ],
     [ 'closes the field while it signs in', 'pass', 'field.value = ""; field.disabled = true' ],
+    [ 'puts the country\'s code before a number', 'user', 'field.value = "+44 7911 123456"', '07911 123456' ],
+    [ 'puts another country\'s code before a number', 'user', 'field.value = "07911 123456"', '+44 7911 123456' ],
+    [ 'puts separators in an id with letters', 'user', 'field.value = "AB-123-456"', 'ab123456' ],
+    [ 'hides most of the username', 'user', 'field.value = "d•••@site.test"' ],
+    [ 'leaves the domain out of an address', 'user', 'field.value = "dana"' ],
+    [ 'adds the domain to a username', 'user', 'field.value = "dana@site.test"', 'dana' ],
+    [ 'shows stars for the password', 'pass', 'field.value = "******"' ],
+    [ 'empties the password once a hidden field has it', 'pass', 'field.insertAdjacentHTML("afterend", "<input type=hidden>"); field.nextSibling.value = field.value; field.value = ""' ],
+    [ 'shows the password as text and empties it', 'pass', 'field.type = "text"; field.value = ""' ],
+    [ 'asks for the next step in the same field', 'user', 'field.name = "code"; field.placeholder = "Code from your phone"; field.value = ""' ],
+    [ 'sends the form by itself and clears it', 'pass', 'field.form.requestSubmit(); field.form.reset()' ],
     [ 'draws the field again with its value', 'pass', 'const again = field.cloneNode(); again.value = field.value; field.replaceWith(again)' ],
-] as const) {
+] as [ string, string, string, string? ][]) {
     test(`A page that ${what} has taken the login`, async ({ page }) => {
-        await loadSite(page, SIGN_IN, ANSWERS);
+        await loadSite(page, SIGN_IN, { ...ANSWERS, fill_login: { ...LOGIN, password: 's3cret', ...(login ? { login } : {}) } });
         await onInput(page, id, act);
         await fillByIcon(page);
         await expect.poll(async () => (await sentWith(page, 'fill_login')).length).toBe(1);

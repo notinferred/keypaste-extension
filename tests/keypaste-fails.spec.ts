@@ -123,3 +123,57 @@ test('After the extension was updated under a page, a click on its icon offers t
     expect(await page.evaluate(() => window.stillHere)).toBeUndefined();
     expect(errors).toEqual([]);
 });
+
+const CONTINUES = { get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] }, list_logins: LOGINS };
+const LAST = { uuid: LOGIN.uuid, login: '', password: 's3cret', name: 'Site' };
+// The password page after the username's, with keypaste's word on what continues there still to come.
+const askToContinue = async (page: Page) => {
+    await slow(page, `<input id="search" ${FIELD}><form><input id="pass" type="password" autocomplete="current-password" ${FIELD}></form>`, CONTINUES);
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = (m: { action: string }) => m.action === 'continue_login' ? new Promise(resolve => (window.answerContinued = resolve)) : send(m);
+        kpxc.features = [ 'continued' ];
+        void kpxcIcons.activate(document.getElementById('pass'), { direct: true });
+    });
+    await page.waitForFunction(() => window.answerContinued);
+};
+
+test('A fill that continues the last one says after five seconds that keypaste doesn\'t answer, and an answer after that fills nothing', async ({ page }) => {
+    await askToContinue(page);
+    await page.clock.runFor(5100);
+    await expect(popup(page)).toContainText(message('loginListNotAnswering'));
+    await page.evaluate(last => window.answerContinued(last), LAST);
+    await page.clock.runFor(1000);
+    await expect(page.locator('#pass')).toHaveValue('');
+});
+
+test('An answer that comes once the person has gone on continues no fill', async ({ page }) => {
+    await askToContinue(page);
+    await page.locator('#search').click();
+    await page.evaluate(last => window.answerContinued(last), LAST);
+    await page.clock.runFor(1000);
+    await expect(page.locator('#pass')).toHaveValue('');
+    await expect(popup(page)).toHaveCount(0);
+    await expect(page.locator('#search')).toBeFocused();
+});
+
+test('A second click on the icon while its fill is under way asks for no other', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { list_logins: LOGINS });
+    await page.evaluate(login => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = (m: { action: string }) => {
+            const sent = send(m);
+            return m.action === 'fill_login' ? new Promise(resolve => (window.answerFill = () => resolve({ ...login, password: 's3cret' }))) : sent;
+        };
+    }, LOGIN);
+    await iconSettled(page);
+    await page.locator('.kpxc-username-icon').click();
+    await page.waitForFunction(() => window.answerFill);
+    await page.locator('.kpxc-username-icon').click();
+    await afterAnswers(page);
+    expect(await sentWith(page, 'list_logins')).toHaveLength(1);
+    await page.evaluate(() => window.answerFill());
+    await expect(page.locator('#pass')).toHaveValue('s3cret');
+    expect(await sentWith(page, 'fill_login')).toHaveLength(1);
+    await expect(popup(page)).toHaveCount(0);
+});
