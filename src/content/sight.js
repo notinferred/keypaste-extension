@@ -58,11 +58,14 @@ const OCCLUSION_SUPPORTED = typeof IntersectionObserverEntry !== 'undefined' && 
 // the element between looks on a fixed beat could slip each one by.
 const SIGHT_PAUSE_MS = 100;
 
+// How long what was painted stays known: looks come more often than this unless the page holds them up.
+const PAINT_KNOWN_MS = 250;
+
 // Whether an element's whole box is inside the window, so no part of it a person needs to read is cut off.
 const isWhollyInWindow = (rect) => rect.left >= -1 && rect.top >= -1 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1;
 
 // Whether an element is in the browser's top layer, where no box of the page's can clip it, in a host the page has not moved.
-const isOnTopLayer = (element, host) => host.parentElement === document.body && (!kpxcFields.popoverSupported || element.matches(':popover-open'));
+const isOnTopLayer = (element, host) => host.isConnected && host.parentElement === document.body && (!kpxcFields.popoverSupported || element.matches(':popover-open'));
 
 // How much the page's zoom on an element and its ancestors enlarges what is drawn in it, which reaches into the top layer too.
 const zoomOf = function(element) {
@@ -105,7 +108,8 @@ class Sight {
         this.stop();
         this.watch = new AbortController();
         const signal = this.watch.signal;
-        this.unobscured = !OCCLUSION_SUPPORTED;
+        this.painted = false;
+        this.paintedAt = -Infinity;
         this.look = undefined;
 
         // Any change to the page, an ancestor's class or a new style rule among them, may change how the element is drawn.
@@ -137,33 +141,45 @@ class Sight {
                 return;
             }
 
-            this.check();
-            this.lookForCover(signal);
-            if (this.settling.settled) {
-                setTimeout(() => requestAnimationFrame(look), Math.random() * SIGHT_PAUSE_MS);
-            } else {
-                requestAnimationFrame(look);
+            try {
+                this.check();
+                this.lookAtPaint(signal);
+            } finally {
+                if (this.settling.settled) {
+                    setTimeout(() => requestAnimationFrame(look), Math.random() * SIGHT_PAUSE_MS);
+                } else {
+                    requestAnimationFrame(look);
+                }
             }
         };
         requestAnimationFrame(look);
     }
 
-    // Asks what is drawn over the element in this frame. An observer answers at once only the first time, and then at most every 100 ms,
-    // so each look has its own.
-    lookForCover(signal) {
-        if (!OCCLUSION_SUPPORTED) {
-            return;
-        }
+    // Asks how this frame paints the element: whole, in every window it is framed in, in the place and size just measured, which a page
+    // could change between the look and the paint, and, where the browser can tell, with nothing over it. An observer answers at once
+    // only the first time, and then at most every 100 ms, so each look has its own.
+    lookAtPaint(signal) {
+        const measured = this.element.getBoundingClientRect();
+        const paint = new IntersectionObserver(entries => {
+            paint.disconnect();
+            if (signal.aborted) {
+                return;
+            }
 
-        const occlusion = new IntersectionObserver(entries => {
-            occlusion.disconnect();
-            const unobscured = entries.at(-1).isVisible;
-            if (!signal.aborted && unobscured !== this.unobscured) {
-                this.unobscured = unobscured;
+            const entry = entries.at(-1);
+            const inPlace = [ 'left', 'top', 'width', 'height' ].every(side => Math.abs(entry.boundingClientRect[side] - measured[side]) <= 1);
+            const painted = inPlace && entry.intersectionRatio >= 0.99 && (!OCCLUSION_SUPPORTED || entry.isVisible);
+            // A page that stops everything while it paints a cover leaves a gap, and what it painted in it is not known.
+            const missed = performance.now() - this.paintedAt > PAINT_KNOWN_MS;
+            if (painted) {
+                this.paintedAt = performance.now();
+            }
+            if (painted !== this.painted || missed) {
+                this.painted = painted;
                 this.check({ restart: true });
             }
-        }, { trackVisibility: true, delay: 100 });
-        occlusion.observe(this.element);
+        }, OCCLUSION_SUPPORTED ? { trackVisibility: true, delay: 100 } : {});
+        paint.observe(this.element);
     }
 
     get watching() {
@@ -187,10 +203,11 @@ class Sight {
         if (this.ownSize) {
             keepOwnSize(this.element, zoom);
         }
-        this.place();
+        // Putting back what the page moved has it seen again.
+        restart = this.place() === true || restart;
 
         const rect = this.element.getBoundingClientRect();
-        const seen = rect.width > 0 && rect.height > 0 && this.unobscured && isOnTopLayer(this.element, this.host) && !isTampered(this.host) && this.fits(rect)
+        const seen = rect.width > 0 && rect.height > 0 && this.painted && isOnTopLayer(this.element, this.host) && !isTampered(this.host) && this.fits(rect)
             && !(this.ownSize && Math.abs((this.element.currentCSSZoom ?? 1) - 1) > 0.01)
             && (this.element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true);
         if (!seen) {
@@ -222,12 +239,24 @@ class Sight {
             return false;
         }
 
+        if (performance.now() - this.paintedAt > PAINT_KNOWN_MS) {
+            this.check({ restart: true });
+            return false;
+        }
+
         // A closed shadow root shows its host to the page's hit test: anything else on top is the page's.
         if (e instanceof MouseEvent && e.detail > 0) {
             return document.elementFromPoint(e.clientX, e.clientY) === this.host;
         }
 
         const rect = answered.getBoundingClientRect();
+        for (let box = answered.parentElement; box && box !== this.element.parentElement; box = box.parentElement) {
+            const { top, bottom } = box.getBoundingClientRect();
+            if (getComputedStyle(box).overflowY !== 'visible' && (rect.top < top - 1 || rect.bottom > bottom + 1)) {
+                return false;
+            }
+        }
+
         return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === this.host;
     }
 }

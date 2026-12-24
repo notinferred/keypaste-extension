@@ -104,31 +104,15 @@
     }
 }
 
-/* Every inherited property also passes from the host the page can style, so the shadow root's top elements start from their own
-   values for those that could hide or disguise what keypaste draws; each element's own rules then set what it shows. */
+/* Every inherited property also passes from the host the page can style, so the shadow root's top elements start from none of
+   them; each element's own rules then set what it shows. */
 :host > * {
-    visibility: visible;
+    all: initial;
     color: var(--kp-text);
+    direction: ltr;
     font: 400 13px/1.4 var(--kp-sans);
-    font-feature-settings: normal;
-    font-variation-settings: normal;
-    -webkit-text-fill-color: currentcolor;
-    -webkit-text-stroke: 0;
-    -webkit-text-security: none;
     -webkit-user-select: none;
     user-select: none;
-    text-shadow: none;
-    text-emphasis: none;
-    text-indent: 0;
-    text-transform: none;
-    letter-spacing: normal;
-    word-spacing: normal;
-    white-space: normal;
-    writing-mode: horizontal-tb;
-    paint-order: normal;
-    cursor: auto;
-    pointer-events: auto;
-    direction: ltr;
     /* Generic families only: a page's @font-face can take any other name, and redraw keypaste's words as its own. */
     --kp-sans: system-ui, sans-serif;
     --kp-mono: monospace;

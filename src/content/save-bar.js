@@ -43,14 +43,21 @@ class SaveBar {
     }
 
     // Puts the bar back when the page replaced its body, as a sign-in that swaps the page in place does, or moved the bar into a box
-    // that could clip it. A move takes the bar out of the top layer.
+    // that could clip it, and says whether it had to. A move takes the bar out of the top layer.
     keepAttached() {
-        if (this.wrapper.parentElement !== document.body && document.body) {
+        if (!document.body) {
+            return false;
+        }
+
+        const moved = this.wrapper.parentElement !== document.body;
+        if (moved) {
             document.body.append(this.wrapper);
         }
-        if (this.isShown() && kpxcFields.popoverSupported && !this.container.matches(':popover-open')) {
+        const closed = this.isShown() && kpxcFields.popoverSupported && this.wrapper.isConnected && !this.container.matches(':popover-open');
+        if (closed) {
             this.container.showPopover();
         }
+        return moved || closed;
     }
 
     // Puts the bar back on top of top-layer content the page opened after it, keeping the keyboard on the button that had it, and has
