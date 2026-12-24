@@ -15,7 +15,7 @@ export const CONTENT_SCRIPTS = contentScripts();
  * The extension's pages over a browser.* that answers each runtime message from answers, which window.answers holds so a test
  * can change them, sends tabs' messages to tabAnswers, records each message sent in window.sent (actions) and window.sentMessages,
  * those to tabs in window.sentToTabs and each tab opened in window.opened, and keeps runtime.onMessage's listeners in
- * window.runtimeListeners. window.stored is its local storage, which starts with what stored holds.
+ * window.runtimeListeners and tabs.onUpdated's in window.tabListeners. window.stored is its local storage, which starts with what stored holds.
  */
 export const stubExtension = async (page: Page, answers: Record<string, unknown>, tabAnswers: Record<string, unknown> = {}, base = pathToFileURL('src/').toString(), stored: Record<string, unknown> = {}) => {
     await page.addInitScript(({ messages, answers, tabAnswers, base, stored }) => {
@@ -26,6 +26,7 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
         const sent: string[] = [];
         const sentMessages: { action: string, args?: unknown[] }[] = [];
         const runtimeListeners: ((message: unknown) => unknown)[] = [];
+        const tabListeners: ((id: number, change: { url?: string }) => unknown)[] = [];
         const sentToTabs: { action: string }[] = [];
         const opened: string[] = [];
         Object.assign(globalThis, {
@@ -35,6 +36,7 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
             opened,
             stored,
             runtimeListeners,
+            tabListeners,
             answers,
             chrome: { runtime: { id: 'test' } },
             browser: {
@@ -58,6 +60,7 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
                         sentToTabs.push(m);
                         return Promise.resolve(tabAnswers[m.action]);
                     },
+                    onUpdated: { addListener: (listener: (id: number, change: { url?: string }) => unknown) => tabListeners.push(listener) },
                     create: ({ url }: { url: string }) => Promise.resolve(opened.push(url)),
                 },
                 // Chromium's dom API, as content scripts have it.

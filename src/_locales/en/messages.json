@@ -407,6 +407,10 @@
     "popupNotRunning": {
         "message": "keypaste isn't running"
     },
+    "popupNotUnlocked": {
+        "message": "keypaste didn't unlock for this browser. Unlock it in its own window, or try again in a while.",
+        "description": "The popup's problem when keypaste refused or ended a request to unlock, which it may do while it still holds an earlier one."
+    },
     "popupOutOfDate": {
         "message": "keypaste is out of date"
     },

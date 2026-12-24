@@ -14,12 +14,12 @@ kpxcFill.partFor = function(combination) {
 };
 
 // The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept.
-kpxcFill.fillPicked = async function(combination, uuid) {
+kpxcFill.fillPicked = async function(combination, uuid, { submitUrl = kpxc.submitUrl, listedFor } = {}) {
     if (!combination || !uuid) {
         return;
     }
 
-    const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, kpxcFill.partFor(combination) ]);
+    const login = await sendMessage('fill_login', [ uuid, submitUrl, kpxcFill.partFor(combination), ...(listedFor ? [ listedFor ] : []) ]);
     if (login?.uuid !== uuid) {
         kpxcUI.createNotification('warning', tr(login?.locked ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
         return;
@@ -61,14 +61,22 @@ kpxcFill.fillContinued = async function(field) {
     return true;
 };
 
-// Picked in the toolbar's login popup, the extension's own page
-kpxcFill.fillFromPopup = async function(uuid) {
+// The form the toolbar popup's Fill fills, and where it posts now: null when that is no website, as for a form a script handles.
+kpxcFill.popupForm = function() {
+    const combination = kpxcFields.getCombinationFromAllInputs();
+    const submitUrl = kpxc.getFormActionUrl(combination);
+    return { combination, submitUrl: /^https?:/.test(submitUrl ?? '') ? submitUrl : null };
+};
+
+// Picked in the toolbar popup, whose list was made for listedFor; without it, the background refuses.
+kpxcFill.fillFromPopup = async function(uuid, listedFor = {}) {
     if (kpxc.combinations.length === 0) {
         logDebug('Error: No login fields on this page.');
         return;
     }
 
-    await kpxcFill.fillPicked(kpxcFields.getCombinationFromAllInputs(), uuid);
+    const { combination, submitUrl } = kpxcFill.popupForm();
+    await kpxcFill.fillPicked(combination, uuid, { submitUrl, listedFor });
 };
 
 /**

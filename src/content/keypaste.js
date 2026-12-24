@@ -412,7 +412,7 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
                 kpxcUI.createNotification('error', tr('errorNotConnected'));
                 return;
             }
-            kpxcFill.fillFromPopup(req.uuid);
+            kpxcFill.fillFromPopup(req.uuid, req.listedFor);
         } else if (req.action === 'fill_username_password') {
             return await kpxc.openFromShortcut(req.reaching === true);
         } else if (req.action === 'frame_message') {
@@ -424,6 +424,8 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
             if (window.self === window.top) {
                 await kpxcSaveBar.offerSubmitted();
             }
+        } else if (req.action === 'get_submit_url') {
+            return kpxcFill.popupForm().submitUrl;
         } else if (req.action === 'redetect_fields') {
             const response = await sendMessage('load_settings');
             kpxc.settings = response;

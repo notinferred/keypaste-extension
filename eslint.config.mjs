@@ -53,6 +53,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             DatabaseNews: "readonly",
             databaseNewsOf: "readonly",
             isFirefox: "readonly",
+            isFromPopup: "readonly",
             isWhollyInWindow: "readonly",
             isIframeAllowed: "readonly",
             isSafari: "readonly",

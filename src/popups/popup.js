@@ -9,15 +9,18 @@ const CANCEL_DELAY_MS = 500;
 
 const popup = {
     tab: undefined,
-    // The tab's website, or '' for a page that is none.
+    // The tab's website, or '' for a page that is none, and its origin.
     site: '',
+    origin: '',
     // The names of the site's logins, never a password.
     logins: [],
-    // The pairing that waits on keypaste, which may first ask the person to unlock.
+    // What the logins were listed for, as the background says it, which Fill sends back.
+    listedFor: null,
+    // The pairing under way, { code }, whose code is '' until the background gives it; keypaste may first ask the person to unlock.
     pairing: null,
     cancelling: false,
     filling: false,
-    code: '',
+    unlocking: false,
     waitingSince: 0,
     // Counts what was shown and asked, so an answer that comes after something newer is dropped.
     turn: 0,
@@ -34,6 +37,7 @@ const popup = {
 const show = function({ title = popup.site || tr('popupTitle'), detail = '', problem = '', code = '', ...strip }) {
     popup.turn++;
     popup.logins = [];
+    popup.listedFor = null;
     closeSearch();
     $('#title').textContent = title;
     $('#count').textContent = '';
@@ -56,6 +60,7 @@ const showStrip = function({ text, tone = '', icon, action, ready = false, dismi
     $('#strip-icon').replaceChildren(...(icon ? [ createIcon(icon) ] : []));
     $('#strip-text').textContent = text;
     $('#strip-action').hidden = !action;
+    $('#strip-action').removeAttribute('aria-disabled');
     $('#strip-action').textContent = action?.[0] ?? '';
     $('#strip-action').onclick = action?.[1] ?? null;
     $('#dismiss-button').hidden = !dismiss;
@@ -68,11 +73,12 @@ const showWaiting = function(state) {
     show({ ...state, text: tr('pairingWaiting'), tone: 'waiting-strip', action: [ tr('popupCancel'), cancelWaiting ] });
 };
 
-const showPairing = () => showWaiting({ title: tr('popupPairTitle'), detail: tr('popupConfirmCode'), code: popup.code });
+const showPairing = () => showWaiting({ title: tr('popupPairTitle'), detail: tr('popupConfirmCode'), code: popup.pairing.code });
 
-const showStatus = async function(status, pairingFailed = false) {
+// Shows a status, with the problem of the pairing or unlock that led to it.
+const showStatus = async function(status, problem = '') {
     const tryAgain = [ tr('popupReloadButton'), reconnect ];
-    const pair = (detail, label) => show({ title: tr('popupPairTitle'), detail, problem: pairingFailed ? tr('pairingFailed') : '',
+    const pair = (detail, label) => show({ title: tr('popupPairTitle'), detail, problem,
         text: tr('loginListNotPaired'), action: [ label, connect ] });
 
     if (status.unlockWaiting) {
@@ -82,7 +88,7 @@ const showStatus = async function(status, pairingFailed = false) {
     } else if (status.keypasteRunning === false) {
         show({ detail: tr('popupLoginsOnceRunning'), text: tr('popupNotRunning'), action: tryAgain });
     } else if (status.databaseClosed && status.paired !== false) {
-        show({ detail: tr('popupLoginsOnceUnlocked'), text: tr('loginListKeypasteLocked'), icon: 'lock', action: [ tr('popupUnlock'), unlock ] });
+        show({ problem, detail: tr('popupLoginsOnceUnlocked'), text: tr('loginListKeypasteLocked'), icon: 'lock', action: [ tr('popupUnlock'), unlock ] });
     } else if (status.databaseClosed || !status.configured) {
         // Pairing a locked keypaste is still one step: Pair this browser… asks keypaste to unlock first.
         pair(tr('popupPairDetail'), tr('popupConnectButton'));
@@ -120,6 +126,7 @@ const showLogins = async function(status) {
     }
 
     popup.logins = answer.entries;
+    popup.listedFor = answer.listedFor;
     $('#count').textContent = popup.logins.length;
     $('#search-button').hidden = popup.logins.length === 0;
     $('#new-login-button').hidden = false;
@@ -297,25 +304,40 @@ const onListKey = function(e) {
     e.preventDefault();
 };
 
-// Has the page ask keypaste for the picked login and fill it, once it has looked for its login fields again.
+// Has the page ask keypaste for the picked login and fill it, once it has looked for its login fields again and still is what was listed.
 const fill = async function(row) {
     if (popup.filling) {
         return;
     }
 
     popup.filling = true;
+    await fillPicked(row.dataset.uuid).finally(() => (popup.filling = false));
+};
+
+const fillPicked = async function(uuid) {
+    const { turn, listedFor } = popup;
     const { id } = popup.tab;
-    const uuid = row.dataset.uuid;
     const frames = await browser.webNavigation.getAllFrames({ tabId: id }).catch(() => null) ?? [];
     const counts = await Promise.all(frames.map(({ frameId }) =>
         browser.tabs.sendMessage(id, { action: 'redetect_fields' }, { frameId }).catch(() => 0)));
-    if (!counts.some(count => count > 0)) {
+    if (turn === popup.turn && !counts.some(count => count > 0)) {
         $('#problem').textContent = tr('popupNoFields');
-        popup.filling = false;
         return;
     }
 
-    browser.tabs.sendMessage(id, { action: 'fill_user_pass_with_specific_login', uuid }).catch(() => {});
+    const now = await ask('popup_listed_for', [ id ]).catch(() => null);
+    // Something newer took the list's place meanwhile.
+    if (turn !== popup.turn) {
+        return;
+    }
+
+    // The tab moved, or its form now posts somewhere the list gave no warning of.
+    if (now?.origin !== listedFor.origin || now.formOrigin !== listedFor.formOrigin) {
+        await startOver();
+        return;
+    }
+
+    browser.tabs.sendMessage(id, { action: 'fill_user_pass_with_specific_login', uuid, listedFor }).catch(() => {});
     window.close();
 };
 
@@ -341,7 +363,7 @@ const leaveSearch = function() {
 // What the person presses
 //--------------------------------------------------------------------------
 
-const refreshStatus = async function() {
+const refreshStatus = async function(problem) {
     if (popup.cancelling) {
         return;
     }
@@ -351,8 +373,23 @@ const refreshStatus = async function() {
     const known = await ask('get_status', [ true ]).catch(() => undefined);
     const status = known?.unlockWaiting ? known : await ask('get_status').catch((err) => logError('Could not get status: ' + err));
     if (turn === popup.turn) {
-        await showStatus(status ?? { keypasteAvailable: false });
+        await showStatus(status ?? { keypasteAvailable: false }, problem);
     }
+};
+
+// Takes the logins off the screen at once, then shows what is so now.
+const startOver = async function() {
+    show({ text: tr('popupCheckingStatus') });
+    await refreshStatus();
+};
+
+// Heads the popup with the tab's website, and says whether that is another than before.
+const followTab = function(url) {
+    const { origin, hostname } = /^https?:/.test(url ?? '') ? new URL(url) : { origin: '', hostname: '' };
+    const moved = popup.origin !== origin;
+    popup.origin = origin;
+    popup.site = hostname;
+    return moved;
 };
 
 const reconnect = async function() {
@@ -361,23 +398,38 @@ const reconnect = async function() {
 
 // The popup says it is waiting once the request waits; keypaste taking the focus closes it, which ends nothing.
 const unlock = async function() {
-    await ask('unlock_keypaste', [ popup.tab?.id ].filter(Boolean));
-    await refreshStatus();
+    if (popup.unlocking) {
+        return;
+    }
+
+    popup.unlocking = true;
+    const state = await ask('unlock_keypaste', [ popup.tab?.id ].filter(Boolean)).catch(() => undefined).finally(() => (popup.unlocking = false));
+    // keypaste gives no reason: the person closed its unlock, or it still holds an earlier request, one cancelled here among them. Over a
+    // page that is no website it was only asked to show its unlock.
+    await refreshStatus(popup.site && [ 'locked', 'refused' ].includes(state) ? tr('popupNotUnlocked') : '');
 };
 
 // Shows the code keypaste shows too while it asks the person, then what pairing came to.
 const connect = async function() {
-    popup.code = (await ask('begin_pairing')).code;
-    const pairing = popup.pairing = {};
-    showPairing();
+    if (popup.pairing) {
+        return;
+    }
 
-    const result = await ask('associate').catch(() => AssociatedAction.NOT_ASSOCIATED);
+    const pairing = popup.pairing = { code: '' };
+    // Kept focusable, so the keyboard stays on the button that becomes Cancel.
+    $('#strip-action').setAttribute('aria-disabled', 'true');
+    pairing.code = (await ask('begin_pairing').catch(() => undefined))?.code ?? '';
+    let result = AssociatedAction.NOT_ASSOCIATED;
+    if (pairing.code) {
+        showPairing();
+        result = await ask('associate').catch(() => AssociatedAction.NOT_ASSOCIATED);
+    }
     if (popup.pairing !== pairing) {
         return;
     }
 
     popup.pairing = null;
-    await showStatus(await ask('get_status') ?? { keypasteAvailable: false }, result === AssociatedAction.NOT_ASSOCIATED);
+    await showStatus(await ask('get_status') ?? { keypasteAvailable: false }, result === AssociatedAction.NOT_ASSOCIATED ? tr('pairingFailed') : '');
 };
 
 const cancelWaiting = async function() {
@@ -405,16 +457,25 @@ const openChangelog = async function() {
     window.close();
 };
 
-// The background says when a request starts or stops waiting on an unlock, so the popup updates itself.
+// The background says when a request starts or stops waiting on an unlock, and when logins may no longer be shown, as keypaste locks.
 browser.runtime.onMessage.addListener((message) => {
-    if (message?.action !== 'unlock_wait_changed') {
-        return;
+    if (message?.action === 'logins_cleared' && !popup.pairing) {
+        startOver();
+    } else if (message?.action === 'unlock_wait_changed' && (!popup.pairing || popup.pairing.code)) {
+        if (popup.pairing && !message.waiting) {
+            showPairing();
+        } else {
+            refreshStatus();
+        }
     }
+});
 
-    if (popup.pairing && !message.waiting) {
-        showPairing();
-    } else {
-        refreshStatus();
+browser.tabs.onUpdated.addListener((tabId, { url }) => {
+    if (url && tabId === popup.tab?.id && followTab(url)) {
+        // A pairing is for no site, so its code stays.
+        if (!popup.pairing) {
+            startOver();
+        }
     }
 });
 
@@ -445,7 +506,7 @@ browser.runtime.onMessage.addListener((message) => {
     });
 
     popup.tab = await getCurrentTab();
-    popup.site = /^https?:/.test(popup.tab?.url ?? '') ? new URL(popup.tab.url).hostname : '';
+    followTab(popup.tab?.url);
     $('#title').textContent = popup.site || tr('popupTitle');
     await refreshStatus();
 })();

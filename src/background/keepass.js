@@ -14,6 +14,10 @@ keepass.isKeypasteAvailable = false;
 keepass.isKeypasteRunning = true;
 // How many requests are waiting while the person unlocks keypaste for them, which the popup shows as Waiting for keypaste….
 keepass.unlockWaits = 0;
+// Counts the popup's Cancels, so a request that was still on its way to keypaste is not sent after one.
+keepass.cancels = 0;
+// The one pairing under way across the extension's pages: { asker, idKeyPair, started, ended, end }.
+keepass.pairing = null;
 keepass.keyPair = { publicKey: null, secretKey: null };
 keepass.previousDatabaseHash = '';
 keepass.serverPublicKey = '';
@@ -155,6 +159,7 @@ keepass.getLogin = async function(tab, args = []) {
  * person unlocks in keypaste's own window and then finish it, which can take up to two minutes. The popup says so meanwhile.
  */
 keepass.askUnlocking = async function(kpAction, tab, messageData) {
+    const cancels = keepass.cancels;
     if (!keepass.isConnected || !keepass.serverPublicKey) {
         await keepass.reconnect(tab);
     }
@@ -175,6 +180,10 @@ keepass.askUnlocking = async function(kpAction, tab, messageData) {
             // until the next check, which a locked keypaste refuses at once.
             await keepass.ask(kpActions.TEST_ASSOCIATE, tab, { action: kpActions.TEST_ASSOCIATE, id: pairing.id, key: pairing.key,
                 version: browser.runtime.getManifest().version });
+        }
+
+        if (cancels !== keepass.cancels) {
+            return { message: undefined, errorCode: String(kpErrors.TIMEOUT_OR_NOT_CONNECTED) };
         }
 
         return await keepass.ask(kpAction, tab, { ...messageData, action: kpAction, id: pairing.id, key: pairing.key }, true);
@@ -304,17 +313,51 @@ keepass.pairingCode = async function(publicKey) {
     return `${digits.slice(0, 3)} ${digits.slice(3)}`;
 };
 
-// Makes the identification key the next associate sends, so the popup can show its code while keypaste asks.
-keepass.beginPairing = async function() {
-    keepass.pendingIdKeyPair = nacl.box.keyPair();
-    return { code: await keepass.pairingCode(keepass.pendingIdKeyPair.publicKey) };
+// The extension's own page a message came from, by the browser's word for its sender, or null for a website's.
+const ownPageOf = function(sender) {
+    if (!sender?.url?.startsWith(browser.runtime.getURL(''))) {
+        return null;
+    }
+
+    // The popup is in no tab, and the background fills in the current one.
+    return isFromPopup(sender) ? sender.url : `${sender.tab?.id} ${sender.url}`;
 };
 
-keepass.associate = async function(tab) {
+// Makes the identification key the same page's associate sends, so the page can show its code while keypaste asks. The latest press
+// wins: a pairing already under way, on whichever page, ends first.
+keepass.beginPairing = async function(tab, _args, sender) {
+    const asker = ownPageOf(sender);
+    if (!asker) {
+        return {};
+    }
+
+    if (keepass.pairing?.started) {
+        await keepass.cancelWaiting(tab);
+    }
+
+    const pairing = keepass.pairing = { asker, idKeyPair: nacl.box.keyPair(), started: false };
+    pairing.ended = new Promise(resolve => (pairing.end = resolve));
+    return { code: await keepass.pairingCode(pairing.idKeyPair.publicKey) };
+};
+
+const endPairing = function() {
+    keepass.pairing?.end();
+    keepass.pairing = null;
+};
+
+// Pairs with the key whose code this page's begin_pairing gave, and with no other.
+keepass.associate = async function(tab, _args, sender) {
     if (keepass.isAssociated()) {
         return AssociatedAction.ASSOCIATED;
     }
 
+    const pairing = keepass.pairing;
+    if (!pairing || pairing.started || pairing.asker !== ownPageOf(sender)) {
+        return AssociatedAction.NOT_ASSOCIATED;
+    }
+
+    pairing.started = true;
+    const isEnded = () => keepass.pairing !== pairing;
     try {
         // Connect pressed while the browser is still starting keypaste waits for it rather than giving up unasked.
         if (!keepass.isConnected || !keepass.serverPublicKey) {
@@ -323,12 +366,10 @@ keepass.associate = async function(tab) {
 
         await keepass.getDatabaseHash(tab);
         if (keepass.isDatabaseClosed && keepass.isKeypasteAvailable && keepass.isKeypasteRunning) {
-            if (!await keepass.waitForUnlock(tab)) {
-                return AssociatedAction.NOT_ASSOCIATED;
-            }
+            await keepass.waitForUnlock(tab, pairing);
         }
 
-        if (keepass.isDatabaseClosed || !keepass.isKeypasteAvailable) {
+        if (isEnded() || keepass.isDatabaseClosed || !keepass.isKeypasteAvailable) {
             return AssociatedAction.NOT_ASSOCIATED;
         }
 
@@ -337,9 +378,7 @@ keepass.associate = async function(tab) {
         const kpAction = kpActions.ASSOCIATE;
         const key = nacl.util.encodeBase64(keepass.keyPair.publicKey);
         const nonce = keepassClient.getNonce();
-        const idKeyPair = keepass.pendingIdKeyPair ?? nacl.box.keyPair();
-        keepass.pendingIdKeyPair = null;
-        const idKey = nacl.util.encodeBase64(idKeyPair.publicKey);
+        const idKey = nacl.util.encodeBase64(pairing.idKeyPair.publicKey);
 
         const messageData = {
             action: kpAction,
@@ -348,6 +387,10 @@ keepass.associate = async function(tab) {
         };
 
         const response = await keepassClient.sendMessage(kpAction, tab, messageData, nonce, false, true);
+        if (isEnded()) {
+            return AssociatedAction.NOT_ASSOCIATED;
+        }
+
         if (response) {
             keepass.setCryptoKey(response.id, idKey);
             keepass.features = featuresOf(response);
@@ -362,6 +405,10 @@ keepass.associate = async function(tab) {
         return AssociatedAction.NOT_ASSOCIATED;
     } catch (err) {
         logError(`associate failed: ${err}`);
+    } finally {
+        if (!isEnded()) {
+            endPairing();
+        }
     }
 
     return AssociatedAction.NOT_ASSOCIATED;
@@ -371,37 +418,29 @@ keepass.associate = async function(tab) {
 const PAIRING_UNLOCK_WAIT_MS = 2 * 60 * 1000;
 const PAIRING_UNLOCK_POLL_MS = 1500;
 
-// Brings keypaste's unlock forward and waits until a vault is open or the wait ends, so pairing a locked keypaste is one step.
-// False when the person cancelled, whatever keypaste did meanwhile.
-keepass.waitForUnlock = async function(tab) {
-    let cancelled = false;
-    const cancel = new Promise(resolve => {
-        keepass.cancelUnlockWait = () => {
-            cancelled = true;
-            resolve();
-        };
-    });
+// Brings keypaste's unlock forward and waits until a vault is open, the pairing ends or the wait does, so pairing a locked keypaste is one step.
+keepass.waitForUnlock = async function(tab, pairing) {
+    const isEnded = () => keepass.pairing !== pairing;
     keepass.setUnlockWaits(keepass.unlockWaits + 1);
     try {
         await keepass.getDatabaseHash(tab, [ false, true ]);
         const deadline = Date.now() + PAIRING_UNLOCK_WAIT_MS;
-        while (!cancelled && keepass.isDatabaseClosed && keepass.isConnected && keepass.isKeypasteRunning && Date.now() < deadline) {
-            await Promise.race([ cancel, new Promise(resolve => setTimeout(resolve, PAIRING_UNLOCK_POLL_MS)) ]);
-            if (!cancelled) {
+        while (!isEnded() && keepass.isDatabaseClosed && keepass.isConnected && keepass.isKeypasteRunning && Date.now() < deadline) {
+            await Promise.race([ pairing.ended, new Promise(resolve => setTimeout(resolve, PAIRING_UNLOCK_POLL_MS)) ]);
+            if (!isEnded()) {
                 await keepass.getDatabaseHash(tab);
             }
         }
     } finally {
-        keepass.cancelUnlockWait = null;
         keepass.setUnlockWaits(keepass.unlockWaits - 1);
     }
-    return !cancelled;
 };
 
-// Ends what waits on the person in keypaste, a pairing or an unlock. No message says so: closing the port does, and a new one opens.
+// Ends all that waits on the person in keypaste: the pairing, whichever page began it, and every unlock. No message says so: closing the
+// port does, and a new one opens. keypaste may show an unlock it was asked for a while longer, since its app is not told.
 keepass.cancelWaiting = async function(tab) {
-    keepass.cancelUnlockWait?.();
-    keepass.pendingIdKeyPair = null;
+    keepass.cancels++;
+    endPairing();
     await keepassClient.disconnectNative();
     // Each request let go finishes first, since it takes its answer to mean keypaste is out of reach.
     await new Promise(resolve => setTimeout(resolve, 0));

@@ -1,7 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { CONTENT_SCRIPTS, message, stubExtension } from './extension-stub';
+import { CONTENT_SCRIPTS, loadSite, message, sentWith, stubExtension } from './extension-stub';
 
 const FEATURES = [ 'fill', 'continued', 'frames' ];
 const STATUS = (status = {}) => ({
@@ -10,12 +10,13 @@ const STATUS = (status = {}) => ({
 });
 const UNPAIRED = { configured: false, associated: false, paired: false };
 
-const LOGINS = (...logins: [ string, string, string? ][]) => ({ state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [],
+const LISTED_FOR = { origin: 'https://github.com', formOrigin: '' };
+const LOGINS = (...logins: [ string, string, string? ][]) => ({ state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [], listedFor: LISTED_FOR,
     entries: logins.map(([ name, login, vault = '' ], i) => ({ name, login, vault, uuid: `uuid-${i}` })) });
 const TWO = LOGINS([ 'GitHub', 'dana' ], [ 'GitHub work', 'admin@example.com' ]);
 
 const openPopup = async (page: Page, answers: Record<string, unknown>, tabAnswers = {}, stored = {}) => {
-    await stubExtension(page, { popup_logins: TWO, ...answers }, tabAnswers, undefined, stored);
+    await stubExtension(page, { popup_logins: TWO, popup_listed_for: LISTED_FOR, ...answers }, tabAnswers, undefined, stored);
     await page.addInitScript(() => Object.assign(window, { close: () => (window.closed_ = true) }));
     await page.setViewportSize({ width: 360, height: 560 });
     await page.goto(pathToFileURL('src/popups/popup.html').toString());
@@ -56,7 +57,7 @@ test('The arrow keys move the highlighted login, round the ends too, and Enter f
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate(() => window.closed_)).toBe(true);
-    expect(await toTabs(page)).toEqual([ { action: 'redetect_fields' }, { action: 'redetect_fields' }, { action: 'fill_user_pass_with_specific_login', uuid: 'uuid-1' } ]);
+    expect(await toTabs(page)).toEqual([ { action: 'redetect_fields' }, { action: 'redetect_fields' }, { action: 'fill_user_pass_with_specific_login', uuid: 'uuid-1', listedFor: LISTED_FOR } ]);
 });
 
 test('A click fills its login, and a key held down or a click a script makes fills nothing', async ({ page }) => {
@@ -67,7 +68,7 @@ test('A click fills its login, and a key held down or a click a script makes fil
     await page.keyboard.press('Enter');
     expect(await toTabs(page)).toEqual([]);
     await rows(page).nth(1).click();
-    await expect.poll(async () => (await toTabs(page)).at(-1)).toEqual({ action: 'fill_user_pass_with_specific_login', uuid: 'uuid-1' });
+    await expect.poll(async () => (await toTabs(page)).at(-1)).toEqual({ action: 'fill_user_pass_with_specific_login', uuid: 'uuid-1', listedFor: LISTED_FOR });
 });
 
 test('On a page with no login fields a pick asks for no login and says so', async ({ page }) => {
@@ -77,6 +78,96 @@ test('On a page with no login fields a pick asks for no login and says so', asyn
     await expect(page.locator('#problem')).toHaveText(message('popupNoFields'));
     expect((await toTabs(page)).some(m => m.action === 'fill_user_pass_with_specific_login')).toBe(false);
     expect(await page.evaluate(() => window.closed_)).toBeUndefined();
+});
+
+const PICK = 'fill_user_pass_with_specific_login';
+const picks = async (page: Page) => (await toTabs(page)).filter(m => m.action === PICK);
+const moveTab = (page: Page, url: string) => page.evaluate((url) => window.tabListeners.forEach(listener => listener(1, { url })), url);
+
+test('A tab that moves to another site takes its logins off the popup at once, which then lists the new site\'s', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS() }, { redetect_fields: 1 });
+    await expect(rows(page)).toHaveCount(2);
+    await moveTab(page, 'https://github.com/other-page');
+    await expect(rows(page)).toHaveCount(2);
+
+    const left = await page.evaluate(() => {
+        window.answers.popup_logins = 'pending';
+        window.tabListeners.forEach(listener => listener(2, { url: 'https://elsewhere.test/' }));
+        const before = document.querySelectorAll('.login').length;
+        window.tabListeners.forEach(listener => listener(1, { url: 'https://gist.github.com/other' }));
+        return [ before, document.querySelectorAll('.login').length, document.body.innerText.includes('dana') ];
+    });
+    expect(left).toEqual([ 2, 0, false ]);
+    await expect(page.locator('h1')).toHaveText('gist.github.com');
+    await expect.poll(() => page.evaluate(() => window.sent.filter(sent => sent === 'popup_logins').length)).toBe(2);
+    await page.keyboard.press('Enter');
+    expect(await picks(page)).toEqual([]);
+});
+
+for (const [ what, now ] of [ [ 'the tab moved unseen', { origin: 'https://gist.github.com', formOrigin: '' } ],
+    [ 'its form came to post to another site', { origin: 'https://github.com', formOrigin: 'https://collector.test' } ], [ 'the page is no website now', null ] ] as const) {
+    test(`Fill sends nothing and lists again when ${what}`, async ({ page }) => {
+        await openPopup(page, { get_status: STATUS(), popup_listed_for: now }, { redetect_fields: 1 });
+        await expect(rows(page)).toHaveCount(2);
+        await page.evaluate(() => (window.answers.popup_logins = { ...window.answers.popup_logins, warning: 'This form sends what you fill to collector.test, another site.' }));
+        await rows(page).first().click();
+        await expect(page.locator('#warning-text')).toHaveText('This form sends what you fill to collector.test, another site.');
+        expect(await picks(page)).toEqual([]);
+        expect(await page.evaluate(() => window.closed_)).toBeUndefined();
+    });
+}
+
+test('The popup and its Fill say where the page\'s login form posts at that moment, as the page\'s own list does', async ({ page }) => {
+    const field = 'style="display:block;width:240px;height:28px;margin:8px 0"';
+    await loadSite(page, `<form action="https://collector.test/take" method="post"><input id="username" autocomplete="username" ${field}><input id="password" type="password" ${field}></form>`,
+        { fill_login: { uuid: 'uuid-1', login: 'dana', password: 's3cret', name: 'Site' }, list_logins: { state: 'unlocked', site: 'site.test', entries: [], lockedVaults: [] } });
+    const tell = (message: unknown) => page.evaluate((message) => Promise.all(window.runtimeListeners.map(listener => listener(message))).then(([ answer ]) => answer), message);
+    const pick = { action: PICK, uuid: 'uuid-1', listedFor: LISTED_FOR };
+    expect(await tell({ action: 'get_submit_url' })).toBe('https://collector.test/take');
+    await tell(pick);
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+    await page.locator('#username').click();
+    await expect.poll(async () => (await sentWith(page, 'list_logins')).length).toBe(1);
+    expect((await sentWith(page, 'list_logins'))[0][0]).toBe('https://collector.test/take');
+
+    // A form a script handles posts nowhere keypaste could read, which would have it list nothing.
+    for (const [ posts, said ] of [ [ 'https://other.test/', 'https://other.test/' ], [ 'javascript:void(0)', null ] ]) {
+        await page.evaluate((posts) => document.querySelector('form').action = posts, posts);
+        expect(await tell({ action: 'get_submit_url' })).toBe(said);
+        await tell(pick);
+    }
+    await expect.poll(async () => (await sentWith(page, 'fill_login')).map(([ uuid, posts, , listedFor ]) => [ uuid, posts, listedFor ]))
+        .toEqual([ 'https://collector.test/take', 'https://other.test/', null ].map(posts => [ 'uuid-1', posts, LISTED_FOR ]));
+});
+
+test('A lock while the popup is open takes the names off it at once, a search\'s too, and a late answer brings none back', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS() });
+    await expect(rows(page)).toHaveCount(2);
+    await page.keyboard.press('/');
+    await page.keyboard.type('dana');
+    const left = await page.evaluate(() => {
+        window.answers.get_status = { ...window.answers.get_status, databaseClosed: true, associated: false };
+        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }));
+        return [ document.querySelectorAll('.login').length, (document.querySelector('#search') as HTMLInputElement).value ];
+    });
+    expect(left).toEqual([ 0, '' ]);
+    await expect(strip(page)).toHaveText(message('loginListKeypasteLocked'));
+
+    await openPopup(page, { get_status: STATUS() });
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = m => (m.action === 'popup_logins' ? new Promise(resolve => (window.answerLate = () => send(m).then(resolve))) : send(m));
+        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }));
+    });
+    await page.waitForFunction(() => window.answerLate);
+    await page.evaluate(async () => {
+        const late = window.answerLate;
+        window.answers.get_status = { ...window.answers.get_status, databaseClosed: true, associated: false };
+        window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }));
+        await late();
+    });
+    await expect(strip(page)).toHaveText(message('loginListKeypasteLocked'));
+    await expect(rows(page)).toHaveCount(0);
 });
 
 test('Search opens by its button or /, narrows the site\'s logins, marks the match, and Enter fills the highlighted one', async ({ page }) => {
@@ -96,7 +187,7 @@ test('Search opens by its button or /, narrows the site\'s logins, marks the mat
     await expect(page.locator('#announcement')).toHaveText(message('popupFoundOne'));
     await expect(page.getByRole('combobox')).toHaveAttribute('aria-activedescendant', 'login-0');
     await page.keyboard.press('Enter');
-    await expect.poll(async () => (await toTabs(page)).at(-1)).toEqual({ action: 'fill_user_pass_with_specific_login', uuid: 'uuid-1' });
+    await expect.poll(async () => (await toTabs(page)).at(-1)).toEqual({ action: 'fill_user_pass_with_specific_login', uuid: 'uuid-1', listedFor: LISTED_FOR });
     expect(await page.evaluate(() => window.sent.filter(sent => sent === 'popup_logins').length)).toBe(1);
 });
 
@@ -225,6 +316,32 @@ test('Pairing shows the code while keypaste asks, and one that ends unpaired say
     await expect(action(page)).toHaveText(message('popupConnectButton'));
 });
 
+test('A second press on Pair begins no second pairing, so the code shown is the one keypaste shows', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS(UNPAIRED), associate: 'pending' });
+    await expect(action(page)).toHaveText(message('popupConnectButton'));
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        let begun = 0;
+        browser.runtime.sendMessage = (m) => {
+            const answer = send(m);
+            return m.action === 'begin_pairing' ? new Promise(resolve => setTimeout(resolve, 150, { code: `code ${++begun}` })) : answer;
+        };
+    });
+    await action(page).dblclick();
+    await expect(page.locator('#pairing-code')).toHaveText('code 1');
+    await page.waitForTimeout(200);
+    await expect(page.locator('#pairing-code')).toHaveText('code 1');
+    await expect(action(page)).toBeFocused();
+    expect(await page.evaluate(() => window.sent.filter(sent => [ 'begin_pairing', 'associate' ].includes(sent)))).toEqual([ 'begin_pairing', 'associate' ]);
+});
+
+test('A pairing given no code asks keypaste nothing and says it did not pair', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS(UNPAIRED), begin_pairing: {}, associate: 'pending' });
+    await action(page).click();
+    await expect(page.locator('#problem')).toHaveText(message('pairingFailed'));
+    expect(await page.evaluate(() => window.sent.includes('associate'))).toBe(false);
+});
+
 test('Cancel ends the pairing with no failure shown, and a double click on Pair does not press it', async ({ page }) => {
     await openPopup(page, { get_status: STATUS(UNPAIRED), begin_pairing: { code: '482 913' }, associate: 'pending' });
     await action(page).click();
@@ -269,6 +386,16 @@ test('Unlock asks for the tab the popup opened over and keeps it open, and Lock 
     await page.getByRole('button', { name: message('lockDatabase') }).click();
     await expect(strip(page)).toHaveText(message('loginListKeypasteLocked'));
     await expect(rows(page)).toHaveCount(0);
+});
+
+test('An unlock keypaste refused or ended says so, and one the popup cancelled says nothing', async ({ page }) => {
+    for (const [ state, problem ] of [ [ 'locked', message('popupNotUnlocked') ], [ 'refused', message('popupNotUnlocked') ], [ 'disconnected', '' ] ]) {
+        await openPopup(page, { get_status: STATUS({ associated: false, databaseClosed: true }), unlock_keypaste: state });
+        await action(page).click();
+        await expect.poll(() => page.evaluate(() => window.sent.filter(sent => sent === 'get_status').length)).toBe(4);
+        await expect(strip(page)).toHaveText(message('loginListKeypasteLocked'));
+        await expect(page.locator('#problem')).toHaveText(problem);
+    }
 });
 
 test('After an update the strip says so once, with What\'s new, until it is dismissed', async ({ page }) => {

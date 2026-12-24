@@ -186,6 +186,7 @@ kpxcEvent.messageHandlers = {
     'page_set_manual_fill': page.setManualFill,
     'password_get_filled': kpxcEvent.passwordGetFilled,
     'password_set_filled': kpxcEvent.passwordSetFilled,
+    'popup_listed_for': page.popupListedFor,
     'popup_logins': page.popupLogins,
     'reconnect': kpxcEvent.onReconnect,
     'show_default_browseraction': browserAction.showDefault

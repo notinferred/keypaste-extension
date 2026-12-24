@@ -26,6 +26,7 @@ test.beforeEach(async ({ page }) => {
                 } },
                 runtime: { getURL: (path) => `chrome-extension://keypaste/${path}`, getManifest: () => ({ version: '1.0.0' }), sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
                 tabs: { sendMessage: () => Promise.resolve(), query: () => Promise.resolve([]) },
+                webNavigation: { getAllFrames: () => Promise.resolve([]) },
             },
         });
     });
@@ -663,6 +664,83 @@ test('Only the popup is given the logins of a tab it names, by the browser\'s ad
     expect([ ...others, noSite ]).toEqual(Array(5).fill({ state: 'refused' }));
 });
 
+test('The popup\'s list asks for the form of the tab\'s own origin that posts elsewhere, so keypaste warns of it as in the page\'s list', async ({ page }) => {
+    const { listed, asked, now, others } = await page.evaluate(async ({ TAB, POPUP }) => {
+        const asked = [];
+        const forms = { 0: 'https://app.example.com/session', 1: 'https://collector.test/take', 2: 'https://frame.test/login' };
+        browser.tabs.get = async (id) => ({ id, url: TAB.url });
+        browser.webNavigation.getAllFrames = async () => [ { frameId: 0, url: TAB.url }, { frameId: 1, url: 'https://app.example.com/form' },
+            { frameId: 2, url: 'https://frame.test/' }, { frameId: 3, url: 'https://app.example.com/empty' } ];
+        browser.tabs.sendMessage = async (_id, _message, { frameId }) => forms[frameId] ?? Promise.reject(new Error('no script'));
+        keepass.testAssociation = async () => true;
+        keepass.isConnected = true;
+        keepass.keyRing = {};
+        keepass.ask = async (action, tab, data) => (asked.push({ url: data.url, submitUrl: data.submitUrl }), { message: { entries: [], warning: 'warned' } });
+        const listed = await page.popupLogins({}, [ 7 ], POPUP);
+        forms[1] = 'https://app.example.com/session';
+        return { listed, asked, now: await page.popupListedFor({}, [ 7 ], POPUP), others: await page.popupListedFor({}, [ 7 ], { url: 'https://evil.test/' }) };
+    }, { TAB, POPUP });
+    expect(asked).toEqual([ { url: TAB.url, submitUrl: 'https://collector.test/take' } ]);
+    expect(listed).toMatchObject({ warning: 'warned', listedFor: { origin: 'https://app.example.com', formOrigin: 'https://collector.test' } });
+    expect(now).toEqual({ origin: 'https://app.example.com', formOrigin: '' });
+    expect(others).toBeNull();
+});
+
+test('A page that never answers where its form posts holds the popup\'s list up a second at most', async ({ page }) => {
+    await page.clock.install();
+    await page.evaluate(({ TAB, POPUP }) => {
+        browser.tabs.get = async (id) => ({ id, url: TAB.url });
+        browser.webNavigation.getAllFrames = async () => [ { frameId: 0, url: TAB.url } ];
+        browser.tabs.sendMessage = () => new Promise(() => {});
+        page.popupListedFor({}, [ 7 ], POPUP).then(listedFor => (window.listedFor = listedFor));
+    }, { TAB, POPUP });
+    await page.clock.runFor(1000);
+    await page.waitForFunction(() => window.listedFor);
+});
+
+test('A pick from the popup releases nothing once the tab or its form is not what was listed, whatever the page says', async ({ page }) => {
+    const fills = await page.evaluate(async ({ TAB, SENDER }) => {
+        let asked = 0;
+        keepass.getLogin = async () => (asked++, { uuid: 'uuid-1', password: 'released-1' });
+        const at = 'https://app.example.com';
+        const results = [];
+        for (const [ submitUrl, listedFor ] of [
+            [ `${at}/session`, { origin: at, formOrigin: '' } ],
+            [ 'https://collector.test/take', { origin: at, formOrigin: 'https://collector.test' } ],
+            [ null, { origin: at, formOrigin: 'https://collector.test' } ],
+            [ 'https://collector.test/take', { origin: at, formOrigin: '' } ],
+            [ `${at}/session`, { origin: 'https://github.com', formOrigin: '' } ],
+            [ `${at}/session`, {} ],
+        ]) {
+            const before = asked;
+            const login = await kpxcEvent.onMessage({ action: 'fill_login', args: [ 'uuid-1', submitUrl, 'both', listedFor ] }, { ...SENDER, tab: TAB });
+            results.push([ asked - before, login.password ?? '' ]);
+        }
+        return results;
+    }, { TAB, SENDER });
+    expect(fills).toEqual([ [ 1, 'released-1' ], [ 1, 'released-1' ], [ 1, 'released-1' ], [ 0, '' ], [ 0, '' ], [ 0, '' ] ]);
+});
+
+for (const how of [ 'keypaste locks', 'its host exits' ]) {
+    test(`The background tells the popup its logins may no longer be shown when ${how}`, async ({ page }) => {
+        const told = await page.evaluate(async ({ how }) => {
+            keepass.testAssociation = async () => false;
+            keepass.updateDatabaseHashToContent = async () => {};
+            browser.runtime.lastError = null;
+            const listeners = [];
+            browser.runtime.connectNative = () => ({ disconnect: () => {}, onMessage: { addListener: () => {} }, onDisconnect: { addListener: (listener) => listeners.push(listener) } });
+            const port = keepassClient.nativeConnect();
+            if (how === 'keypaste locks') {
+                keepassClient.onNativeMessage({ action: 'database-locked' });
+            } else {
+                listeners.forEach(listener => listener(port));
+            }
+            return broadcast.map(({ action }) => action);
+        }, { how });
+        expect(told).toContain('logins_cleared');
+    });
+}
+
 test('New login from the popup is for the tab it opened over, and a page can name no other tab', async ({ page }) => {
     const tabs = await page.evaluate(async ({ POPUP }) => {
         const asked = [];
@@ -684,8 +762,8 @@ test('Cancel while pairing waits on an unlock pairs nothing, even if keypaste un
         keepass.getDatabaseHash = async () => '';
         keepassClient.sendMessage = async (action) => (sent.push(action), { id: 'Chrome', hash: 'H' });
         keepass.reconnect = async () => (keepass.isDatabaseClosed = false, keepass.isConnected = true);
-        await keepass.beginPairing();
-        const pairing = keepass.associate(TAB);
+        await keepass.beginPairing(TAB, undefined, POPUP);
+        const pairing = keepass.associate(TAB, undefined, POPUP);
         await new Promise(resolve => setTimeout(resolve, 0));
         const waits = keepass.unlockWaits;
         await page.cancelWaiting(TAB, [], { url: 'https://evil.test/' });
@@ -694,6 +772,90 @@ test('Cancel while pairing waits on an unlock pairs nothing, even if keypaste un
         return { waits, closedByPage, closed, answer: await pairing, sent, after: keepass.unlockWaits, keyRing: keepass.keyRing };
     }, { TAB, POPUP });
     expect(result).toEqual({ waits: 1, closedByPage: 0, closed: 1, answer: 0, sent: [], after: 0, keyRing: {} });
+});
+
+const OPTIONS = { url: 'chrome-extension://keypaste/options/options.html', tab: { id: 9 } };
+
+// A connected keypaste that asks the person about each pairing and never answers, over real keys; window.asked holds the codes it shows.
+const pairingAsks = (page: Page, locked: boolean) => page.evaluate(({ locked }) => {
+    Object.assign(window, { asked: [], answers: [], from: (action, sender) => kpxcEvent.onMessage({ action }, { ...sender }) });
+    keepass.isConnected = keepass.isKeypasteAvailable = keepass.isKeypasteRunning = true;
+    keepass.isDatabaseClosed = locked;
+    keepass.keyPair = nacl.box.keyPair();
+    keepass.serverPublicKey = 'server-key';
+    keepass.databaseHash = 'H';
+    keepass.getDatabaseHash = async () => 'H';
+    keepass.reconnect = async () => (keepass.isConnected = true);
+    keepassClient.disconnectNative = async () => window.answers.splice(0).forEach(answer => answer(undefined));
+    keepassClient.sendMessage = async (_action, _tab, data) => {
+        window.asked.push(await keepass.pairingCode(nacl.util.decodeBase64(data.idKey)));
+        return new Promise(resolve => window.answers.push(resolve));
+    };
+}, { locked });
+
+test('Cancel ends the pairing under way whichever page began it, and a second pairing ends the first', async ({ page }) => {
+    await pairingAsks(page, true);
+    const result = await page.evaluate(async ({ POPUP, OPTIONS }) => {
+        const task = () => new Promise(resolve => setTimeout(resolve, 0));
+        await from('begin_pairing', OPTIONS);
+        const first = from('associate', OPTIONS);
+        await task();
+        await from('begin_pairing', POPUP);
+        const second = from('associate', POPUP);
+        await task();
+        const waits = keepass.unlockWaits;
+        await from('cancel_waiting', POPUP);
+        keepass.isDatabaseClosed = false;
+        return { waits, answers: await Promise.all([ first, second ]), after: keepass.unlockWaits, asked: window.asked, keyRing: keepass.keyRing };
+    }, { POPUP, OPTIONS });
+    expect(result).toEqual({ waits: 1, answers: [ 0, 0 ], after: 0, asked: [], keyRing: {} });
+});
+
+test('Each pairing asks with the code its own page showed, and one with no code of its own asks nothing', async ({ page }) => {
+    await pairingAsks(page, false);
+    const result = await page.evaluate(async ({ POPUP, OPTIONS }) => {
+        const task = () => new Promise(resolve => setTimeout(resolve, 20));
+        const uncoded = await from('associate', POPUP);
+        const site = { url: 'https://evil.test/', tab: { id: 9 } };
+        const website = [ await from('begin_pairing', site), await from('associate', site) ];
+
+        await from('begin_pairing', OPTIONS);
+        const popup = await from('begin_pairing', POPUP);
+        const options = await from('associate', OPTIONS);
+        const pairing = from('associate', POPUP);
+        await task();
+        const twice = await from('associate', POPUP);
+
+        const settings = await from('begin_pairing', OPTIONS);
+        const ended = await pairing;
+        const paired = from('associate', OPTIONS);
+        await task();
+        window.answers.splice(0).forEach(answer => answer({ id: 'Chrome', hash: 'H' }));
+        return { refused: [ uncoded, options, twice, ended ], website, codes: [ popup.code, settings.code ], asked: window.asked, paired: await paired,
+            keys: Object.values(keepass.keyRing).map(({ id }) => id), left: keepass.pairing };
+    }, { POPUP, OPTIONS });
+    expect(result).toMatchObject({ refused: [ 0, 0, 0, 0 ], website: [ {}, 0 ], keys: [ 'Chrome' ], left: null });
+    expect(result.paired).not.toBe(0);
+    expect(result.asked).toEqual(result.codes);
+});
+
+test('An unlock cancelled while its first question to keypaste is out asks for no unlock after it', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB }) => {
+        const sent = [];
+        let answer;
+        keepass.keyRing = { hash: { id: 'Chrome', key: 'identification-key' } };
+        keepass.isConnected = keepass.isDatabaseClosed = true;
+        keepass.serverPublicKey = 'server-key';
+        keepass.reconnect = async () => (keepass.isConnected = true);
+        keepass.testAssociation = async () => false;
+        keepassClient.disconnectNative = async () => {};
+        keepass.ask = (action) => (sent.push(action), new Promise(resolve => (answer = resolve)));
+        const unlocking = keepass.listLogins(TAB, [ TAB.url, undefined, undefined, { unlock: true } ]);
+        await keepass.cancelWaiting(TAB);
+        answer({});
+        return { sent, state: (await unlocking).state, waits: keepass.unlockWaits };
+    }, { TAB });
+    expect(result).toEqual({ sent: [ 'test-associate' ], state: 'disconnected', waits: 0 });
 });
 
 test('Cancel lets go of a pairing keypaste is asking about, and the browser stays unpaired', async ({ page }) => {
@@ -714,8 +876,8 @@ test('Cancel lets go of a pairing keypaste is asking about, and the browser stay
         keepass.getDatabaseHash = async () => 'H';
         keepass.changePublicKeys = async () => keepass.isConnected;
         keepass.testAssociation = async () => false;
-        await keepass.beginPairing();
-        const pairing = keepass.associate(TAB);
+        await keepass.beginPairing(TAB, undefined, POPUP);
+        const pairing = keepass.associate(TAB, undefined, POPUP);
         await new Promise(resolve => setTimeout(resolve, 20));
         await page.cancelWaiting(TAB, [], POPUP);
         return { answer: await pairing, ports: ports.map(({ sent, closed }) => ({ sent, closed })), connected: keepass.isConnected,
