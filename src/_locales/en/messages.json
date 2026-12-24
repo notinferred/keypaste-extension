@@ -347,6 +347,10 @@
     "loginListNotAnswering": {
         "message": "keypaste isn't answering"
     },
+    "openingKeypaste": {
+        "message": "Opening keypaste. Unlock it there.",
+        "description": "Said while a keypaste that was closed opens at the person's press."
+    },
     "loginListNotRunning": {
         "message": "keypaste isn't running. Open it, then try again."
     },
@@ -445,7 +449,7 @@
         "description": "Shown when keypaste wasn't asked about a frame on the page, or refused it."
     },
     "popupLoginsOnceRunning": {
-        "message": "Logins show here once keypaste is running. Open it, then try again."
+        "message": "Logins show here once keypaste is open and unlocked."
     },
     "popupLoginsOnceUnlocked": {
         "message": "Logins show here once keypaste is unlocked."

@@ -6,7 +6,7 @@ const FORM = `<form onsubmit="event.preventDefault()"><input id="username" autoc
 const URL_ = 'https://site.test/';
 
 // The real background scripts with real boxes, over a relay that answers as keypaste 1.0.2's does: one request at a time, database-unlocked before the first answer after a lock, _paired kept over a lock.
-const background = async (bg: Page, site: Page | null, { locked = true, tabUrl = URL_ } = {}) => {
+const background = async (bg: Page, site: Page | null, { locked = true, running = true, tabUrl = URL_ } = {}) => {
     await bg.route('https://background.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>b</title>' }));
     await bg.goto('https://background.test/');
     await bg.exposeFunction('toTab', async (m: unknown) => site?.evaluate(m => { window.runtimeListeners.forEach(l => l(m)); }, m));
@@ -28,9 +28,10 @@ const background = async (bg: Page, site: Page | null, { locked = true, tabUrl =
     for (const s of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js' ]) {
         await bg.addScriptTag({ path: `src/background/${s}` });
     }
-    await bg.evaluate(async ({ locked }) => {
+    await bg.evaluate(async ({ locked, running }) => {
         const r = relay, b64 = nacl.util.encodeBase64, un = nacl.util.decodeBase64;
         r.locked = locked;
+        r.running = running;
         const out = m => nativeListeners.forEach(l => l(m));
         const attach = () => {
             if (r.locked) { r.told = true; return false; }
@@ -48,7 +49,7 @@ const background = async (bg: Page, site: Page | null, { locked = true, tabUrl =
             const seal = f => ({ action: m.action, nonce: next, message: b64(nacl.box(nacl.util.decodeUTF8(JSON.stringify({ version: '2.6.0', success: 'true', nonce: next, ...f })), un(next), r.ext, r.keys.secretKey)) });
             const knock = m.triggerUnlock === 'true';
             r.log.push(`${m.action}${knock ? ' unlock' : ''}`);
-            if (m.action === 'get-databasehash') { return attach() ? seal({ hash: 'H' }) : err(1, { keypaste: 'locked' }); }
+            if (m.action === 'get-databasehash') { return attach() ? seal({ hash: 'H' }) : err(1, { keypaste: r.running ? 'locked' : 'not-running' }); }
             if (m.action === 'test-associate') {
                 r.paired = null;
                 if (!attach()) { return err(1); }
@@ -58,6 +59,8 @@ const background = async (bg: Page, site: Page | null, { locked = true, tabUrl =
             if (r.paired === null && knock && inner.id && inner.key) {
                 if (!attach()) {
                     if (!/^https?:/.test(inner.url)) { r.log.push('hold refused: not a web page'); return err(1); }
+                    // A closed keypaste is started for a request that may unlock, and then holds it.
+                    r.running = true;
                     r.held.push({ id: inner.id, url: inner.url });
                     await new Promise(resolve => (r.release = resolve));
                     if (!attach()) { return err(1); }
@@ -77,7 +80,7 @@ const background = async (bg: Page, site: Page | null, { locked = true, tabUrl =
         await new Promise(res => setTimeout(res, 20));
         await keepass.reconnect(null, 5000);
         await keepass.updateDatabase();
-    }, { locked });
+    }, { locked, running });
 };
 
 const site = async (page: Page, bg: Page) => {
@@ -121,6 +124,8 @@ for (const [ when, locked ] of [ [ 'started locked', true ], [ 'locked while thi
         await pressUnlock(page);
         await expect.poll(async () => (await state(bg)).held.length).toBe(1);
         await expect(list(page)).toContainText(message('unlockingInKeypaste'));
+        await expect(list(page)).not.toContainText(message('errorNotConnected'));
+        await expect(list(page).getByRole('button')).toHaveCount(0);
         expect(await page.evaluate(() => document.activeElement?.id)).toBe('username');
 
         await bg.evaluate(() => unlockApp());
@@ -133,6 +138,37 @@ for (const [ when, locked ] of [ [ 'started locked', true ], [ 'locked while thi
         await expect(list(page)).toHaveCount(0);
     });
 }
+
+test('Open keypaste in the list opens a closed keypaste, which shows the logins once it is unlocked', async ({ context, page }) => {
+    const bg = await context.newPage();
+    await background(bg, page, { running: false });
+    await site(page, bg);
+    await page.locator('#username').click();
+    await expect(list(page)).toContainText(message('popupNotRunning'));
+    expect((await state(bg)).held).toEqual([]);
+
+    await settle(page);
+    await page.getByRole('button', { name: message('loginListOpenKeypaste'), exact: true }).click();
+    await expect.poll(async () => (await state(bg)).held).toEqual([ { id: 'Chrome', url: URL_ } ]);
+    await expect(list(page)).toContainText(message('openingKeypaste'));
+    await expect(list(page)).not.toContainText(message('errorNotConnected'));
+    await expect(list(page).getByRole('button')).toHaveCount(0);
+    await bg.evaluate(() => unlockApp());
+    await expect.poll(() => wordsIn(list(page))).toContain('dana');
+    await expect(page.locator('#username')).toHaveValue('');
+});
+
+test('A keypaste that opened and was not unlocked is not said to be closed', async ({ context, page }) => {
+    const bg = await context.newPage();
+    await background(bg, page, { running: false });
+    await site(page, bg);
+    await page.locator('#username').click();
+    await settle(page);
+    await page.getByRole('button', { name: message('loginListOpenKeypaste'), exact: true }).click();
+    await expect.poll(async () => (await state(bg)).held.length).toBe(1);
+    await bg.evaluate(() => relay.release());
+    await expect(list(page)).toContainText(message('loginListNotFilled'));
+});
 
 test('The popup\'s Unlock over a page that is no website asks keypaste to show its unlock', async ({ context }) => {
     const bg = await context.newPage();

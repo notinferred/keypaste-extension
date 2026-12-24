@@ -159,7 +159,7 @@ class PasswordOffer extends Autocomplete {
 
         this.waiting = false;
         const adjustable = this.offer.adjustable;
-        this.offer = { ...answer };
+        this.offer = unlock && answer.state === 'not-running' ? { state: 'still-closed' } : { ...answer };
         if (answer.state === 'done') {
             this.takeLimits(answer.limits ?? '');
         } else if (adjustable && answer.state === 'refused') {
@@ -297,7 +297,9 @@ class PasswordOffer extends Autocomplete {
             locked: { icon: 'lock', text: tr('loginListKeypasteLocked') },
             disconnected: { icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('loginListTryAgain'), act: 'another' },
             'not-answering': { icon: 'alert-triangle', text: tr('loginListNotAnswering'), button: tr('loginListTryAgain'), act: 'another' },
-            'not-running': { icon: 'alert-triangle', text: tr('loginListNotRunning'), button: tr('loginListTryAgain'), act: 'another' },
+            opening: { icon: 'lock', text: tr('openingKeypaste') },
+            'not-running': { icon: 'alert-triangle', text: tr('popupNotRunning'), button: tr('loginListOpenKeypaste'), act: 'unlock' },
+            'still-closed': { icon: 'alert-triangle', text: tr('loginListNotRunning'), button: tr('loginListTryAgain'), act: 'another' },
             unpaired: { icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
             readable: { icon: 'alert-triangle', text: tr('generatorReadable') },
             'no-way-out': { icon: 'info', text: tr('generatorNoWayOut'), button: tr('loginListOpenKeypaste'), act: 'open' },
@@ -571,7 +573,7 @@ class PasswordOffer extends Autocomplete {
             this.followOffer();
             await this.generate();
         } else if (act === 'unlock') {
-            this.offer = { state: 'unlocking' };
+            this.offer = { state: this.offer.state === 'not-running' ? 'opening' : 'unlocking' };
             this.draw();
             this.updatePosition();
             await this.generate({ unlock: true });
