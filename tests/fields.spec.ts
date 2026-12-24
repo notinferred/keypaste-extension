@@ -746,3 +746,84 @@ test('A list closed while keypaste unlocks stays closed', async ({ page }) => {
     await page.locator('#username').press('Escape');
     await expect(page.locator('.kpxcAutocomplete-container--visible')).toHaveCount(0);
 });
+
+const CHANGES_FILL = {
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+    list_logins: LOGINS,
+    fill_login: { uuid: '0123456789abcdef0123456789abcdef', login: 'dana', password: 's3cret', name: 'Site' },
+};
+const inputValues = (page: Page) => page.evaluate(() => Object.fromEntries([ ...document.querySelectorAll('input') ].map(input => [ input.id, input.value ])));
+const password = (id: string, rest = '') => `<input id="${id}" type="password" ${rest} ${FIELD}>`;
+const pickIn = async (page: Page, id: string) => {
+    await page.locator(`#${id}`).click();
+    await settle(page);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => sentWith(page, 'fill_login')).toHaveLength(1);
+    await afterAnswers(page);
+};
+
+for (const [ how, fields ] of [
+    [ 'marked', password('one', 'autocomplete="current-password"') + password('two', 'autocomplete="new-password"') + password('three', 'autocomplete="new-password"') ],
+    [ 'named', password('one', 'name="oldPassword"') + password('two', 'name="newPassword"') + password('three', 'name="confirmPassword"') ],
+    [ 'told by the new one\'s name', password('one', 'name="password"') + password('two', 'name="new_password"') + password('three', 'name="password_confirmation"') ],
+]) {
+    for (const [ where, open, close ] of [ [ 'a form', '<form onsubmit="event.preventDefault()">', '</form>' ], [ 'no form', '<div>', '</div>' ] ]) {
+        test(`A pick beside a change of password whose fields are ${how}, in ${where}, fills the username and the current password`, async ({ page }) => {
+            await loadSite(page, `${open}<input id="username" autocomplete="username" ${FIELD}>${fields}${close}`, CHANGES_FILL);
+            await pickIn(page, 'username');
+            await expect(page.locator('#one')).toHaveValue('s3cret');
+            expect(await inputValues(page)).toEqual({ username: 'dana', one: 's3cret', two: '', three: '' });
+        });
+    }
+
+    test(`With no username, the current password of fields that are ${how} has the login icon and the new one the generator's`, async ({ page }) => {
+        await loadSite(page, `<form onsubmit="event.preventDefault()">${fields}</form>`, CHANGES_FILL);
+        expect(await page.evaluate(() => [ 'one', 'two' ].map(id => kpxcIcons.iconTypeOf(document.getElementById(id))))).toEqual([ 0, 1 ]);
+        await pickIn(page, 'one');
+        await expect(page.locator('#one')).toHaveValue('s3cret');
+        expect(await inputValues(page)).toEqual({ one: 's3cret', two: '', three: '' });
+        expect((await sentWith(page, 'fill_login'))[0][2]).toBe('password');
+    });
+}
+
+test('A current password asked for after the new one is the only one a pick fills', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="email" type="email" ${FIELD}>${password('user_password')}${password('user_password_confirmation')}
+        <label>Current password (we need it to confirm your changes) ${password('last')}</label></form>`, CHANGES_FILL);
+    await pickIn(page, 'email');
+    await expect(page.locator('#last')).toHaveValue('s3cret');
+    expect(await inputValues(page)).toEqual({ email: 'dana', user_password: '', user_password_confirmation: '', last: 's3cret' });
+});
+
+for (const [ what, fields ] of [
+    [ 'three passwords that say nothing', password('one') + password('two') + password('three') ],
+    [ 'a password and its confirmation', password('one') + password('two', 'name="confirm"') ],
+    [ 'a new password and its confirmation', password('one', 'name="password"') + password('two', 'name="confirm_new_password"') ],
+    [ 'three passwords all marked current', password('one', 'autocomplete="current-password"') + password('two', 'autocomplete="current-password"') + password('three', 'autocomplete="current-password"') ],
+]) {
+    test(`A pick beside ${what} asks for the username alone and fills no password`, async ({ page }) => {
+        await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="username" autocomplete="username" ${FIELD}>${fields}</form>`, CHANGES_FILL);
+        await pickIn(page, 'username');
+        await expect(page.locator('#username')).toHaveValue('dana');
+        expect((await sentWith(page, 'fill_login'))[0][2]).toBe('username');
+        expect(Object.entries(await inputValues(page)).filter(([ id, value ]) => id !== 'username' && value)).toEqual([]);
+    });
+}
+
+test('A sign-in that becomes a change of password while keypaste is asked gets no password in its new one', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="username" autocomplete="username" ${FIELD}>${password('one')}</form>`, CHANGES_FILL);
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = m => {
+            if (m.action === 'fill_login') {
+                const old = document.getElementById('one').cloneNode();
+                old.id = 'old';
+                old.autocomplete = 'current-password';
+                document.getElementById('one').before(old);
+            }
+            return send(m);
+        };
+    });
+    await pickIn(page, 'username');
+    await expect(page.locator('#username')).toHaveValue('dana');
+    expect((await inputValues(page)).one).toBe('');
+});

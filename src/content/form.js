@@ -94,11 +94,11 @@ kpxcForm.namesOf = (input) => [ ...[ 'id', 'name', 'placeholder', 'aria-label' ]
 const identityOf = (input) => JSON.stringify([ kpxcForm.namesOf(input), ...[ 'autocomplete', 'inputmode', 'maxlength' ].map(name => input.getAttribute(name)) ]);
 
 // Whether a field or an ancestor is too faint to read.
-const isFaded = (input) => Number(getComputedStyle(input).opacity) < MIN_OPACITY
+kpxcForm.isFaded = (input) => Number(getComputedStyle(input).opacity) < MIN_OPACITY
     || kpxcFields.traverseParents(input, parent => Number(getComputedStyle(parent).opacity) < MIN_OPACITY);
 
 // Whether the person can see and fill a field now.
-kpxcForm.isShown = (input) => !input.disabled && kpxcFields.isVisible(input) && !isFaded(input);
+kpxcForm.isShown = (input) => !input.disabled && kpxcFields.isVisible(input) && !kpxcForm.isFaded(input);
 
 kpxcForm.isScrolledAway = function(input) {
     const rect = input.getBoundingClientRect();
@@ -130,7 +130,7 @@ const noteShown = function(field) {
     const scope = scopeOf(field);
     const before = kpxcForm.shownAtInput.get(scope);
     const shown = kpxcForm.inputsOf(scope).filter(input => kpxcForm.isShown(input)
-        || ((before?.has(input) || input === field) && !isFaded(input) && (kpxcForm.isScrolledAway(input) || kpxcFields.isVisible(input))));
+        || ((before?.has(input) || input === field) && !kpxcForm.isFaded(input) && (kpxcForm.isScrolledAway(input) || kpxcFields.isVisible(input))));
     kpxcForm.shownAtInput.set(scope, new Set(shown));
     for (const input of shown) {
         const identity = identityOf(input);
@@ -169,7 +169,7 @@ kpxcForm.wasSeen = function(input) {
     const rect = input.getBoundingClientRect();
     return Boolean(kpxcForm.shownAtInput.get(scopeOf(input))?.has(input)) && kpxcForm.seenFields.get(input)?.identity === identityOf(input)
         && rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < document.documentElement.clientWidth
-        && getComputedStyle(input).visibility === 'visible' && !isFaded(input);
+        && getComputedStyle(input).visibility === 'visible' && !kpxcForm.isFaded(input);
 };
 
 // Sites reformat a username as it is typed: a phone number's spaces and signs, or an address's capitals, which changes no one's name.

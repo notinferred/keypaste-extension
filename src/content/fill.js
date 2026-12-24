@@ -10,7 +10,7 @@ const kpxcFill = {};
 // since a fill skips a read-only one, as a page that reveals its password field after the username's keeps it until then.
 kpxcFill.partFor = function(combination) {
     const shown = (input) => Boolean(input) && kpxcFields.isVisible(input) && !input.readOnly;
-    return fillFor(shown(combination?.username), shown(combination?.password));
+    return fillFor(shown(combination?.username), shown(combination?.password) && kpxcNewPassword.takesLogin(combination.password));
 };
 
 // The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept. Gives the
@@ -48,7 +48,7 @@ kpxcFill.fillContinued = async function(field) {
     }
 
     const combination = await kpxcFields.getCombination(field);
-    if (!combination?.password || combination.password !== field) {
+    if (!combination?.password || combination.password !== field || !kpxcNewPassword.takesLogin(field)) {
         return false;
     }
 
@@ -86,7 +86,8 @@ kpxcFill.fillLogin = async function(combination, login) {
     checkIdenticalPasswordFields(combination);
     checkReadOnlyUsernameField(combination);
 
-    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT')) {
+    // The page may have changed its form since the pick
+    if (combination.password && login.password && matchesWithNodeName(combination.password, 'INPUT') && kpxcNewPassword.takesLogin(combination.password)) {
         // Show a notification if password length exceeds the length defined in input
         if (combination.password.maxLength
             && combination.password.maxLength > 0
@@ -231,6 +232,6 @@ const getPasswordFieldFromForm = function(combination) {
 
     const formInputs = kpxcObserverHelper.getInputs(combination.form);
     return formInputs?.find(
-        formInput => formInput?.getLowerCaseAttribute('type') === 'password' && !formInput?.readOnly
+        formInput => formInput?.getLowerCaseAttribute('type') === 'password' && !formInput?.readOnly && kpxcNewPassword.takesLogin(formInput)
     );
 };

@@ -22,7 +22,7 @@ const SPLIT_CODE_BOXES = { min: 4, max: 8 };
 const kpxcCodeFields = {};
 
 // A field's names, labels and hints as words: camelCase and snake_case split, so each part is a word of its own.
-const describedAs = function(input) {
+kpxcCodeFields.describedAs = function(input) {
     const labels = Array.from(input.labels ?? []).map(label => label.textContent);
     return [ input.name, input.id, input.getAttribute('placeholder'), input.getAttribute('aria-label'), input.getAttribute('title'), ...labels ]
         .filter(Boolean).join(' ')
@@ -48,7 +48,7 @@ const isSingleCodeField = function(input) {
         return true;
     }
 
-    const words = describedAs(input);
+    const words = kpxcCodeFields.describedAs(input);
     const limited = input.maxLength > 0;
     if ((limited && (input.maxLength < CODE_LENGTH.min || input.maxLength > CODE_LENGTH.max)) || input.readOnly || autocomplete.startsWith('cc-') || OTHER_CODE_WORDS.test(words)) {
         return false;

@@ -21,6 +21,12 @@ kpxcFields.getAllCombinations = async function(inputs) {
         if (kpxcCodeFields.isCodeField(input)) {
             // A one-time code is never a username, nor a password when the site masks it
             continue;
+        } else if (input.getLowerCaseAttribute('type') === 'password' && !kpxcNewPassword.takesLogin(input)) {
+            // The username beside a new password still takes a login's, unless the password in use, asked for further on, takes both
+            if (usernameField && !kpxcNewPassword.passwordFields(input).some(kpxcNewPassword.takesLogin)) {
+                combinations.push(kpxcFields.getExistingCombination({ username: usernameField, password: null, passwordInputs: [], form: input.form }));
+                usernameField = null;
+            }
         } else if (input.getLowerCaseAttribute('type') === 'password') {
             const combination = {
                 username: (!usernameField || usernameField.size < 1) ? null : usernameField,
