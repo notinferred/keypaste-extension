@@ -191,11 +191,15 @@ const OUTSIDE_WORDS = {
     change: /^(change|update)( my| your| the)? password$/i,
 };
 
-// The kind of form a button outside every form says it sends, or undefined.
+// The kind of form a button says it sends, or undefined.
 const kindSentBy = function(button) {
     const words = (button.textContent || button.value || '').trim().replace(/\s+/g, ' ');
     return Object.keys(OUTSIDE_WORDS).find(kind => OUTSIDE_WORDS[kind].test(words));
 };
+
+const SUBMIT_BUTTON = 'button:not([type]), button[type=submit], input[type=submit]';
+// The button Enter presses in a form: its first submit button.
+const buttonOfEnter = (scope) => scope === document ? null : Array.from(scope.elements).find(element => element.matches(SUBMIT_BUTTON));
 
 // The form, or the page outside every form, that a button outside sends: the one with a password the person gave, or none when
 // there are several.
@@ -254,11 +258,11 @@ kpxcForm.watchSubmits = function() {
 
         // A form's own submit button sends it; any other button, such as one that shows the password, only when it says it sends.
         const form = button.form ?? button.closest('form');
-        const sends = button.matches('button:not([type]), button[type=submit], input[type=submit]');
+        const sends = button.matches(SUBMIT_BUTTON);
         if (form && (sends || SUBMIT_WORDS.test(button.textContent || button.value || ''))) {
-            kpxcForm.submitted(form);
+            kpxcForm.submitted(form, { button: button });
         } else if (!form && kindSentBy(button)) {
-            kpxcForm.submitted(kpxcForm.sentFromOutside(), { kind: kindSentBy(button) });
+            kpxcForm.submitted(kpxcForm.sentFromOutside(), { kind: kindSentBy(button), button: button });
         }
     }, true);
     document.addEventListener('keydown', e => {
@@ -279,7 +283,7 @@ const sendsLogin = (from, form, name) => [ form.currentField, form.newField, for
  * password with its confirmation equal, or a sign-in's password with its username. A password the page or keypaste's fill put
  * in the field sends nothing, nor does a form that can be read two ways or is not of the kind its button names.
  */
-kpxcForm.submitted = function(scope, { kind, from } = {}) {
+kpxcForm.submitted = function(scope, { kind, from, button } = {}) {
     if (!scope || (kpxcForm.lastSubmission.scope === scope && performance.now() - kpxcForm.lastSubmission.at < SUBMISSION_REPEAT_MS)) {
         return;
     }
@@ -301,7 +305,9 @@ kpxcForm.submitted = function(scope, { kind, from } = {}) {
     }
 
     const name = kpxcNewPassword.usernameFor(form.currentField ?? field, { sent: true });
-    if ((name && !kpxcForm.isNameKept(name)) || !kpxcNewPassword.isOneLogin(scope, form, name) || (from && !sendsLogin(from, form, name))) {
+    const sentBy = button ?? buttonOfEnter(scope);
+    const signsIn = Boolean(sentBy) && kindSentBy(sentBy) === 'login';
+    if ((name && !kpxcForm.isNameKept(name)) || !kpxcNewPassword.isOneLogin(scope, form, name, { signsIn: signsIn }) || (from && !sendsLogin(from, form, name))) {
         return;
     }
 

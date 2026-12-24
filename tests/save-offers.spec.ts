@@ -691,34 +691,54 @@ const NAME_HIDDEN = {
     covered: () => document.getElementById('one').insertAdjacentHTML('beforeend', '<div style="position:absolute;inset:0;background:#fff"></div>'),
     faded: () => { document.getElementById('one').style.opacity = '0'; },
     removed: () => document.getElementById('one').remove(),
+    'moved above and hidden': () => { const one = document.getElementById('one'); document.getElementById('user').before(one); one.hidden = true; },
+    'moved above': () => document.getElementById('user').before(document.getElementById('one')),
     disabled: () => { (document.getElementById('u2') as HTMLInputElement).disabled = true; },
     'moved off': () => { document.getElementById('one').style.top = '-900px'; },
     'turned into a button': () => { (document.getElementById('u2') as HTMLInputElement).type = 'button'; },
 };
 const [ , JOIN_NAME, JOIN_PASSWORDS ] = JOIN.match(/(<input id="u2"[^>]*>)(.*)/s);
-for (const [ change, apply ] of Object.entries(NAME_HIDDEN)) test(`A sign-up whose typed name the page has ${change} is not sent with another name still shown`, async ({ page }) => {
+for (const [ change, apply ] of Object.entries(NAME_HIDDEN)) test(`A sign-up whose typed name the page has ${change} is not sent with another name`, async ({ page }) => {
     const fields = (passwords: string) => `${NAME}<div id="one" style="position:relative">${JOIN_NAME}</div><div id="step">${passwords}</div>`;
     const later = async () => page.evaluate(html => (document.getElementById('step').innerHTML = html), JOIN_PASSWORDS);
-    for (const [ body, act ] of [ [ inForm(`${fields(JOIN_PASSWORDS)}<button id="go">Continue</button>`), null ], [ fields(JOIN_PASSWORDS), null ], [ fields(''), later ] ] as const) {
-        await loadSite(page, body);
-        await fillAll(page, { user: 'dana', u2: 'sam' });
-        await page.evaluate(apply);
-        await act?.();
-        await fillAll(page, { p2: 'sam-new', p3: 'sam-new' });
-        await page.locator('#p3').press('Enter');
-        expect(await sent(page)).toEqual([]);
+    const one = JOIN_PASSWORDS.replace(/<input id="p3".*/s, '');
+    for (const [ body, act ] of [ [ inForm(`${fields(JOIN_PASSWORDS)}<button id="go">Continue</button>`), null ], [ fields(JOIN_PASSWORDS), null ], [ fields(''), later ],
+        [ inForm(`${fields(one)}<button id="go">Continue</button><button>Sign in</button>`), null ], [ fields(one), null ] ] as const) {
+        for (const names of [ { user: 'dana', u2: 'sam' }, { u2: 'sam', user: 'dana' } ]) {
+            await loadSite(page, body);
+            await fillAll(page, names);
+            await page.evaluate(apply);
+            await act?.();
+            const passwords = act || body.includes('id="p3"') ? { p2: 'sam-new', p3: 'sam-new' } : { p2: 'sam-new' };
+            await fillAll(page, passwords);
+            await page.locator(`#${Object.keys(passwords).at(-1)}`).press('Enter');
+            expect.soft(await sent(page), `${body} ${Object.keys(names)}`).toEqual([]);
+        }
     }
 });
 
-test('A sign-up whose typed name the page hides never updates the login of another name still shown', async ({ context }) => {
+for (const [ order, names ] of [ [ 'last', { user: 'dana', u2: 'sam' } ], [ 'first', { u2: 'sam', user: 'dana' } ] ] as const) test(`A sign-up whose name, typed ${order}, the page removes never updates the login of another name still shown`, async ({ context }) => {
     const r = await run(context, inForm(`${NAME}<div id="one">${JOIN_NAME}</div>${JOIN_PASSWORDS}<button id="go">Continue</button>`), { keypaste: { logins: [ 'dana' ] }, act: async r => {
-        await fillAll(r.tab, { user: 'dana', u2: 'sam' });
-        await r.tab.evaluate(NAME_HIDDEN.hidden);
+        await fillAll(r.tab, names);
+        await r.tab.evaluate(NAME_HIDDEN.removed);
         await fillAll(r.tab, { p2: 'sam-new', p3: 'sam-new' });
         await r.tab.locator('#go').click();
     } });
     expect(r.bar).toBeNull();
     expect(r.received.join()).not.toContain('dana');
+});
+
+test('A sign-in whose button says so is sent though the page has hidden another name typed in it', async ({ page }) => {
+    const form = inForm(`${NAME}<div id="one">${JOIN_NAME}</div>${PASS}<button id="go">Log in</button><button>Continue</button>`);
+    const sends = { click: () => page.locator('#go').click(), Enter: () => page.locator('#pass').press('Enter') };
+    for (const [ body, send ] of [ [ form, sends.click ], [ form, sends.Enter ], [ form.replace(/<\/?form[^>]*>/g, '').replace('id="go"', 'id="go" type="button"'), sends.click ] ] as const) {
+        await loadSite(page, body);
+        await fillAll(page, { user: 'dana', u2: 'unrelated' });
+        await page.evaluate(NAME_HIDDEN.hidden);
+        await fillAll(page, { pass: 'made-up-1' });
+        await send();
+        expect(await sent(page)).toEqual([ 'login|dana|made-up-1' ]);
+    }
 });
 
 test('A sign-up in steps is sent with the name its last step shows, though the page has hidden an earlier step\'s', async ({ page }) => {

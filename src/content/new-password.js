@@ -51,8 +51,8 @@ kpxcNewPassword.namesIn = (scope) => new Map(kpxcForm.inputsOf(scope).filter(isN
 
 // The name fields the person typed in, by the form they were in and by each field then beside them.
 const namesBeside = new WeakMap();
-// Each name field's place in the order the person last typed in them.
-const typedOrder = new WeakMap();
+// Each name field's place at the last keystroke in it, { order, above }: when it was typed among them all, and the fields above it.
+const typedPlaces = new WeakMap();
 let namesTyped = 0;
 
 kpxcNewPassword.noteName = function(field) {
@@ -60,8 +60,9 @@ kpxcNewPassword.noteName = function(field) {
         return;
     }
 
-    typedOrder.set(field, ++namesTyped);
-    for (const beside of [ field.form, ...kpxcForm.inputsOf(field.form ?? document) ].filter(Boolean)) {
+    const inputs = kpxcForm.inputsOf(field.form ?? document);
+    typedPlaces.set(field, { order: ++namesTyped, above: new WeakSet(inputs.slice(0, inputs.indexOf(field))) });
+    for (const beside of [ field.form, ...inputs ].filter(Boolean)) {
         namesBeside.set(beside, (namesBeside.get(beside) ?? new Set()).add(field));
     }
 };
@@ -71,17 +72,19 @@ kpxcNewPassword.noteName = function(field) {
 const otherNamesTyped = (name, ...fields) => fields.filter(Boolean).flatMap(field => [ field.form, field ]).filter(Boolean)
     .flatMap(beside => Array.from(namesBeside.get(beside) ?? [])).filter(input => input !== name);
 
-const isAfter = (input, other) => input.isConnected && Boolean(other.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING);
+// Whether a name field was below another as the person typed in it, wherever the page has put it since.
+const wasBelow = (input, other) => typedPlaces.get(input).above.has(other);
+const isBelow = (input, other) => Boolean(other.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-// Whether a name typed beside the one sent is still there to see: on screen, scrolled away before it, or, when the page has just
-// disabled or covered the form, as seen at the last keystroke.
-const isStillThere = (input, name) => mayHoldName(input) && (kpxcForm.isShown(input)
-    || (kpxcForm.wasSeen(input) && (!kpxcForm.isShown(name) || (kpxcForm.isScrolledAway(input) && !isAfter(input, name)))));
+// Whether a name typed beside the one sent is still there to see, on the same side of it: on screen, scrolled away
+// before it, or, when the page has just disabled or covered the form, as seen at the last keystroke.
+const isStillThere = (input, name) => mayHoldName(input) && wasBelow(input, name) === isBelow(input, name) && (kpxcForm.isShown(input)
+    || (kpxcForm.wasSeen(input) && (!kpxcForm.isShown(name) || (kpxcForm.isScrolledAway(input) && !wasBelow(input, name)))));
 
 // Whether a name typed beside the one sent may be the login's own, which the page has since taken away: one typed later or placed
 // nearer the password. One typed earlier and placed before it was another step's, or a sign-in's under this sign-up.
 const isNameLost = (input, name) => !isStillThere(input, name)
-    && (typedOrder.get(input) > (typedOrder.get(name) ?? 0) || isAfter(input, name));
+    && (typedPlaces.get(input).order > (typedPlaces.get(name)?.order ?? 0) || wasBelow(input, name));
 
 // Words in a field's names, labels and hints that mark it as a username.
 const USERNAME_WORDS = /user|log.?in|e.?mail|phone|mobile/i;
@@ -188,10 +191,10 @@ kpxcNewPassword.sentFormOf = function(scope) {
 
 /**
  * Whether what is sent is one login and not a sign-in and a sign-up side by side: no username sits among its passwords and no other
- * login's password between its username and them, the page has taken away no name typed after a sign-up's username, and a password
- * change has its old password, is not in a sign-up's form, has no text the person typed after it and no other name they typed.
+ * login's password between its username and them, the page has taken away no name typed after its username or below it, unless its
+ * button says it signs in, and a password change has its old password, is not in a sign-up's form, has no text the person typed after it and no other name they typed.
  */
-kpxcNewPassword.isOneLogin = function(scope, form, name) {
+kpxcNewPassword.isOneLogin = function(scope, form, name, { signsIn = false } = {}) {
     const inputs = kpxcForm.inputsOf(scope);
     const counts = (input) => kpxcForm.isShown(input) || kpxcForm.wasSeen(input)
         || Boolean(input.value) && (kpxcForm.namesGiven.has(input) || kpxcForm.chosenByPerson.has(input));
@@ -208,7 +211,7 @@ kpxcNewPassword.isOneLogin = function(scope, form, name) {
         return false;
     }
 
-    if (form.kind === 'new' && name && otherNamesTyped(name, name, form.newField).some(input => isNameLost(input, name))) {
+    if (name && !(form.kind === 'login' && signsIn) && otherNamesTyped(name, name, form.currentField ?? form.newField).some(input => isNameLost(input, name))) {
         return false;
     }
 
