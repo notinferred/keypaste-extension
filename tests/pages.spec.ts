@@ -1,6 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
+import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { tileHue, tileLetter } from '../src/common/global.js';
 import { CONTENT_SCRIPTS, message, stubExtension } from './extension-stub';
 
 const STATUS = (status = {}) => ({
@@ -12,17 +12,6 @@ const openPopup = async (page: Page, answers: Record<string, unknown>, tabAnswer
     await stubExtension(page, answers, tabAnswers);
     await page.goto(pathToFileURL('src/popups/popup.html').toString());
 };
-
-test('A login takes one of seven tile hues, the same every time, and its title\'s first letter or digit', () => {
-    const uuid = '0123456789abcdef0123456789abcdef';
-    expect(tileHue(uuid)).toBe(tileHue(uuid.toUpperCase()));
-    const hues = new Set(Array.from({ length: 50 }, (_, i) => tileHue(i.toString(16).padStart(32, '0'))));
-    expect([ ...hues ].every(hue => hue >= 1 && hue <= 7)).toBe(true);
-    expect(hues.size).toBe(7);
-    expect(tileLetter('  github.com')).toBe('G');
-    expect(tileLetter('(old) 2fa')).toBe('O');
-    expect(tileLetter('…')).toBe('?');
-});
 
 test('The popup heads each state with its name and shows only that state', async ({ page }) => {
     await openPopup(page, { get_status: STATUS() });
@@ -148,12 +137,12 @@ test('The options page offers pairing while unpaired', async ({ page }) => {
 // The page's list for an answer on a site's page, opened beside a field placed at left, its rows read through a shadow root left open.
 const openList = async (page: Page, answer: Record<string, unknown>, left = 40) => {
     const extension = 'https://extension.test/';
-    // The colors, which carry the list's fonts and spacing, arrive after its layout, as they may on a busy page.
+    // The shared styles, which carry the list's fonts, arrive after its layout, as they may on a busy page.
     let layoutServed: () => void;
     const layout = new Promise<void>(resolve => layoutServed = resolve);
     await page.route(`${extension}**`, async route => {
         const path = new URL(route.request().url()).pathname.slice(1);
-        if (path === 'css/colors.css') {
+        if (path === 'css/on-page.css') {
             await layout;
         }
         await route.fulfill({ path: `src/${path}` });
@@ -189,7 +178,6 @@ const openList = async (page: Page, answer: Record<string, unknown>, left = 40) 
         return {
             rows: [ ...root.querySelectorAll('.kpxcAutocomplete-action, .kpxcAutocomplete-warning, .kpxcAutocomplete-note') ]
                 .map(row => [ row.textContent, row.querySelector('button')?.textContent ?? null ]),
-            tiles: [ ...root.querySelectorAll('.kpxcAutocomplete-item__monogram') ].map(tile => tile.style.backgroundColor),
             left: container.left,
             right: container.right,
         };
@@ -316,11 +304,10 @@ test('A frame keypaste is never asked about, and one it refused, each say so wit
     }
 });
 
-test('The page\'s list draws a warning as a row, no logins without the site again, and each login on its hue', async ({ page }) => {
+test('The page\'s list draws a warning as a row, no logins without the site again', async ({ page }) => {
     const warned = await openList(page, { state: 'unlocked', site: 'github.com', warning: 'This page\'s connection is not secure.', lockedVaults: [],
         entries: [ { name: 'GitHub', login: 'dan', uuid: '0123456789abcdef0123456789abcdef', vault: '' } ] });
     expect(warned.rows[0]).toEqual([ 'This page\'s connection is not secure.', null ]);
-    expect(warned.tiles[0]).toBe(`var(--kp-tile-${tileHue('0123456789abcdef0123456789abcdef')})`);
 
     const empty = await openList(page, { state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [], entries: [] });
     expect(empty.rows).toContainEqual([ message('loginListNoLogins'), null ]);
@@ -407,3 +394,35 @@ for (const popup of [ 'popup', 'popup_login' ]) {
         await expect.poll(() => page.evaluate(() => window.sentMessages.find(sent => sent.action === 'unlock_keypaste')?.args)).toEqual([ 1 ]);
     });
 }
+
+test('The toolbar\'s ink follows the scheme a page reports and is kept for the next start', async ({ page }) => {
+    await page.goto('about:blank');
+    await page.evaluate(() => {
+        const icons = [];
+        const stored = {};
+        Object.assign(window, { icons, stored, page: { popupData: {} }, keepass: { isConfigured: async () => true, isAssociated: () => true, associated: { hash: 'h' } },
+            logError: () => {}, getCurrentTab: async () => ({ id: 1 }), tabs: { getTabFromId: () => undefined },
+            browser: { action: { setIcon: ({ path }) => icons.push(path[16]), setPopup: () => {}, setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+                storage: { local: { get: async (d) => ({ ...d, ...stored }), set: async (items) => Object.assign(stored, items) } } } });
+    });
+    await page.addScriptTag({ path: 'src/background/browserAction.js' });
+    const shown = await page.evaluate(async () => {
+        await browserAction.restoreInk();
+        await browserAction.showDefault();
+        for (const dark of [ true, true, false ]) {
+            await browserAction.useScheme({}, [ dark ]);
+        }
+        keepass.isKeypasteAvailable = keepass.isDatabaseClosed = true;
+        await browserAction.showDefault();
+        return { icons: window.icons, stored: window.stored, missing: browserAction.iconPaths('cross')[32] };
+    });
+    expect(shown).toEqual({ icons: [ '/icons/keypaste-16.png', '/icons/toolbar-light-16.png', '/icons/toolbar-dark-16.png', '/icons/toolbar-dark-locked-16.png' ],
+        stored: { toolbarInk: 'dark' }, missing: '/icons/toolbar-dark-disconnected-32.png' });
+    for (const ink of [ 'light', 'dark' ]) {
+        for (const state of [ '', '-locked', '-disconnected', '-unpaired' ]) {
+            for (const size of [ 16, 32 ]) {
+                expect(fs.existsSync(`src/icons/toolbar-${ink}${state}-${size}.png`)).toBe(true);
+            }
+        }
+    }
+});

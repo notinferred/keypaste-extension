@@ -52,7 +52,7 @@ class Autocomplete {
         }
 
         const styleSheet = createStylesheet('css/autocomplete.css');
-        const colorStyleSheet = createStylesheet('css/colors.css');
+        const colorStyleSheet = createStylesheet('css/on-page.css');
         this.wrapper = kpxcUI.createElement('div');
         this.wrapper.style.all = 'unset';
         this.wrapper.style.display = 'none';
@@ -113,6 +113,7 @@ class Autocomplete {
             this.keyedInputs.add(this.input);
         }
 
+        this.container.classList.toggle('kp-on-dark', kpxcUI.isOnDarkBackground(inputField));
         this.draw();
         this.container.classList.add('kpxcAutocomplete-container--visible');
         if (kpxcFields.popoverSupported) {
@@ -146,19 +147,19 @@ class Autocomplete {
     drawRow(row) {
         if (row.kind === 'heading') {
             const heading = kpxcUI.createElement('div', 'kpxcAutocomplete-heading', { role: 'heading', 'aria-level': '2' }, row.text);
-            heading.prepend(kpxcUI.createIcon(row.icon));
+            heading.prepend(createIcon(row.icon));
             return heading;
         }
 
         if (row.kind === 'site') {
             const site = kpxcUI.createElement('div', 'kpxcAutocomplete-site__name', {}, row.text);
-            site.prepend(kpxcUI.createIcon('globe'));
+            site.prepend(createIcon('globe'));
             return site;
         }
 
         if (row.kind === 'warning') {
             const warning = kpxcUI.createElement('div', 'kpxcAutocomplete-warning', { role: 'alert' });
-            warning.append(kpxcUI.createIcon('triangle-alert'), kpxcUI.createElement('span', '', {}, row.text));
+            warning.append(createIcon('alert-triangle'), kpxcUI.createElement('span', '', {}, row.text));
             return warning;
         }
 
@@ -172,7 +173,7 @@ class Autocomplete {
 
         const action = kpxcUI.createElement('div', `kpxcAutocomplete-action${row.kind === 'status' ? ' kpxcAutocomplete-action--status' : ''}`);
         const label = kpxcUI.createElement('span', 'kpxcAutocomplete-action__label', {}, row.text);
-        action.append(kpxcUI.createIcon(row.icon), label);
+        action.append(createIcon(row.icon), label);
 
         if (row.button) {
             const button = kpxcUI.createElement('button', 'kpxcAutocomplete-button', { type: 'button' }, row.button);
@@ -196,14 +197,12 @@ class Autocomplete {
         });
         item.dataset.uuid = row.uuid;
 
-        const monogram = kpxcUI.createElement('div', 'kpxcAutocomplete-item__monogram', { 'aria-hidden': 'true' }, tileLetter(row.title));
-        monogram.style.backgroundColor = `var(--kp-tile-${tileHue(row.uuid)})`;
         const names = kpxcUI.createElement('div', 'kpxcAutocomplete-item__names');
         const title = row.title.length < MAX_AUTOCOMPLETE_NAME_LEN ? row.title : row.title.substr(0, MAX_AUTOCOMPLETE_NAME_LEN) + '…';
         names.append(
             kpxcUI.createElement('div', 'kpxcAutocomplete-item__label', {}, title),
             kpxcUI.createElement('div', 'kpxcAutocomplete-item__value', {}, row.fills));
-        item.append(monogram, names);
+        item.append(createIcon('user'), names);
 
         if (row.vault) {
             item.append(kpxcUI.createElement('div', 'kpxcAutocomplete-item__vault', {}, row.vault));

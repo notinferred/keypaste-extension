@@ -81,6 +81,7 @@ const initialized = (async () => {
     try {
         await keepass.migrateKeyRing();
         await page.initBrowser();
+        await browserAction.restoreInk();
         await tabs.initOpenedTabs();
         await tabs.initListeners();
         await initListeners();

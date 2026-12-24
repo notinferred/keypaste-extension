@@ -85,17 +85,13 @@
     $('#reopen-database-button').addEventListener('click', unlockKeypaste);
 })();
 
-// A login as both lists draw it: its tile, its title over its username, and its vault while several vaults answer.
+// A login as both lists draw it: its icon, its title over its username, and its vault while several vaults answer.
 function createLoginButton(login) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'login';
 
-    const tile = document.createElement('span');
-    tile.className = 'tile';
-    tile.setAttribute('aria-hidden', 'true');
-    tile.style.background = `var(--kp-tile-${tileHue(login.uuid)})`;
-    tile.textContent = tileLetter(login.title ?? login.text);
+    const icon = createIcon('user');
 
     const names = document.createElement('span');
     names.className = 'login-names';
@@ -111,7 +107,7 @@ function createLoginButton(login) {
         names.append(username);
     }
 
-    button.append(tile, names);
+    button.append(icon, names);
     if (login.vault) {
         const vault = document.createElement('span');
         vault.className = 'login-vault';

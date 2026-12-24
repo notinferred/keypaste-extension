@@ -6,16 +6,16 @@
     "author": "keypaste",
     "homepage_url": "https://keypaste.com",
     "icons": {
-        "16": "icons/keypaste.svg",
-        "32": "icons/keypaste.svg",
-        "48": "icons/keypaste-large.svg",
-        "96": "icons/keypaste-large.svg",
-        "128": "icons/keypaste-large.svg"
+        "16": "icons/keypaste-16.png",
+        "32": "icons/keypaste-32.png",
+        "48": "icons/keypaste-48.png",
+        "96": "icons/keypaste-96.png",
+        "128": "icons/keypaste-128.png"
     },
     "browser_action": {
         "default_icon": {
-            "16": "icons/keypaste.svg",
-            "32": "icons/keypaste.svg"
+            "16": "icons/keypaste-16.png",
+            "32": "icons/keypaste-32.png"
         },
         "default_title": "keypaste",
         "default_popup": "popups/popup.html"
@@ -52,6 +52,7 @@
                 "common/browser-polyfill.min.js",
                 "common/global.js",
                 "common/sites.js",
+                "common/icons.js",
                 "content/ui.js",
                 "content/sight.js",
                 "content/autocomplete.js",
@@ -84,15 +85,9 @@
         }
     },
     "web_accessible_resources": [
-        "icons/keypaste.svg",
-        "icons/keypaste-inverse.svg",
-        "icons/keypaste-code.svg",
-        "icons/keypaste-code-inverse.svg",
-        "icons/keypaste-generate.svg",
-        "icons/keypaste-generate-inverse.svg",
         "css/autocomplete.css",
         "css/bar.css",
-        "css/colors.css",
+        "css/on-page.css",
         "css/notification.css",
         "css/username.css"
     ],

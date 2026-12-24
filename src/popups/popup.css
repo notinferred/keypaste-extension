@@ -4,7 +4,7 @@ body {
 
 .bar {
     align-items: center;
-    border-bottom: 1px solid var(--kp-line-subtle);
+    border-bottom: 1px solid var(--kp-line);
     display: flex;
     gap: 8px;
     height: 44px;
@@ -22,7 +22,7 @@ body {
 }
 
 #state-detail {
-    color: var(--kp-text-secondary);
+    color: var(--kp-text2);
     font-weight: 400;
 }
 
@@ -45,7 +45,7 @@ body {
 }
 
 .site {
-    color: var(--kp-text-secondary);
+    color: var(--kp-text2);
     font-weight: 600;
 }
 
@@ -55,7 +55,7 @@ body {
 }
 
 .empty {
-    color: var(--kp-text-muted);
+    color: var(--kp-muted);
     padding: 8px;
     text-align: center;
 }

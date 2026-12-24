@@ -102,7 +102,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
     }
 
     const text = getIconText(this.databaseState, this.iconType);
-    const icon = kpxcUI.createElement('div', `kpxc kpxc-username-icon ${browserClassName()} ${ICON_KINDS[this.iconType] ?? ''}`.trim(),
+    const icon = kpxcUI.createElement('div', 'kpxc kpxc-username-icon',
         {
             'title': text,
             'role': 'button',
@@ -111,6 +111,8 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
             'popover': 'manual',
             ...(this.beside ? { 'beside': 'true' } : {})
         });
+
+    icon.append(this.iconType === kpxcIcons.iconTypes.DEFAULT ? createSymbol() : createIcon(ICON_KINDS[this.iconType]));
 
     if (kpxcFields.popoverSupported) {
         icon.style.margin = 0;
@@ -220,7 +222,7 @@ UsernameFieldIcon.prototype.mayContinue = function(e) {
     return this.sight.watching && this.sight.counts(e);
 };
 
-// Draws the inverse mark on a dark field, deciding again when the field's own background may have changed.
+// Draws the icon in light ink on a dark field, deciding again when the field's own background may have changed.
 UsernameFieldIcon.prototype.watchFieldBackground = function(field) {
     const match = () => this.icon.classList.toggle('on-dark', kpxcUI.isOnDarkBackground(field));
     match();
@@ -249,13 +251,8 @@ const isBesideField = function(field, iconType) {
     return iconType === kpxcIcons.iconTypes.ONE_TIME_CODE && kpxcCodeFields.groupOf(field).length > 1;
 };
 
-// Which of username.css's rules names the icon's address in this browser.
-const browserClassName = function() {
-    return isFirefox() ? 'moz' : isSafari() ? 'safari' : 'chrome';
-};
-
-// Which of username.css's rules draws what the icon offers, by icon type: the mark for logins, a timer for a code, a wand for a new password.
-const ICON_KINDS = [ '', 'generate', 'code' ];
+// The library's icon for what each kind of field offers; a login field has keypaste's symbol.
+const ICON_KINDS = { 1: 'wand-2', 2: 'one-time-code' };
 
 const ICON_TEXTS = {
     [DatabaseState.UNLOCKED]: [ 'usernameFieldText', 'newPasswordFieldText', 'codeFieldText' ],

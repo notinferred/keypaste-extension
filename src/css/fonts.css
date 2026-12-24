@@ -1,0 +1,12 @@
+/* Only keypaste's own pages load these: on a website keypaste draws in the system's face (colors.css). */
+@font-face {
+    font-family: Gantari;
+    font-weight: 100 900;
+    src: url('../fonts/gantari.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: "JetBrains Mono";
+    font-weight: 100 800;
+    src: url('../fonts/jetbrains-mono.woff2') format('woff2');
+}

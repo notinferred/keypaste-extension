@@ -1,88 +1,36 @@
+/* The field icon stands on the field itself, in dark ink on a light one and light ink on a dark one. */
 .kpxc-username-icon {
-    background-color: transparent;
-    background-position: center;
-    background-repeat: no-repeat;
-    background-size: contain;
+    background: transparent;
     border: 0;
+    color: #03060C;
+    overflow: visible;
     padding: 0 !important;
     position: absolute;
 }
 
-/* Greyed rather than badged while keypaste is locked or out of reach; its tooltip says which. */
+.kpxc-username-icon.on-dark {
+    color: #F2F2F0;
+}
+
+.kpxc-username-icon svg {
+    display: block;
+    height: 100%;
+    width: 100%;
+}
+
+.kpxc-username-icon .kp-icon {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+}
+
+.kpxc-username-icon .kp-symbol {
+    fill: currentColor;
+}
+
+/* Faded rather than badged while keypaste is locked or out of reach; its tooltip says which. */
 .kpxc-username-icon.inactive {
-    filter: grayscale(1);
     opacity: 0.5;
-}
-
-/* Each kind of field shows what its icon offers: the mark for a login, a timer for a one-time code, a wand for a new password. */
-.kpxc-username-icon.chrome {
-    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste.svg');
-}
-
-.kpxc-username-icon.chrome.on-dark {
-    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
-}
-
-.kpxc-username-icon.chrome.code {
-    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-code.svg');
-}
-
-.kpxc-username-icon.chrome.code.on-dark {
-    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-code-inverse.svg');
-}
-
-.kpxc-username-icon.chrome.generate {
-    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-generate.svg');
-}
-
-.kpxc-username-icon.chrome.generate.on-dark {
-    background-image: url('chrome-extension://__MSG_@@extension_id__/icons/keypaste-generate-inverse.svg');
-}
-
-.kpxc-username-icon.moz {
-    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste.svg');
-}
-
-.kpxc-username-icon.moz.on-dark {
-    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
-}
-
-.kpxc-username-icon.moz.code {
-    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-code.svg');
-}
-
-.kpxc-username-icon.moz.code.on-dark {
-    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-code-inverse.svg');
-}
-
-.kpxc-username-icon.moz.generate {
-    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-generate.svg');
-}
-
-.kpxc-username-icon.moz.generate.on-dark {
-    background-image: url('moz-extension://__MSG_@@extension_id__/icons/keypaste-generate-inverse.svg');
-}
-
-.kpxc-username-icon.safari {
-    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste.svg');
-}
-
-.kpxc-username-icon.safari.on-dark {
-    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-inverse.svg');
-}
-
-.kpxc-username-icon.safari.code {
-    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-code.svg');
-}
-
-.kpxc-username-icon.safari.code.on-dark {
-    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-code-inverse.svg');
-}
-
-.kpxc-username-icon.safari.generate {
-    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-generate.svg');
-}
-
-.kpxc-username-icon.safari.generate.on-dark {
-    background-image: url('safari-web-extension://__MSG_@@extension_id__/icons/keypaste-generate-inverse.svg');
 }

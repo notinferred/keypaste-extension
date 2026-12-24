@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import palette from '../styles/palette.js';
 import { CONTENT_SCRIPTS, afterAnswers, iconSettled, loadSite, message, sentWith, settle, settleAfter, showing } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
@@ -478,4 +479,17 @@ test('A page\'s inherited styles leave keypaste\'s icons drawn', async ({ page }
         return [ style.strokeOpacity, style.fillOpacity, style.strokeDasharray ];
     });
     expect(drawn).toEqual([ '1', '1', 'none' ]);
+});
+
+test('A page that registers the names of keypaste\'s colours takes none of them away', async ({ page }) => {
+    await showBar(page);
+    const names = Object.keys(palette.dark);
+    const drawn = () => page.evaluate(() => [ '.kpxc-bar', '.kpxc-bar__text', '.kpxc-bar__button' ].map(selector => {
+        const style = getComputedStyle(kpxcSaveBar.shadowRoot.querySelector(selector));
+        return [ style.backgroundColor, style.color ];
+    }));
+    const before = await drawn();
+    await page.addStyleTag({ content: names.map(name => `@property --kp-${name} { syntax: "<length>"; inherits: false; initial-value: 0px }`).join('')
+        + 'body > div { color: transparent !important }' });
+    expect(await drawn()).toEqual(before);
 });
