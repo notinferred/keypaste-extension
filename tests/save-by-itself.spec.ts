@@ -688,7 +688,9 @@ const ASKED_NAMES = {
     'heads the password with another': [ '<h2>sam@site.test</h2><a href="/">Use dana@site.test</a>', 'sam@site.test' ],
     'names another only in a button': [ '<button type="button">sam@site.test</button>', 'sam@site.test' ],
     'offers several': [ '<button type="button">sam@site.test</button><button type="button">dana@site.test</button>', '' ],
-    'names none but its help below': [ '', 'dana@site.test', '<p>Help: support@site.test</p>' ],
+    'names none but its help below': [ '', 'dana@site.test', '<p>Help: sam@site.test</p>' ],
+    'gives its own address above': [ '<p>Help: support@site.test</p>', 'dana@site.test' ],
+    'names the one typed among others': [ '<p>dana@site.test</p><p>Invited by sam@site.test</p>', 'dana@site.test' ],
 };
 for (const [ what, [ above, name, below = '' ] ] of Object.entries(ASKED_NAMES)) {
     test(`A password page that ${what} is asked about by the account it shows`, async ({ context }) => {
@@ -702,6 +704,48 @@ for (const [ what, [ above, name, below = '' ] ] of Object.entries(ASKED_NAMES))
         await says(r, 'barSaveTitle');
         await names(r, name || message('credentialsNoUsername'));
         expect(await written(r)).toEqual([]);
+    });
+}
+
+test('Accounts a page offers are asked about beside another login of the site, and not when keypaste has one of them', async ({ context }) => {
+    for (const [ logins, asks ] of [ [ [ 'old@site.test' ], true ], [ [ 'sam@site.test' ], false ] ] as const) {
+        const page = await context.browser()!.newContext();
+        const r = await begin(page, `<form action="/password">${FIRST}<button id="next">Next</button></form>`,
+            { [`${HOME}/password`]: { body: PASSWORD_PAGE('<button type="button">sam@site.test</button><button type="button">dana@site.test</button>') } }, { logins: [ ...logins ] });
+        await r.tab.locator('#email').fill('dana@site.test');
+        await r.tab.locator('#next').click();
+        await r.tab.waitForURL('**/password*');
+        await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+        await r.tab.locator('#pass').fill('made-up-1');
+        await r.tab.locator('#go').click();
+        if (asks) {
+            await says(r, 'barSaveTitle');
+            await names(r, message('credentialsNoUsername'));
+        } else {
+            await r.tab.waitForTimeout(4000);
+            await expect(bar(r)).toHaveCount(0);
+        }
+        expect(await written(r)).toEqual([]);
+        await page.close();
+    }
+});
+
+// The page names the one typed, in parts or beside what the person doesn't see.
+for (const [ what, above, below ] of [
+    [ 'in parts', '<p>da<b>na@site.test</b></p>', '' ],
+    [ 'below, with another in a closed part above', '<details><summary>More</summary><p>sam@site.test</p></details>', '<p>dana@site.test</p>' ],
+    [ 'below, with another in a text box above', '<textarea>sam@site.test</textarea>', '<p>dana@site.test</p>' ],
+]) {
+    test(`A login saved by itself has the username typed, which its password page names ${what}`, async ({ context }) => {
+        const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) + below } });
+        await r.tab.locator('#email').fill('dana@site.test');
+        await r.tab.locator('#next').click();
+        await r.tab.waitForURL('**/password*');
+        await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+        await r.tab.locator('#pass').fill('made-up-1');
+        await r.tab.locator('#go').click();
+        await says(r, 'barSaved');
+        expect(await written(r)).toEqual([ expect.stringContaining('automatic dana@site.test|made-up-1 on ') ]);
     });
 }
 

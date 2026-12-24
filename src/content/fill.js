@@ -24,12 +24,16 @@ const TAKING_MS = 500;
 kpxcFill.underWay = undefined;
 kpxcFill.during = async function(field, iconType, fill) {
     const underWay = kpxcFill.underWay = { field, iconType };
-    try {
-        return await fill();
-    } finally {
+    // Ends this fill's hold on its icon, and never that of another fill begun since.
+    const letGo = () => {
         if (kpxcFill.underWay === underWay) {
             kpxcFill.underWay = undefined;
         }
+    };
+    try {
+        return await fill(letGo);
+    } finally {
+        letGo();
     }
 };
 
@@ -117,11 +121,9 @@ const holdsFilled = function(filled) {
  * Which of what was filled the page did not take, once it has had a moment. The person's next act ends the wait, since what they type or
  * send changes the fields: one that types says no more, as they are filling the field themselves.
  */
-kpxcFill.notTaken = async function(given) {
-    // It is in, so the look at it holds back no click; another field's fill that still waits goes on holding back its own.
-    if (given.some(({ field }) => field === kpxcFill.underWay?.field)) {
-        kpxcFill.underWay = undefined;
-    }
+kpxcFill.notTaken = async function(given, letGo) {
+    // It is in, so the look at it holds back no click.
+    letGo?.();
     let typed = false;
     const waited = new Promise(resolve => setTimeout(resolve, TAKING_MS));
     const looking = new AbortController();
@@ -164,7 +166,7 @@ kpxcFill.fillContinued = async function(field, { iconType, chosen, isCalledOff }
     const menu = takesCode ? kpxcCodeAutocomplete : kpxcUserAutocomplete;
     const codeFields = takesCode ? kpxcCodeFields.fieldsFor(field, { chosen }) : [];
     const address = kpxc.getFormActionUrl(combination);
-    return await kpxcFill.during(field, iconType, async () => {
+    return await kpxcFill.during(field, iconType, async (letGo) => {
         const answer = await kpxc.answerInTime(sendMessage('continue_login', [ takesCode ? FillPart.TOTP : FillPart.PASSWORD, address ]));
         if (isCalledOff()) {
             return true;
@@ -198,7 +200,7 @@ kpxcFill.fillContinued = async function(field, { iconType, chosen, isCalledOff }
         }
 
         field.focus();
-        await menu.tellNotTaken(field, given, { uuid: answer.uuid, address, chosen });
+        await menu.tellNotTaken(field, given, { uuid: answer.uuid, address, chosen, letGo });
         return true;
     });
 };

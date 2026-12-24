@@ -408,6 +408,14 @@ page.discardDraft = async function(tab, args = [], sender) {
     return await page.writeLogin(tab, [ kpActions.DISCARD_DRAFT, url, '' ]);
 };
 
+const isStepNamed = (sent, step) => step !== undefined && sent.foundName === step.username.toLowerCase();
+
+// The accounts a password may be for, by the addresses its page shows above it: the one typed in the step before where the page's words
+// have it, and otherwise what they or its buttons name. Empty when they name none, which leaves the one typed.
+const namesAskedAbout = function({ said = [], offered = [] } = {}, step) {
+    return said.includes(step.username.toLowerCase()) ? [] : said.length > 0 ? said : offered;
+};
+
 /**
  * Holds the login a form sent, for the bar that offers to save or update it: kind is new for a sign-up form, change for a
  * change-password form and login for a sign-in the person typed. unsent marks one with keypaste's password whose form was not seen
@@ -431,17 +439,17 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
     const username = String(sent.username ?? '');
     const typed = page.typedNames.get(tab.id);
     const step = typed && Date.now() - typed.at <= SUBMITTED_LOGIN_MS && page.isSameSite(url, typed.url) ? typed : undefined;
-    // The account the page shows above the password, when another was typed in the step before and then a different one chosen.
-    const shown = sent.shownName === undefined || sent.shownName === step?.username.toLowerCase() ? step?.username : String(sent.shownName);
+    const names = username || !step || isStepNamed(sent, step) ? [] : namesAskedAbout(sent.above, step);
     const submitted = {
         id: crypto.randomUUID(),
         url: url,
         submitUrl: sent.submitUrl ?? '',
-        username: username || (step ? shown : ''),
+        username: username || (names.length > 1 ? '' : names[0] ?? step?.username ?? ''),
+        // The accounts the page offers when it does not say which one the password is for.
+        mayBe: names.length > 1 ? names : [],
         // Whether the username is the person's: typed or filled by keypaste in sight, or in the step before and the one address the page
         // names, which foundName gives.
-        nameGiven: sent.foundName === undefined || (step !== undefined && sent.foundName === step.username.toLowerCase()
-            && [ '', sent.foundName ].includes(username.toLowerCase())),
+        nameGiven: sent.foundName === undefined || isStepNamed(sent, step) && [ '', sent.foundName ].includes(username.toLowerCase()),
         password: String(sent.password),
         kind: sent.kind,
         signs: Array.isArray(sent.signs) ? sent.signs.map(String) : [],
@@ -809,7 +817,8 @@ const saveOfferFor = function(submitted, answer) {
     const entries = answer.entries ?? [];
     const sameUsername = (entry) => Boolean(submitted.username) && entry.login.toLowerCase() === submitted.username.toLowerCase();
     if (isSignIn) {
-        return entries.length === 0 || (submitted.username && !entries.some(sameUsername)) ? { offer: 'save', count: 0 } : null;
+        const isUnknown = submitted.username ? !entries.some(sameUsername) : submitted.mayBe.length > 0 && !entries.some(({ login }) => submitted.mayBe.includes(login.toLowerCase()));
+        return entries.length === 0 || isUnknown ? { offer: 'save', count: 0 } : null;
     }
 
     if (entries.length === 0 || (submitted.kind !== 'change' && !entries.some(sameUsername))) {

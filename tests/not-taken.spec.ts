@@ -299,19 +299,42 @@ test('A click on the icon right after one beside it, on the same spot, still fil
     await expect(page.locator('#code')).toHaveValue('482913');
 });
 
-test('A fill that ends leaves another field\'s waiting one to hold back a second click on its icon', async ({ page }) => {
+test('A fill that ends leaves one begun since to hold back a second click on its icon', async ({ page }) => {
     await loadSite(page, SIGN_IN, ANSWERS);
-    const kept = await page.evaluate(async () => {
+    const held = await page.evaluate(async () => {
         const [ user, search ] = [ 'user', 'search' ].map(id => document.getElementById(id) as HTMLInputElement);
-        let end = () => {};
-        const waiting = kpxcFill.during(user, 0, () => new Promise<void>(resolve => (end = resolve)));
-        await kpxcFill.notTaken([ kpxcFill.giving(search, '', 'username') ]);
+        const ends: (() => void)[] = [];
+        const begin = (field: HTMLInputElement) => kpxcFill.during(field, 0, async (letGo: () => void) => {
+            await new Promise<void>(resolve => ends.push(resolve));
+            await kpxcFill.notTaken([], letGo);
+        });
+        const first = begin(search);
+        const second = begin(user);
+        ends[0]();
+        await first;
         const other = kpxcFill.underWay?.field === user;
-        await kpxcFill.notTaken([ kpxcFill.giving(user, '', 'username') ]);
+        ends[1]();
+        // Let go as soon as it is in, before the page's fields are looked at.
+        await new Promise(resolve => setTimeout(resolve, 50));
         const own = kpxcFill.underWay === undefined;
-        end();
-        await waiting;
+        await second;
         return [ other, own ];
     });
-    expect(kept).toEqual([ true, true ]);
+    expect(held).toEqual([ true, true ]);
+});
+
+test('A double click fills once also when the page has the icon drawn anew in between', async ({ page }) => {
+    await loadSite(page, `<input id="code" autocomplete="one-time-code" ${FIELD}>`, { ...ANSWERS, continue_login: { state: 'done', uuid: LOGIN.uuid, totp: '482913' } });
+    await iconSettled(page);
+    const { x, y, width, height } = (await icon(page).boundingBox())!;
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(page.locator('#code')).toHaveValue('482913');
+    await page.evaluate(() => {
+        kpxcUsernameIcons.icons.splice(0).forEach((one: { removeIcon(): void }) => one.removeIcon());
+        kpxcUsernameIcons.newIcon(document.getElementById('code'), kpxc.databaseState, kpxcIcons.iconTypes.ONE_TIME_CODE);
+    });
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await looked(page);
+    await expect(page.locator(POPUP)).toHaveCount(0);
 });

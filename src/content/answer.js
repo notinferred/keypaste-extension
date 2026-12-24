@@ -62,6 +62,8 @@ const SUCCESS = holding('success(fully)?', 'welcome', '(signed|logged) in');
 const NEWSLETTER = /subscri|newsletter/i;
 // A page that is not sure of the person, or knows them already, whatever else it shows.
 const CHECKS = holding('(it is|it[\'’]?s|this is|you are) (really )?you', 'security check', '(are|you[\'’]re) (a )?human', 'verify (your identity|it|that)', 'confirm your identity', 'already have an account');
+// An address a site gives for itself, which is no one's username.
+const SITE_ADDRESS = /^(support|help(desk)?|info|contact|service|sales|privacy|hello|no-?reply|admin|office|team|security|feedback|press|jobs|billing|legal|abuse)@/;
 const ADDRESS = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 
 // Marks a page puts on a refusal in any language.
@@ -202,18 +204,34 @@ kpxcAnswer.namedAddress = function() {
 };
 
 /**
- * The address the page shows above a password as the account it is for, or else the one its links and buttons above it name; the question
- * whether to save it then names that account and not the one typed in a step before. Empty when they name several, undefined when none.
+ * The addresses the page shows above a password, in its words or fields, or else in its links and buttons, where the person chooses among
+ * them. The background names the login by them when it asks whether to save it; none of them makes it save one without asking.
  */
-kpxcAnswer.addressAbove = function(field) {
+kpxcAnswer.namesAbove = function(field) {
+    const { roots, all } = readPage();
     const { bottom } = field.getBoundingClientRect();
-    const above = readPage().all('*').filter(element => element.ownerDocument === field.ownerDocument && element.getBoundingClientRect().top < bottom && isDrawn(element));
-    const textOf = (element) => element.matches('input') ? ([ 'text', 'email' ].includes(element.type) ? element.value : '')
-        : Array.from(element.childNodes).filter(node => node.nodeType === Node.TEXT_NODE).map(({ data }) => data).join('');
-    const named = above.map(element => ({ text: textOf(element), isChoice: Boolean(element.closest(`${CONTROLS}, ${CHOICES}`)) })).filter(({ text }) => text.includes('@'));
-    const plain = addressesIn(named.filter(({ isChoice }) => !isChoice).map(({ text }) => text));
-    const addresses = plain.length > 0 ? plain : addressesIn(named.map(({ text }) => text));
-    return addresses.length > 1 ? '' : addresses[0];
+    const isAbove = (element) => element.checkVisibility() && isDrawn(element) && element.getBoundingClientRect().top < bottom;
+    const [ words, choices ] = [ [], [] ];
+    for (const root of roots.filter(root => (root.ownerDocument ?? root) === document)) {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            let element = walker.currentNode.parentElement;
+            if (!walker.currentNode.data.includes('@') || !element || element.closest('script, style, noscript, textarea, option') || !isAbove(element)) {
+                continue;
+            }
+
+            const choice = element.closest(`${CONTROLS}, ${CHOICES}`);
+            // An address can be split into parts, each in its own element, so the whole line is read.
+            while (!choice && element.parentElement && getComputedStyle(element).display.startsWith('inline')) {
+                element = element.parentElement;
+            }
+            (choice ? choices : words).push(choice ? choice.innerText : Array.from(element.querySelectorAll(CONTROLS)).reduce((text, { innerText }) => text.replace(innerText, ' '), element.innerText));
+        }
+    }
+    words.push(...all('input').filter(input => [ 'text', 'email' ].includes(input.type) && isAbove(input)).map(({ value }) => value));
+    const isPerson = (address) => !SITE_ADDRESS.test(address);
+    const [ said, offered ] = [ words, choices ].map(texts => addressesIn(texts).filter(isPerson));
+    return said.length > 0 ? { said } : { offered };
 };
 
 const noteLeaving = () => (kpxcAnswer.leavingAt = performance.now());
