@@ -76,7 +76,7 @@ class SaveBar {
      * Shows one message: its words, a line under them, and buttons, each { text, act, weight }, weight being primary, quiet or none, where act runs on a genuine click.
      * A bar replaces whatever the bar showed before, so proposals show one at a time.
      */
-    show({ text, detail = '', icon = 'symbol', buttons = [], status = false }) {
+    show({ text, detail = '', address = '', icon = 'symbol', buttons = [], status = false }) {
         this.ensureContainer();
         clearTimeout(this.hideTimer);
         this.offering = false;
@@ -86,6 +86,9 @@ class SaveBar {
         words.append(kpxcUI.createElement('div', 'kpxc-bar__text', {}, text));
         if (detail) {
             words.append(kpxcUI.createElement('div', 'kpxc-bar__detail', {}, detail));
+        }
+        if (address) {
+            words.append(kpxcUI.createElement('div', 'kpxc-bar__detail kpxc-bar__address', {}, address));
         }
 
         const head = kpxcUI.createElement('div', 'kpxc-bar__head');
@@ -157,6 +160,7 @@ class SaveBar {
     offerSave(offer) {
         const answer = (act) => () => this.answer(offer, act);
         const notNow = { text: tr('barNotNow'), act: answer('not-now') };
+        const address = offer.typedOn ? tr('barTypedOn', [ offer.typedOn ]) : '';
 
         if (offer.offer === 'update') {
             this.show({ text: tr('barUpdateTitle', [ offer.username || tr('credentialsNoUsername'), offer.site ]), detail: tr('barUpdateDetail'),
@@ -166,7 +170,7 @@ class SaveBar {
                 buttons: [ { text: tr('barChoose'), act: answer('choose'), weight: 'primary' }, notNow ] });
         } else {
             this.show({ text: tr('barSaveTitle', [ offer.site ]), detail: offer.username || tr('credentialsNoUsername'),
-                buttons: [ { text: tr('barSave'), act: answer('save'), weight: 'primary' }, notNow, { text: tr('barNever'), act: answer('never'), weight: 'quiet' } ] });
+                address, buttons: [ { text: tr('barSave'), act: answer('save'), weight: 'primary' }, notNow, { text: tr('barNever'), act: answer('never'), weight: 'quiet' } ] });
         }
     }
 

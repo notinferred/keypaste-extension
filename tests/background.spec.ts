@@ -263,6 +263,111 @@ test('An unanswered offer is given to five pages at most, and then its login is 
     expect(result).toEqual({ given: [ true, true, true, true, true, false ], held: false });
 });
 
+const REGISTRY_ENDINGS = [ 'geek.nz', 'school.nz', 'maori.nz', 'asso.fr', 'info.pl', 'tokyo.jp', 'firm.in', 'police.uk', 'blog.br', 'store.ro' ];
+test('A login is kept only on https addresses of its own site, and on its exact origin where the site can\'t be told', async ({ page }) => {
+    const kept = (from: string, to: string) => page.evaluate(async ({ from, to, TAB }) => {
+        const tab = { ...TAB, url: from };
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [] });
+        await page.rememberSubmittedLogin(tab, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], { url: from, frameId: 0 });
+        // The offer itself refuses the address, whether or not the browser told of the move first.
+        const offered = Boolean(await page.takeSaveOffer({ ...tab, url: to }, [], { url: to, frameId: 0 }));
+        await page.rememberSubmittedLogin(tab, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], { url: from, frameId: 0 });
+        await tabs.onUpdated(tab.id, { url: to }, { ...tab, url: to });
+        const held = page.submittedLogins.has(tab.id);
+        page.forgetTab(tab.id);
+        page.lookups.clear();
+        return [ offered, held ];
+    }, { from, to, TAB });
+
+    for (const [ from, to ] of [
+        [ 'https://accounts.example.com/', 'https://example.com/' ],
+        [ 'https://example.com/', 'https://a.b.example.com:8443/' ],
+        [ 'https://login.shop.co.uk/', 'https://www.shop.co.uk/' ],
+        [ 'https://a.alice.github.io/', 'https://alice.github.io/' ],
+        ...REGISTRY_ENDINGS.map(ending => [ `https://login.alice.${ending}/`, `https://alice.${ending}/` ]),
+        [ 'http://localhost:3000/', 'http://localhost:3000/next' ],
+        [ 'https://192.0.2.1/', 'https://192.0.2.1/next' ],
+        [ 'https://alice.me.uk/', 'https://alice.me.uk/next' ],
+    ]) {
+        expect(await kept(from, to), `${from} to ${to}`).toEqual([ true, true ]);
+    }
+
+    for (const [ from, to ] of [
+        [ 'https://accounts.example.com/', 'https://example.org/' ],
+        [ 'https://accounts.example.com/', 'https://example.com.evil.test/' ],
+        [ 'https://accounts.example.com/', 'https://notexample.com/' ],
+        [ 'https://accounts.example.com/', 'http://example.com/' ],
+        [ 'https://example.com/', 'http://example.com/' ],
+        [ 'http://example.com/', 'https://example.com/' ],
+        [ 'http://accounts.example.com/', 'http://example.com/' ],
+        [ 'http://localhost:3000/', 'http://localhost:4000/' ],
+        [ 'https://localhost:3000/', 'https://localhost:4000/' ],
+        [ 'https://192.0.2.1/', 'https://192.0.2.1:8443/' ],
+        [ 'https://192.0.2.1/', 'https://198.51.2.1/' ],
+        [ 'https://[2001:db8::1]/', 'https://[2001:db8::1]:8443/' ],
+        [ 'https://alice.github.io/', 'https://sam.github.io/' ],
+        [ 'https://alice.github.io/', 'https://github.io/' ],
+        [ 'https://alice.s3.amazonaws.com/', 'https://sam.s3.amazonaws.com/' ],
+        [ 'https://alice.s3.eu-west-1.amazonaws.com/', 'https://sam.s3.eu-west-1.amazonaws.com/' ],
+        [ 'https://alice.blogspot.co.uk/', 'https://sam.blogspot.co.uk/' ],
+        [ 'https://alice.me.uk/', 'https://sam.me.uk/' ],
+        [ 'https://alice.co.uk/', 'https://sam.co.uk/' ],
+        ...REGISTRY_ENDINGS.flatMap(ending => [ [ `https://alice.${ending}/`, `https://sam.${ending}/` ], [ `https://alice.${ending}/`, `https://${ending}/` ] ]),
+        [ 'https://accounts.example.com/', 'about:blank' ],
+    ]) {
+        expect(await kept(from, to), `${from} to ${to}`).toEqual([ false, false ]);
+    }
+});
+
+test('On another address of its site a login may only be saved, whatever answer the page sends, and may be updated back where it was typed', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const written = [];
+        const evil = 'https://evil.example.com/';
+        const real = 'https://example.com/';
+        const at = (url) => [ { id: 7, url }, { url, frameId: 0 } ];
+        const take = (url) => page.takeSaveOffer(at(url)[0], [], at(url)[1]);
+        const answer = (url, id, act) => page.answerSaveOffer(at(url)[0], [ id, act ], at(url)[1]);
+        const send = (kind) => {
+            page.lookups.clear();
+            return page.rememberSubmittedLogin(at(evil)[0], [ { username: 'dana', password: 'typed-1', kind } ], at(evil)[1]);
+        };
+        const names = (...logins) => (keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: logins.map((login, i) => ({ login, name: 'App', uuid: `uuid-${i}` })) }));
+        keepass.writeLogin = async (tab, args) => (written.push([ args[1], args[3].answer ]), { state: 'done', written: 'saved', uuid: 'uuid-9' });
+        const results = {};
+
+        for (const [ name, logins ] of [ [ 'update', [ 'dana' ] ], [ 'choose', [ 'dana', 'sam' ] ] ]) {
+            names(...logins);
+            for (const act of [ 'update', 'choose', 'save' ]) {
+                await send('change');
+                const moved = await take(real);
+                const back = await take(evil);
+                results[`${name} answered ${act}`] = [ moved, back?.offer, (await answer(real, back?.id, act)).state, page.submittedLogins.has(7) ];
+            }
+        }
+        const refused = written.splice(0);
+
+        names();
+        for (const act of [ 'update', 'choose', 'save' ]) {
+            await send('new');
+            const moved = await take(real);
+            results[`save answered ${act}`] = [ moved?.offer, (await answer(real, moved?.id, act)).state ];
+        }
+        const saved = written.splice(0);
+
+        names('dana');
+        await send('change');
+        await take(real);
+        results.back = (await answer(evil, (await take(evil))?.id, 'update')).state;
+        return { results, refused, saved, updated: written };
+    });
+    const refusedFor = (offer: string) => Object.fromEntries([ 'update', 'choose', 'save' ].map(act => [ `${offer} answered ${act}`, [ null, offer, 'refused', false ] ]));
+    expect(result.results).toEqual({ ...refusedFor('update'), ...refusedFor('choose'),
+        'save answered update': [ 'save', 'refused' ], 'save answered choose': [ 'save', 'refused' ], 'save answered save': [ 'save', 'done' ], back: 'done' });
+    expect(result.refused).toEqual([]);
+    expect(result.saved).toEqual([ [ 'https://evil.example.com/', 'save' ] ]);
+    expect(result.updated).toEqual([ [ 'https://evil.example.com/', 'update' ] ]);
+});
+
 test('Offering a login again never lengthens its two minutes', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
         const written = [];

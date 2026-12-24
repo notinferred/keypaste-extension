@@ -118,19 +118,20 @@ kpxcForm.noteFilled = function(field) {
         kpxcForm.lastPassword.set(scopeOf(field), field);
     }
 
-    noteShown(field);
+    const names = kpxcNewPassword.namesIn(scopeOf(field));
+    noteShown(field, names);
     if (kpxcForm.isScrolledAway(field)) {
-        requestAnimationFrame(() => noteShown(field));
+        requestAnimationFrame(() => noteShown(field, names));
     }
 };
 
-// Notes the fields a form shows. The one being filled counts while it is out of view, and one noted before stays while it is only
+// Notes the fields a form shows, and its username as names held it at the keystroke. A field noted before stays while it is only
 // scrolled away or disabled, and goes once another panel covers it.
-const noteShown = function(field) {
+const noteShown = function(field, names) {
     const scope = scopeOf(field);
     const before = kpxcForm.shownAtInput.get(scope);
     const shown = kpxcForm.inputsOf(scope).filter(input => kpxcForm.isShown(input)
-        || ((before?.has(input) || input === field) && !kpxcForm.isFaded(input) && (kpxcForm.isScrolledAway(input) || kpxcFields.isVisible(input))));
+        || (before?.has(input) && !kpxcForm.isFaded(input) && (kpxcForm.isScrolledAway(input) || kpxcFields.isVisible(input))));
     kpxcForm.shownAtInput.set(scope, new Set(shown));
     for (const input of shown) {
         const identity = identityOf(input);
@@ -141,7 +142,7 @@ const noteShown = function(field) {
 
     const form = kpxcNewPassword.sentFormOf(scope);
     const name = kpxcNewPassword.usernameFor(form?.currentField ?? form?.newField, { sent: true });
-    kpxcForm.namesShown.set(scope, { field: name, value: name?.value });
+    kpxcForm.namesShown.set(scope, { field: name, value: names.get(name) ?? '' });
 };
 
 // Whether a field takes a password: its type says so, or it did when seen and the page now shows it as text; one with nothing to

@@ -86,6 +86,11 @@
     overflow-wrap: anywhere;
 }
 
+.kpxc-bar__address {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
 .kpxc-bar__detail {
     color: var(--kp-muted);
     font-size: 12px;

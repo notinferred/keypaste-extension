@@ -368,8 +368,8 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
         return null;
     }
 
-    // The bar shows only while the tab is still on the origin the form was sent from.
-    if (originOf(tab.url) !== originOf(submitted.url)) {
+    // The bar shows only while the tab is still on the site the form was sent from.
+    if (!page.isSameSite(tab.url, submitted.url)) {
         page.submittedLogins.delete(tab.id);
         return null;
     }
@@ -391,9 +391,20 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
         return null;
     }
 
+    const moved = page.hasMoved(submitted, tab, sender);
+    // A login typed on one address must not replace another's from here, so an update or a choice waits for the address it was typed on.
+    if (moved && offer.offer !== 'save') {
+        return null;
+    }
+
     submitted.shown++;
-    return offer;
+    // On another address of the site, the bar names the one the login was typed on, which it is saved for.
+    const typedOn = new URL(submitted.url).host;
+    return moved ? { ...offer, site: typedOn, typedOn: typedOn } : offer;
 };
+
+// Whether a page of the tab is on another origin than the one the login was typed on, by the browser's word for tab and page.
+page.hasMoved = (submitted, tab, sender) => [ tab?.url, sender?.url ].some(url => url !== undefined && originOf(url) !== originOf(submitted.url));
 
 // The offer for a submitted login, as the bar is given it: never its password.
 page.offerFor = async function(tab, submitted) {
@@ -494,13 +505,13 @@ page.forgetTab = function(tabId) {
     page.lastWrites.delete(tabId);
 };
 
-// Drops a tab's submitted login and its site's names once the tab's page is on another origin.
-page.forgetOnOtherOrigin = function(tabId, url) {
+// Drops a tab's submitted login and its site's names once the tab's page is on another site.
+page.forgetOnOtherSite = function(tabId, url) {
     const submitted = page.submittedLogins.get(tabId);
-    if (submitted && originOf(url) !== originOf(submitted.url)) {
+    if (submitted && !page.isSameSite(url, submitted.url)) {
         page.submittedLogins.delete(tabId);
     }
-    if (originOf(url) !== page.siteNames.get(tabId)?.origin) {
+    if (!page.isSameSite(url, page.siteNames.get(tabId)?.origin)) {
         page.siteNames.delete(tabId);
     }
 };
@@ -535,7 +546,7 @@ const saveOfferFor = function(submitted, answer) {
  * The person's answer in the bar: save, update or choose write through keypaste, not-now drops the login, never adds the site to
  * the never list. The submitted password is dropped whatever the answer.
  */
-page.answerSaveOffer = async function(tab, args = []) {
+page.answerSaveOffer = async function(tab, args = [], sender) {
     const [ id, answer ] = args;
     const submitted = page.heldLogin(tab?.id);
     if (!submitted || submitted.id !== id) {
@@ -548,7 +559,12 @@ page.answerSaveOffer = async function(tab, args = []) {
         return { state: 'done', written: 'none' };
     }
 
-    if (![ 'save', 'update', 'choose' ].includes(answer) || (answer === 'update' && submitted.offer !== 'update')) {
+    const writes = [ 'save', 'update', 'choose' ].includes(answer);
+    if (writes && page.hasMoved(submitted, tab, sender) && (answer !== 'save' || submitted.offer !== 'save')) {
+        return { state: 'refused' };
+    }
+
+    if (!writes || (answer === 'update' && submitted.offer !== 'update')) {
         return { state: 'done', written: 'none' };
     }
 
@@ -629,15 +645,17 @@ page.removeNeverSite = async function(tab, args = []) {
     return true;
 };
 
-// Suffixes under which each name is a site of its own: country codes' second levels such as co.uk, and shared hosts.
+// Suffixes under which each name is a site of its own: country codes' second levels such as co.uk, shared hosts,
+// and longer registry endings.
 const SECOND_LEVELS = new Set([ 'ac', 'co', 'com', 'edu', 'gov', 'net', 'org', 'ne', 'or', 'go', 'gob', 'mil' ]);
-const SHARED_HOSTS = [ 'github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'blogspot.com',
-    'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'web.app', 'firebaseapp.com', 's3.amazonaws.com' ];
+const SHARED_SUFFIXES = [ 'github.io', 'gitlab.io', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'blogspot.com',
+    'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'web.app', 'firebaseapp.com', 's3.amazonaws.com',
+    'geek.nz', 'school.nz', 'maori.nz', 'asso.fr', 'info.pl', 'tokyo.jp', 'firm.in', 'police.uk', 'blog.br', 'store.ro' ];
 
 /**
  * A host's registrable domain, such as example.com for login.example.com, shop.co.uk for www.shop.co.uk and alice.github.io
  * for itself. The extension bundles no public suffix list, so this knows two-letter country codes' common second levels and
- * the shared hosts above; an address or a single-label host stays as it is.
+ * the shared suffixes above; an address or a single-label host stays as it is.
  */
 const registrableDomain = function(host = '') {
     const name = host.toLowerCase().replace(/\.$/, '');
@@ -646,13 +664,41 @@ const registrableDomain = function(host = '') {
     }
 
     const labels = name.split('.');
-    const shared = SHARED_HOSTS.find(suffix => name.endsWith(`.${suffix}`));
+    const shared = SHARED_SUFFIXES.find(suffix => name.endsWith(`.${suffix}`));
     if (shared) {
         return labels.slice(-(shared.split('.').length + 1)).join('.');
     }
 
     const countrySecondLevel = labels.length >= 3 && labels.at(-1).length === 2 && SECOND_LEVELS.has(labels.at(-2));
     return labels.slice(countrySecondLevel ? -3 : -2).join('.');
+};
+
+/**
+ * The registrable domain two addresses must share to be one site, or null when it can't be told: an address or a single-label
+ * host, a domain others may register names under, such as github.io, amazonaws.com or blogspot.de, and a two-letter country's
+ * short second level, such as me.uk, which may be a suffix registrableDomain doesn't know.
+ */
+const siteOf = function(url) {
+    const site = registrableDomain(hostOf(url));
+    const labels = site.split('.');
+    if (labels.length < 2 || /^[\d.]+$/.test(site) || site.includes(':')
+        || SHARED_SUFFIXES.some(suffix => suffix === site || suffix.endsWith(`.${site}`)) || labels[0] === 'blogspot'
+        || (labels.length === 2 && labels[1].length === 2 && labels[0].length <= 3)) {
+        return null;
+    }
+
+    return site;
+};
+
+// Whether a login typed on one address may still be offered on another: the same origin, or both https on one site.
+page.isSameSite = function(url, typedOn) {
+    const origin = originOf(url);
+    if (origin && origin === originOf(typedOn)) {
+        return true;
+    }
+
+    const bothHttps = [ origin, originOf(typedOn) ].every(address => address.startsWith('https://'));
+    return bothHttps && siteOf(url) !== null && siteOf(url) === siteOf(typedOn);
 };
 
 const hostOf = function(url) {

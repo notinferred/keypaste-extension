@@ -71,7 +71,8 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
         await new Promise(done => setTimeout(done, site.delay ?? 0));
         return r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><title>S</title></head><body style="margin:0;padding:80px 24px">${site.body}</body></html>` }).catch(() => {});
     };
-    await context.route(/https:\/\/([a-z]+\.)?(site|other)\.test\//, serve);
+    const origins = new Set([ 'https://site.test', 'https://other.test', ...Object.keys(sites).map(address => new URL(address).origin) ]);
+    await context.route(url => origins.has(url.origin), serve);
 
     // Answers and messages reach a document while its next page is still loading, as a real extension's do: in Chromium by a request
     // the document keeps open, since the test driver's evaluate stalls then; in Firefox, which cancels such a request, by evaluate.
