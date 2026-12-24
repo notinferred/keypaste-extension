@@ -260,18 +260,21 @@
 }
 
 .kpxcAutocomplete-item--active .kpxcAutocomplete-item__value,
-.kpxcAutocomplete-item--active .kpxcAutocomplete-item__vault {
+.kpxcAutocomplete-item--active .kpxcAutocomplete-item__vault,
+.kpxcAutocomplete-item--active svg {
     color: #FFFFFF;
 }
 
 .kpxcAutocomplete-item--active .kpxcAutocomplete-item__value:where(.kp-on-dark, .kp-on-dark *),
-.kpxcAutocomplete-item--active .kpxcAutocomplete-item__vault:where(.kp-on-dark, .kp-on-dark *) {
+.kpxcAutocomplete-item--active .kpxcAutocomplete-item__vault:where(.kp-on-dark, .kp-on-dark *),
+.kpxcAutocomplete-item--active svg:where(.kp-on-dark, .kp-on-dark *) {
     color: #FFFFFF;
 }
 
 @media (prefers-contrast: more) {
     .kpxcAutocomplete-item--active .kpxcAutocomplete-item__value:where(.kp-on-dark, .kp-on-dark *),
-    .kpxcAutocomplete-item--active .kpxcAutocomplete-item__vault:where(.kp-on-dark, .kp-on-dark *) {
+    .kpxcAutocomplete-item--active .kpxcAutocomplete-item__vault:where(.kp-on-dark, .kp-on-dark *),
+    .kpxcAutocomplete-item--active svg:where(.kp-on-dark, .kp-on-dark *) {
         color: #03060C;
     }
 }
@@ -464,4 +467,21 @@
     letter-spacing: 0.08em;
     overflow: hidden;
     white-space: nowrap;
+}
+
+/* Forced colours drop grounds and shadows, so what they marked is outlined. */
+@media (forced-colors: active) {
+    .kpxcAutocomplete-item--active {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    .kpxcAutocomplete-button {
+        border: 1px solid ButtonText;
+    }
+
+    .kpxcAutocomplete-button:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
 }

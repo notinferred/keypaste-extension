@@ -137,7 +137,8 @@
 }
 
 .kpxcAutocomplete-item--active .kpxcAutocomplete-item__value,
-.kpxcAutocomplete-item--active .kpxcAutocomplete-item__vault {
+.kpxcAutocomplete-item--active .kpxcAutocomplete-item__vault,
+.kpxcAutocomplete-item--active svg {
     color: var(--kp-on-accent);
 }
 
@@ -227,4 +228,21 @@
     letter-spacing: 0.08em;
     overflow: hidden;
     white-space: nowrap;
+}
+
+/* Forced colours drop grounds and shadows, so what they marked is outlined. */
+@media (forced-colors: active) {
+    .kpxcAutocomplete-item--active {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    .kpxcAutocomplete-button {
+        border: 1px solid ButtonText;
+    }
+
+    .kpxcAutocomplete-button:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
 }

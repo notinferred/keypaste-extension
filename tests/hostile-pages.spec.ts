@@ -493,3 +493,26 @@ test('A page that registers the names of keypaste\'s colours takes none of them 
         + 'body > div { color: transparent !important }' });
     expect(await drawn()).toEqual(before);
 });
+
+for (const field of [ '#03060C', '#F2F2F0' ]) {
+    test(`A field painted ${field} behind the key icon leaves the icon readable`, async ({ page }) => {
+        const image = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="28"><rect width="240" height="28" fill="${field}"/></svg>`)}`;
+        await loadSite(page, `<form><input id="password" type="password" ${FIELD}></form>`, {
+            list_logins: LOGINS, continuation_left: 60000, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
+        await page.addStyleTag({ content: `div { stroke-opacity: 0 !important; fill-opacity: 0 !important } #password { background: ${field === '#03060C' ? '#fff' : '#000'} url("${image}") !important }` });
+        await page.evaluate(() => kpxc.updateDatabaseState());
+        await iconSettled(page);
+        const colours = await page.evaluate(() => {
+            const icon = kpxcUsernameIcons.icons[0].icon;
+            const luminance = (colour: string) => relativeLuminance(channelsOf(colour));
+            const { backgroundColor, color, opacity } = getComputedStyle(icon);
+            const [ ground, ink ] = [ luminance(backgroundColor), luminance(color) ];
+            const drawing = getComputedStyle(icon.querySelector('svg'));
+            return { alpha: channelsOf(backgroundColor)[3], opacity, drawn: [ drawing.strokeOpacity, drawing.fillOpacity ], contrast: (Math.max(ground, ink) + 0.05) / (Math.min(ground, ink) + 0.05) };
+        });
+        expect(colours.alpha).toBe(1);
+        expect(colours.drawn).toEqual([ '1', '1' ]);
+        expect(colours.opacity).toBe('1');
+        expect(colours.contrast).toBeGreaterThan(4.5);
+    });
+}

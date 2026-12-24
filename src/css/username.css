@@ -1,18 +1,25 @@
-/* The field icon stands on the field itself, in dark ink on a light one and light ink on a dark one. */
+/* The field icon stands on its own opaque ground, light on a light field and dark on a dark one: a page can draw anything behind it,
+   so its ink may be judged only against a ground keypaste paints. */
 .kpxc-username-icon {
-    background: transparent;
+    background: #F2F2F0;
     border: 0;
+    border-radius: 4px;
+    box-sizing: border-box;
     color: #03060C;
     overflow: visible;
-    padding: 0 !important;
+    padding: 2px !important;
     position: absolute;
 }
 
 .kpxc-username-icon.on-dark {
+    background: #1D1E22;
     color: #F2F2F0;
 }
 
+/* A page's inherited styles, such as stroke-opacity, pass from the host; the drawing takes only the ink. */
 .kpxc-username-icon svg {
+    all: initial;
+    color: inherit;
     display: block;
     height: 100%;
     width: 100%;
@@ -30,7 +37,11 @@
     fill: currentColor;
 }
 
-/* Faded rather than badged while keypaste is locked or out of reach; its tooltip says which. */
+/* Paler ink rather than a badge while keypaste is locked or out of reach; its tooltip says which. */
 .kpxc-username-icon.inactive {
-    opacity: 0.5;
+    color: #6B6F76;
+}
+
+.kpxc-username-icon.on-dark.inactive {
+    color: #8E929A;
 }
