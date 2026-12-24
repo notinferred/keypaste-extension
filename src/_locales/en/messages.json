@@ -517,7 +517,7 @@
         "message": "keypaste is ready"
     },
     "welcomeReadyIntro": {
-        "message": "Go to any sign-in page: keypaste's mark shows in its login field."
+        "message": "Go to any sign-in page: keypaste's icon shows in its login field."
     },
     "welcomeRunning": {
         "message": "Running"
