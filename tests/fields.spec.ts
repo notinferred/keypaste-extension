@@ -1048,7 +1048,7 @@ test('A sign-in\'s password field the page shows as text by the time the passwor
     await expect(page.locator('#password')).toHaveValue('');
 });
 
-for (const [ how, change ] of [ [ 'shows it as text', 'this.type = "text"' ], [ 'marks it new', 'this.autocomplete = "new-password"' ] ]) {
+for (const [ how, change ] of [ [ 'shows it as text', 'this.type = "text"' ], [ 'names it a new password', 'this.autocomplete = "off"; this.placeholder = "New password"' ] ]) {
     test(`A password field stays empty when the page ${how} as the fill focuses it`, async ({ page }) => {
         await loadSite(page, SIGN_IN, CHANGES_FILL);
         await page.evaluate(change => document.getElementById('password').setAttribute('onfocus', change), change);
