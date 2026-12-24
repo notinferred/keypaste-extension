@@ -1,7 +1,5 @@
 'use strict';
 
-// How much of a login's title the popup's list shows.
-
 // Contains already called method names
 const _called = {};
 _called.automaticRedetectCompleted = false;

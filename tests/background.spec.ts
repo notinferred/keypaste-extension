@@ -826,6 +826,25 @@ test('A pick from the popup releases nothing once the tab or its form is not wha
     expect(fills).toEqual([ [ 1, 'released-1' ], [ 1, 'released-1' ], [ 1, 'released-1' ], [ 0, '' ], [ 0, '' ], [ 0, '' ] ]);
 });
 
+test('A pick from the popup releases nothing to a frame of another origin, which its own list still fills', async ({ page }) => {
+    const fills = await page.evaluate(async ({ TAB }) => {
+        const asked = [];
+        keepass.features = [ 'fill', 'frames' ];
+        keepass.getLogin = async (_tab, [ url ]) => (asked.push(url), { uuid: 'uuid-1', password: 'released-1' });
+        const listedFor = { origin: 'https://app.example.com', formOrigin: '' };
+        const results = [];
+        for (const origin of [ 'https://files.example.com', 'https://frame.test' ]) {
+            for (const listed of [ [ listedFor ], [] ]) {
+                const sender = { id: browser.runtime.id, url: `${origin}/user.html`, origin, frameId: 3, tab: TAB };
+                const login = await kpxcEvent.onMessage({ action: 'fill_login', args: [ 'uuid-1', `${origin}/session`, 'both', ...listed ] }, sender);
+                results.push(login.password ?? '');
+            }
+        }
+        return { results, asked };
+    }, { TAB });
+    expect(fills).toEqual({ results: [ '', 'released-1', '', 'released-1' ], asked: [ 'https://files.example.com/user.html', 'https://frame.test/user.html' ] });
+});
+
 for (const how of [ 'keypaste locks', 'its host exits' ]) {
     test(`The background tells the popup its logins may no longer be shown when ${how}`, async ({ page }) => {
         const told = await page.evaluate(async ({ how }) => {
