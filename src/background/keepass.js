@@ -160,9 +160,10 @@ keepass.getLogin = async function(tab, args = []) {
 
 /**
  * Sends a request the person started that may unlock keypaste: it names the pairing, so a locked keypaste can hold it while the
- * person unlocks in keypaste's own window and then finish it, which can take up to two minutes. The popup says so meanwhile.
+ * person unlocks in keypaste's own window and then finish it, which can take up to two minutes. The popup says so meanwhile. Without
+ * unlock, a locked keypaste refuses it at once.
  */
-keepass.askUnlocking = async function(kpAction, tab, messageData) {
+keepass.askUnlocking = async function(kpAction, tab, messageData, { unlock = true } = {}) {
     const cancels = keepass.cancels;
     if (!keepass.isConnected || !keepass.serverPublicKey) {
         await keepass.reconnect(tab);
@@ -173,7 +174,7 @@ keepass.askUnlocking = async function(kpAction, tab, messageData) {
         return { message: undefined, errorCode: String(kpErrors.ASSOCIATION_FAILED) };
     }
 
-    const waitsOnUnlock = keepass.isDatabaseClosed;
+    const waitsOnUnlock = unlock && keepass.isDatabaseClosed;
     if (waitsOnUnlock) {
         keepass.setUnlockWaits(keepass.unlockWaits + 1);
     }
@@ -190,7 +191,7 @@ keepass.askUnlocking = async function(kpAction, tab, messageData) {
             return { message: undefined, errorCode: String(kpErrors.TIMEOUT_OR_NOT_CONNECTED) };
         }
 
-        return await keepass.ask(kpAction, tab, { ...messageData, action: kpAction, id: pairing.id, key: pairing.key }, true);
+        return await keepass.ask(kpAction, tab, { ...messageData, action: kpAction, id: pairing.id, key: pairing.key }, unlock);
     } finally {
         if (waitsOnUnlock) {
             keepass.setUnlockWaits(keepass.unlockWaits - 1);
@@ -221,10 +222,16 @@ const refusalOf = function(errorCode) {
 };
 
 // A new password for a page's field, made by keypaste to the field's own rules: passwordrules, minlength, maxlength and pattern. One made to
-// the person's settings (feature generator) is adjustable: keypaste only holds it until useGenerated says it is applied or copied.
+// the person's settings (feature generator) is adjustable: keypaste only holds it until useGenerated says it is applied or copied. A locked
+// keypaste asks the person to unlock it only with unlock, their press on Unlock.
 keepass.generatePassword = async function(tab, args = []) {
     try {
-        const [ url, rules = {}, settings ] = args;
+        const [ url, rules = {}, settings, { unlock = false } = {} ] = args;
+        // The news of an unlock may not have come.
+        if (!unlock && keepass.isDatabaseClosed && !await keepass.testAssociation(tab, [ true, LIST_TIMEOUT_MS ]) && keepass.isDatabaseClosed) {
+            return { state: keepass.isKeypasteAvailable ? 'locked' : 'disconnected' };
+        }
+
         const messageData = { url: url };
         for (const name of [ 'passwordrules', 'minlength', 'maxlength', 'pattern' ]) {
             if (rules[name]) {
@@ -237,9 +244,9 @@ keepass.generatePassword = async function(tab, args = []) {
         const decides = () => keepass.features.includes(Feature.GENERATOR);
         const guessed = !decides() && keepass.isDatabaseClosed;
         const adjusted = typeof settings === 'string' && (decides() || guessed);
-        let { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, adjusted ? { ...messageData, settings: settings } : messageData);
+        let { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, adjusted ? { ...messageData, settings: settings } : messageData, { unlock });
         if (guessed && adjusted && !message?.password && refusalOf(errorCode) === 'refused' && !decides()) {
-            ({ message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, messageData));
+            ({ message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, messageData, { unlock }));
         }
 
         if (!message?.password) {
@@ -272,8 +279,9 @@ keepass.useGenerated = async function(tab, args = []) {
 };
 
 /**
- * Writes a login as the person answered: set-login with save, update or choose, or keep-draft, discard-draft and undo-login.
- * Answered with what keypaste wrote (saved, updated, drafted, discarded, undone or none) and the login's uuid.
+ * Writes a login as the person answered: set-login with save, update or choose, or keep-draft, discard-draft and undo-login; or
+ * set-login with automatic for a new login no one was asked about, which never has keypaste ask to unlock.
+ * Answered with what keypaste wrote (saved, updated, drafted, discarded, undone or none), the login's uuid and its vault when named.
  */
 keepass.writeLogin = async function(tab, args = []) {
     try {
@@ -287,12 +295,15 @@ keepass.writeLogin = async function(tab, args = []) {
             messageData.submitUrl = submitUrl;
         }
 
-        const { message, errorCode } = await keepass.askUnlocking(kpAction, tab, messageData);
+        const [ id, key ] = keepass.getCryptoKey();
+        const { message, errorCode } = fields.answer === 'automatic'
+            ? await keepass.ask(kpAction, tab, { ...messageData, action: kpAction, id, key })
+            : await keepass.askUnlocking(kpAction, tab, messageData);
         if (!message) {
             return { state: refusalOf(errorCode) };
         }
 
-        return { state: 'done', written: message.written ?? '', uuid: message.uuid ?? '' };
+        return { state: 'done', written: message.written ?? '', uuid: message.uuid ?? '', vault: message.vault ?? '' };
     } catch (err) {
         logError(`writeLogin failed: ${err}`);
         return { state: 'refused' };
@@ -329,12 +340,16 @@ keepass.getTotp = async function(tab, args = []) {
     }
 };
 
-// Brings keypaste forward for what the person pressed in the list: open, unlock with the locked vault's name, or new-login with the site's vault and the page it is for.
+// Brings keypaste forward for what the person pressed: open, unlock with the locked vault's name, or login with the page and uuid of one just
+// saved or filled.
 keepass.openKeypaste = async function(tab, args = []) {
-    const [ what, vault = '' ] = args;
-    // The toolbar popup's messages carry only the tab's ID, so its address comes from the browser.
-    const url = what === 'new-login' ? tab?.url ?? (tab?.id ? (await browser.tabs.get(tab.id)).url : '') ?? '' : '';
-    const { message } = await keepass.ask(kpActions.OPEN_KEYPASTE, tab, { action: kpActions.OPEN_KEYPASTE, what: what, vault: vault, url: url });
+    const [ what, vault = '', login ] = args;
+    if (what === 'login') {
+        const { message } = await keepass.ask(kpActions.OPEN_KEYPASTE, tab, { action: kpActions.OPEN_KEYPASTE, what: what, url: login.url, uuid: login.uuid });
+        return Boolean(message);
+    }
+
+    const { message } = await keepass.ask(kpActions.OPEN_KEYPASTE, tab, { action: kpActions.OPEN_KEYPASTE, what: what, vault: vault, url: '' });
     return Boolean(message);
 };
 
@@ -908,6 +923,7 @@ keepass.reconnect = async function(tab = null, connectionTimeout = KEY_EXCHANGE_
     await keepass.testAssociation(null, [ true ]);
     await keepass.isConfigured();
     keepass.updateDatabaseHashToContent();
+    page.offerQuiet();
     return true;
 };
 
@@ -1036,6 +1052,7 @@ keepass.updateDatabase = async function({ locked } = {}) {
 
     keepass.updatePopup();
     keepass.updateDatabaseHashToContent();
+    page.offerQuiet();
 };
 
 keepass.updateDatabaseHashToContent = async function() {

@@ -3,7 +3,7 @@
 
 // scripts/verify-browser-fill.sh's browser half. tests/Keypaste.AppDriver holds a vault of logins and answers keypaste's
 // pairing prompt; each browser loads keypaste's extension, pairs, and visits pages a local HTTPS server serves under test names,
-// where a trusted click on the field's field icon opens keypaste's list of names and trusted keys pick one, as a person's do. Each
+// where a trusted click in the field opens keypaste's list of names and trusted keys pick one, as a person's do. Each
 // page's fields and the owner's log must show what keypaste's rules allow: the list written as one line and no password before
 // a pick, and a pick filled at once with no prompt and its fill recorded with the page's origin, on the item's site at the first
 // visit and again, on a subdomain, on an http page and on a form posting elsewhere; a lookalike and another tenant of a shared
@@ -344,6 +344,8 @@ const readyAfter = (tab, name, after, framed = false) => until(async () => {
 
 // Where the extension draws the field icon on a 40-pixel field: its right end, centred, as icon-handler.js places it.
 const iconPoint = (rect) => ({ x: rect.left + rect.width - 19, y: rect.top + rect.height / 2 });
+// A point in a field away from its icon.
+const fieldPoint = (rect) => ({ x: rect.left + Math.min(40, rect.width / 2), y: rect.top + rect.height / 2 });
 
 
 // A Chromium-family browser started here, so its standard error, where the hosts it starts write theirs, reaches a file. The
@@ -657,11 +659,10 @@ const fillActs = async function(app, tab, ports, items, name) {
         });
     };
 
-    // A click on the icon opens keypaste's list beside the field, a div more in the page, and writes one line when it names a
-    // login. Brave has let a first click on a page just opened do nothing (BACKLOG), so one more click is allowed and printed.
+    // A click in the field opens keypaste's list beside it, a div more in the page, and writes one line when it names a login. Brave has let a first click on a page just opened do nothing (BACKLOG), so one more click is allowed and printed.
     const opened = async (framed = false) => {
-        const before = (await ready(framed)).divs;
-        const point = iconPoint((await ready(framed)).field);
+        const { divs: before, field } = await ready(framed);
+        const point = fieldPoint(field);
         await tab.clickAt(point, framed);
         await until(async () => (await tab.state(framed)).divs > before || undefined, `${name} to open keypaste's list`, QUIET_MS * 2).catch(async () => {
             console.log(`${name}: a click brought no list; clicking again`);
@@ -739,12 +740,26 @@ const fillActs = async function(app, tab, ports, items, name) {
         }
     };
 
-    // A click on the key icon continues a fill only once the icon has been on screen, in one place and uncovered, a moment, which
-    // its host then says (username-field.js).
+    // A click on the icon fills with no list only once the icon has been on screen, in one place and uncovered, a moment, which its
+    // host then says (username-field.js).
     const iconSettled = () => until(async () => {
         const state = await ready();
         return state.iconReady ? state : undefined;
-    }, `${name}'s key icon to take a click that continues`);
+    }, `${name}'s icon to take a click that fills`);
+
+    // A click on the icon where the site has one login: it fills with no list, and the owner records the fill as a pick.
+    const filledByIcon = async (expectedOrigin, item) => {
+        const since = auditText().length;
+        const { field, divs } = await iconSettled();
+        await tab.clickAt(iconPoint(field));
+        await filledWith(item);
+        if ((await tab.state()).divs > divs) {
+            throw new Error(`${name}: the fill of ${item.title}, the site's one login, opened keypaste's list`);
+        }
+        if (!fillLines(since, 'picked').some((line) => line.includes(`on ${expectedOrigin}`))) {
+            throw new Error(`${name}: the owner's log names no fill of ${item.title} on ${expectedOrigin}`);
+        }
+    };
 
     // A click on the key icon, or the fill shortcut with no field focused, that continues the tab's last fill: the field fills
     // with no list and no prompt, and the owner records a continued fill, never a list, on the page's origin.
@@ -872,11 +887,11 @@ const fillActs = async function(app, tab, ports, items, name) {
     await tab.goto(at(NAMES.shop, '/cross'));
     await atOnce(origin(NAMES.shop), 2, 1, shopDana);
 
-    // A site with one login fills at once at the first pick and the next.
+    // A site with one login fills at once at a pick, and by a click on the icon with no list.
     await tab.goto(at(NAMES.mail, '/login'));
     await atOnce(origin(NAMES.mail), 1, 1, mail);
     await tab.reload();
-    await atOnce(origin(NAMES.mail), 1, 1, mail);
+    await filledByIcon(origin(NAMES.mail), mail);
 
     // Mail's one-time code fills after its login by the next click in the code's field, with no list, and later at a pick there.
     await tab.goto(at(NAMES.mail, '/otp'));
@@ -974,8 +989,6 @@ const writeActs = async function(app, tab, ports, items, name) {
     const rectOf = (id) => tab.run(`const r = document.getElementById('${id}')?.getBoundingClientRect();
         return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;`);
     const valueOf = (id) => tab.run(`return document.getElementById('${id}')?.value ?? null;`);
-    // A point in a field away from keypaste's key icon at its right end.
-    const inField = (rect) => ({ x: rect.left + Math.min(40, rect.width / 2), y: rect.top + rect.height / 2 });
     const ours = () => tab.run(`return [ ...document.body.children ].filter((e) => e.tagName === 'DIV').length;`);
     const iconsDrawn = (count) => until(async () => (await tab.run(`return [ ...document.body.children ]
         .filter((e) => e.tagName === 'DIV' && e.style.cssText === 'all: unset;').length;`)) >= count || undefined, `${name} to draw keypaste's icons`);
@@ -1019,7 +1032,7 @@ const writeActs = async function(app, tab, ports, items, name) {
     if (await ours() > before || lines(since).some((line) => line.includes('"field":"list"'))) {
         throw new Error(`${name}: a page script's click or focus opened keypaste's list`);
     }
-    await tab.clickAt(inField(await rectOf('username')));
+    await tab.clickAt(fieldPoint(await rectOf('username')));
     await until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(NAMES.shop))), `${name}'s click in the field to list ${shopDana.title}`);
     await tab.press('Escape');
 
@@ -1030,7 +1043,7 @@ const writeActs = async function(app, tab, ports, items, name) {
     since = auditText().length;
     await tab.run(`document.getElementById('username').value = 'dana@${NAMES.signup}'; return true;`);
     const unoffered = (await tab.state()).ready;
-    await tab.clickAt(inField(await rectOf('password')));
+    await tab.clickAt(fieldPoint(await rectOf('password')));
     await recorded(since, 'generate', NAMES.signup);
     await readyAfter(tab, name, unoffered);
     await tab.press('Enter');
@@ -1098,7 +1111,7 @@ const writeActs = async function(app, tab, ports, items, name) {
         await iconsDrawn(1);
         since = auditText().length;
         const unlisted = (await tab.state()).ready;
-        await tab.clickAt(inField(await rectOf(pagePath === '/code' ? 'code' : 'box0')));
+        await tab.clickAt(fieldPoint(await rectOf(pagePath === '/code' ? 'code' : 'box0')));
         await until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(NAMES.codes))), `${name} to list the code's login on ${pagePath}`);
         await readyAfter(tab, name, unlisted);
         await tab.press('Enter');

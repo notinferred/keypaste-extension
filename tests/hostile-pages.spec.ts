@@ -6,7 +6,7 @@ const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const LOGIN = `<input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}>`;
 const LOGINS = { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [],
     entries: [ { name: 'Site', login: 'dana', uuid: '0123456789abcdef0123456789abcdef', vault: '' } ] };
-const SAVE_OFFER = { id: 'offer-1', site: 'site.test', username: 'dana', offer: 'update', count: 1 };
+const SAVE_OFFER = { id: 'offer-1', site: 'site.test', username: 'dana', offer: 'update', count: 1, state: 'unlocked', until: Date.now() + 3600000 };
 const SAVED = { state: 'done', written: 'updated', uuid: 'login-1' };
 
 const showBar = async (page: Page, body = '<a id="end" href="#">End of page</a>') => {
@@ -69,7 +69,7 @@ test('A see-through cover over the bar that the page hides from hit tests stops 
     await showBar(page);
     const box = await updateButton(page).boundingBox();
     await cover(page, 'pointer-events:none', 'shadow');
-    await expect(page.locator('body > [data-keypaste-ready]')).toHaveCount(0);
+    await expect(page.locator('html > [data-keypaste-ready]')).toHaveCount(0);
     await clickAt(page, box!);
     expect(await answers(page)).toEqual([]);
 });
@@ -89,9 +89,9 @@ test('A bar the page revealed just before the click takes no answer', async ({ p
     await showBar(page);
     const box = await updateButton(page).boundingBox();
     await page.addStyleTag({ content: '.hide > div { visibility: hidden !important; opacity: 0 !important }' });
-    await page.evaluate(() => document.body.classList.add('hide'));
+    await page.evaluate(() => document.documentElement.classList.add('hide'));
     await page.waitForTimeout(300);
-    await page.evaluate(() => document.body.classList.remove('hide'));
+    await page.evaluate(() => document.documentElement.classList.remove('hide'));
     await clickAt(page, box!);
     expect(await answers(page)).toEqual([]);
 });
@@ -118,7 +118,7 @@ test('A raised bar keeps the keyboard on the button that had it', async ({ page 
 });
 
 for (const zoom of [ '0.25', '4' ]) {
-    for (const [ where, rule ] of [ [ 'keypaste\'s own host', 'body > div:last-of-type' ], [ 'the page', 'html' ] ]) {
+    for (const [ where, rule ] of [ [ 'keypaste\'s own host', ':is(html, body) > div:last-of-type' ], [ 'the page', 'html' ] ]) {
         test(`Zoom ${zoom} on ${where} neither resizes nor moves the bar, and it must be seen again before it answers`, async ({ page }) => {
             await showBar(page);
             const first = await showing(page);
@@ -163,8 +163,8 @@ for (const zoom of [ '0.25', '4' ]) {
 
 for (const [ zoom, continued ] of [ [ '1', 1 ], [ '9', 0 ], [ '0.3', 0 ], [ '0.2', 0 ] ] as const) {
     test(`A click on a key icon the page has zoomed to ${zoom} ${continued ? 'continues the last fill' : 'continues nothing'}`, async ({ page }) => {
-        await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form>`, {
-            list_logins: LOGINS, continuation_left: 60000, continue_login: { ...LOGINS.entries[0], password: 'made-up' },
+        await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" autocomplete="current-password" ${FIELD}></form>`, {
+            list_logins: LOGINS, continue_login: { ...LOGINS.entries[0], password: 'made-up' },
             get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
         await page.evaluate(() => kpxc.updateDatabaseState());
         await iconSettled(page);
@@ -177,6 +177,51 @@ for (const [ zoom, continued ] of [ [ '1', 1 ], [ '9', 0 ], [ '0.3', 0 ], [ '0.2
         expect(await sentWith(page, 'continue_login')).toHaveLength(continued);
     });
 }
+
+// Each makes the icon other than what the person has been looking at just before the click.
+const ICON_ATTACKS: [ string, () => void, boolean ][] = [
+    [ 'moves its field under the pointer', () => {
+        document.getElementById('user')!.style.marginLeft = '0px';
+        kpxcUsernameIcons.icons.forEach(kpxcIcons.updateIconPosition);
+    }, false ],
+    [ 'fades it', () => document.head.insertAdjacentHTML('beforeend', '<style>body > div { opacity: 0.05 !important }</style>'), false ],
+    [ 'draws a decoy over it that lets the click through', () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const decoy = document.createElement('div');
+        decoy.popover = 'manual';
+        decoy.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;border:0;background:#fff;pointer-events:none';
+        host.attachShadow({ mode: 'closed' }).append(decoy);
+        decoy.showPopover();
+    }, true ],
+];
+for (const [ what, attack, onlyWhereTold ] of ICON_ATTACKS) {
+    test(`A click on keypaste's icon fills the page's one login only after the icon was seen: the page ${what}`, async ({ page, browserName }) => {
+        test.skip(onlyWhereTold && browserName === 'firefox', 'Firefox cannot tell that something is drawn over an element');
+        await loadSite(page, LOGIN.replace('margin:8px 0', 'margin:8px 0 8px 200px'), { list_logins: LOGINS, fill_login: { ...LOGINS.entries[0], password: 'made-up' } });
+        await iconSettled(page);
+        await page.evaluate(attack);
+        await page.locator('body > [data-keypaste-icon-ready]').waitFor({ state: 'detached' });
+        await clickAt(page, (await page.locator('.kpxc-username-icon').boundingBox())!);
+        await expect.poll(() => sentWith(page, 'list_logins')).toHaveLength(1);
+        await afterAnswers(page);
+        expect(await picks(page)).toEqual([]);
+        expect(await page.evaluate(() => [ ...document.querySelectorAll('input') ].map(input => input.value))).toEqual([ '', '' ]);
+    });
+}
+
+test('A click a page makes itself on keypaste\'s icon does nothing', async ({ page }) => {
+    await loadSite(page, LOGIN, { list_logins: LOGINS, fill_login: { ...LOGINS.entries[0], password: 'made-up' } });
+    await iconSettled(page);
+    await page.evaluate(() => {
+        const [ { icon, shadowRoot } ] = kpxcUsernameIcons.icons;
+        icon.click();
+        icon.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
+        shadowRoot.host.click();
+    });
+    await afterAnswers(page);
+    expect(await sentWith(page, 'list_logins')).toEqual([]);
+});
 
 test('A page that turns keypaste\'s words into dots or selects them away changes neither', async ({ page }) => {
     await showBar(page);
@@ -202,7 +247,7 @@ test('A bar the page moves into a box that clips it comes back whole', async ({ 
     await showBar(page);
     const before = await page.locator('.kpxc-bar').boundingBox();
     await moveIntoSliver(page, 'bar');
-    await expect.poll(() => page.evaluate(() => kpxcSaveBar.wrapper.parentElement === document.body && kpxcSaveBar.container.matches(':popover-open'))).toBe(true);
+    await expect.poll(() => page.evaluate(() => kpxcSaveBar.wrapper.parentElement === document.documentElement && kpxcSaveBar.container.matches(':popover-open'))).toBe(true);
     expect(await page.locator('.kpxc-bar').boundingBox()).toEqual(before);
 });
 
@@ -324,7 +369,7 @@ test('A font the page defines under a system font\'s name draws none of keypaste
     await openList(page);
     const width = () => page.evaluate(() => {
         const text = document.createRange();
-        text.selectNodeContents(kpxcUserAutocomplete.shadowRoot.querySelector('.kpxcAutocomplete-item__label'));
+        text.selectNodeContents(kpxcUserAutocomplete.shadowRoot.querySelector('.kpxcAutocomplete-item__hint'));
         return text.getBoundingClientRect().width;
     });
     const before = await width();
@@ -367,7 +412,7 @@ test('A bar the page resizes only for the moment it is painted answers nothing',
         beat.style.cssText = 'position:absolute;width:1px;height:1px';
         document.body.append(beat);
         new ResizeObserver(() => {
-            sheet.replaceSync('body > div { zoom: 0.02 !important }');
+            sheet.replaceSync('html > div { zoom: 0.02 !important }');
             channel.port2.postMessage(0);
         }).observe(beat);
         let frame = 0;
@@ -458,7 +503,7 @@ test('A list whose frame the page around it cuts to a strip takes no pick', asyn
 
 test('Enter fills no login that a small window leaves no room to show', async ({ page }) => {
     await openList(page);
-    await page.setViewportSize({ width: 320, height: 90 });
+    await page.setViewportSize({ width: 320, height: 80 });
     await page.waitForTimeout(900);
     await page.keyboard.press('Enter');
     expect(await picks(page)).toEqual([]);
@@ -493,15 +538,15 @@ test('A page that registers the names of keypaste\'s colours takes none of them 
     }));
     const before = await drawn();
     await page.addStyleTag({ content: names.map(name => `@property --kp-${name} { syntax: "<length>"; inherits: false; initial-value: 0px }`).join('')
-        + 'body > div { color: transparent !important }' });
+        + 'html > div { color: transparent !important }' });
     expect(await drawn()).toEqual(before);
 });
 
 for (const field of [ '#03060C', '#F2F2F0' ]) {
     test(`A field painted ${field} behind the key icon leaves the icon readable`, async ({ page }) => {
         const image = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="28"><rect width="240" height="28" fill="${field}"/></svg>`)}`;
-        await loadSite(page, `<form><input id="password" type="password" ${FIELD}></form>`, {
-            list_logins: LOGINS, continuation_left: 60000, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
+        await loadSite(page, `<form><input id="password" type="password" autocomplete="current-password" ${FIELD}></form>`, {
+            list_logins: LOGINS, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] } });
         await page.addStyleTag({ content: `div { stroke-opacity: 0 !important; fill-opacity: 0 !important } * { cursor: none !important } #password { background: ${field === '#03060C' ? '#fff' : '#000'} url("${image}") !important }` });
         await page.evaluate(() => kpxc.updateDatabaseState());
         await iconSettled(page);
@@ -530,7 +575,7 @@ test('A bar whose offer is gone comes down, and one that reports a save stays', 
     await expect(updateButton(page)).toHaveCount(0);
 
     await page.evaluate(() => {
-        kpxcSaveBar.showWritten({ state: 'done', written: 'saved', uuid: 'login-1' });
+        kpxcSaveBar.showWritten({ state: 'done', written: 'saved', uuid: 'login-1' }, { username: 'dana', site: 'site.test' });
         return kpxcSaveBar.offerSubmitted();
     });
     await expect(page.getByRole('button', { name: message('barUndo') })).toBeVisible();
@@ -697,4 +742,30 @@ test('A list takes no pick while the page draws a view transition over it', asyn
     await page.keyboard.press('Enter');
     await clickAt(page, (await page.locator('.kpxcAutocomplete-item').boundingBox())!);
     expect(await picks(page)).toEqual([]);
+});
+
+test('A page\'s text search finds no name in the open list, nor how many logins there are: not a username, a title, a vault, nor the login chosen', async ({ page }) => {
+    const entry = LOGINS.entries[0];
+    await loadSite(page, LOGIN, { list_logins: { ...LOGINS, lockedVaults: [ 'Attic' ], entries: [ { ...entry, login: 'zelda@site.test', name: 'Harbour', vault: 'Cellar' },
+        { ...entry, login: 'zelda@site.test', name: 'Lantern', vault: 'Cellar', uuid: 'f123456789abcdef0123456789abcdef' } ] } });
+    await page.locator('#user').click();
+    await settle(page);
+    await page.keyboard.press('ArrowDown');
+    // The site's own name, which the page knows, shows that the search looks inside the list.
+    const found = await page.evaluate(words => words.filter(word => {
+        getSelection().removeAllRanges();
+        return window.find(word, false, false, true);
+    }), [ 'zelda', 'Harbour', 'Lantern', 'Cellar', 'Attic', 'site.test' ]);
+    expect(found).toEqual([ 'site.test' ]);
+    // Said to the person all the same.
+    await expect(page.getByRole('option', { selected: true })).toHaveAccessibleName(/zelda@site\.test, Lantern$/);
+    await expect(page.locator('.kpxcAutocomplete-announcer').getByRole('img')).toHaveAccessibleName(/zelda@site\.test, Lantern$/);
+    // A count as short as this could be found anywhere, so it is looked for in the list itself.
+    expect(await page.locator('.kpxcAutocomplete-title').textContent()).toBe('site.test');
+
+    await loadSite(page, LOGIN, { list_logins: { ...LOGINS, entries: [] } });
+    await page.locator('#user').click();
+    await settle(page);
+    expect(await page.evaluate(() => window.find('No login', false, false, true))).toBe(false);
+    await expect(page.getByRole('note')).toBeVisible();
 });

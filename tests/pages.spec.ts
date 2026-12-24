@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { CONTENT_SCRIPTS, loadSite, message, sentWith, stubExtension } from './extension-stub';
 
-const FEATURES = [ 'fill', 'continued', 'frames', 'generator' ];
+const FEATURES = [ 'fill', 'continued', 'frames', 'generator', 'saves' ];
 const STATUS = (status = {}) => ({
     keypasteAvailable: true, keypasteRunning: true, configured: true, associated: true, databaseClosed: false, encryptionKeyUnrecognized: false,
     error: undefined, iframeDetected: false, paired: true, features: FEATURES, ...status,
@@ -140,17 +140,15 @@ test('The popup and its Fill say where the page\'s login form posts at that mome
         .toEqual([ 'https://collector.test/take', 'https://other.test/', 'https://site.test/' ].map(posts => [ 'uuid-1', posts, LISTED_FOR ]));
 });
 
-test('A lock while the popup is open takes the names off it at once, a search\'s too, and a late answer brings none back', async ({ page }) => {
+test('A lock while the popup is open takes the names off it at once, and a late answer brings none back', async ({ page }) => {
     await openPopup(page, { get_status: STATUS() });
     await expect(rows(page)).toHaveCount(2);
-    await page.keyboard.press('/');
-    await page.keyboard.type('dana');
     const left = await page.evaluate(() => {
         window.answers.get_status = { ...window.answers.get_status, databaseClosed: true, associated: false };
         window.runtimeListeners.forEach(listener => listener({ action: 'logins_cleared' }, { id: 'test' }));
-        return [ document.querySelectorAll('.login').length, (document.querySelector('#search') as HTMLInputElement).value ];
+        return document.querySelectorAll('.login').length;
     });
-    expect(left).toEqual([ 0, '' ]);
+    expect(left).toBe(0);
     await expect(strip(page)).toHaveText(message('loginListKeypasteLocked'));
 
     await openPopup(page, { get_status: STATUS() });
@@ -188,48 +186,22 @@ test('News of locks and waits counts only from the background, never from a webs
     await expect(rows(page)).toHaveCount(2);
 });
 
-test('Search opens by its button or /, narrows the site\'s logins, marks the match, and Enter fills the highlighted one', async ({ page }) => {
-    await openPopup(page, { get_status: STATUS() }, { redetect_fields: 1 });
-    await page.getByRole('button', { name: message('popupFilterText') }).click();
-    await expect(page.getByRole('combobox')).toBeFocused();
-    await expect(page.locator('h1')).toBeHidden();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('h1')).toBeVisible();
-    await expect(page.getByRole('listbox')).toBeFocused();
-
-    await page.keyboard.press('/');
-    await expect(page.getByRole('combobox')).toHaveValue('');
-    await page.keyboard.type('ADMIN');
-    await expect(rows(page)).toHaveCount(1);
-    await expect(page.locator('mark')).toHaveText('admin');
-    await expect(page.locator('#announcement')).toHaveText(message('popupFoundOne'));
-    await expect(page.getByRole('combobox')).toHaveAttribute('aria-activedescendant', 'login-0');
-    await page.keyboard.press('Enter');
-    await expect.poll(async () => (await toTabs(page)).at(-1)).toEqual({ action: 'fill_user_pass_with_specific_login', uuid: 'uuid-1', listedFor: LISTED_FOR });
-    expect(await page.evaluate(() => window.sent.filter(sent => sent === 'popup_logins').length)).toBe(1);
-});
-
-test('A search matching nothing names the site and the words, as text, and Enter then fills nothing', async ({ page }) => {
-    await openPopup(page, { get_status: STATUS() }, { redetect_fields: 1 });
-    await expect(rows(page)).toHaveCount(2);
-    await page.keyboard.press('/');
-    await page.keyboard.type('<b>x');
-    await expect(page.locator('#detail')).toHaveText(message('popupNoMatch', [ 'github.com', '<b>x' ]));
-    await expect(page.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+test('A site with no logins says how one is saved, with no count, and Enter fills nothing', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS(), popup_logins: LOGINS() }, { redetect_fields: 1 });
+    await expect(page.locator('#detail')).toHaveText(message('noLoginYet'));
+    await expect(page.locator('#count')).toHaveText('');
+    await expect(page.locator('#logins')).toBeHidden();
     await page.keyboard.press('Enter');
     expect(await toTabs(page)).toEqual([]);
-    await page.getByRole('button', { name: message('popupCloseSearch') }).click();
-    await expect(rows(page)).toHaveCount(2);
 });
 
-test('A site with no logins says so and offers New login for the tab the popup opened over', async ({ page }) => {
-    await openPopup(page, { get_status: STATUS(), popup_logins: LOGINS(), open_keypaste: true });
-    await expect(page.locator('#detail')).toHaveText(message('popupNoLogins'));
-    await expect(page.locator('#count')).toHaveText('0');
-    await expect(page.locator('#search-button')).toBeHidden();
-    await page.getByRole('button', { name: message('popupNewLogin') }).click();
-    expect(await page.evaluate(() => window.sentMessages.find(m => m.action === 'open_keypaste').args)).toEqual([ 'new-login', '', 1 ]);
-    await expect.poll(() => page.evaluate(() => window.closed_)).toBe(true);
+test('The first login is ready as the popup opens, also beside one that waits to be saved, and Enter fills it', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS(), popup_saves: { waiting: { id: 'offer-1', username: 'sam', offer: 'save' } } }, { redetect_fields: 1 });
+    await expect(page.locator('.save')).toHaveCount(1);
+    await expect(page.getByRole('listbox')).toBeFocused();
+    await expect(chosen(page)).toContainText('dana');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => picks(page)).toEqual([ { action: PICK, uuid: 'uuid-0', listedFor: LISTED_FOR } ]);
 });
 
 test('Two long usernames that begin the same are told apart by title in the popup too', async ({ page }) => {
@@ -243,14 +215,6 @@ test('A row adds the title only to tell logins of one username apart, and leads 
     await expect(page.locator('.login-name')).toHaveText([ 'dana', 'dana', 'sam', 'Recovery' ]);
     await expect(page.locator('.login-title')).toHaveText([ 'Home', 'Work' ]);
     await expect(page.getByRole('option', { name: 'Recovery', exact: true })).toBeVisible();
-    // A search that leaves one of them, by a title not shown on every row, still tells which it is.
-    await page.keyboard.press('/');
-    await page.keyboard.type('work');
-    await expect(rows(page)).toHaveCount(1);
-    await expect(page.locator('.login-names')).toHaveText('danaWork');
-    await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.type('shop');
-    await expect(rows(page)).toHaveText(/^sam/);
 });
 
 test('Logins of one vault leave its name to the strip', async ({ page }) => {
@@ -322,7 +286,6 @@ test('Over a page that is no website the popup asks for no logins', async ({ pag
     await page.goto(pathToFileURL('src/popups/popup.html').toString());
     await expect(page.locator('#detail')).toHaveText(message('popupLoginsOnSites'));
     await expect(strip(page)).toHaveText(message('popupUnlocked'));
-    await expect(page.locator('#new-login-button')).toBeHidden();
     expect(await page.evaluate(() => window.sent.includes('popup_logins'))).toBe(false);
 });
 
@@ -473,6 +436,11 @@ test('An update waits for a popup that can say it, and one of another version is
     await expect(strip(page)).toHaveText(message('popupUnlocked'));
 });
 
+test('A keypaste that only asks before it saves is not called out of date', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS({ features: FEATURES.filter(feature => feature !== 'saves') }) });
+    await expect(strip(page)).toHaveText(message('popupUnlocked'));
+});
+
 test('A keypaste that lacks a feature the extension uses is out of date, which the strip says beside Lock and Settings', async ({ page }) => {
     await openPopup(page, { get_status: STATUS({ features: [ 'fill' ] }), open_keypaste: true });
     await expect(strip(page)).toHaveText(message('popupOutOfDate'));
@@ -520,7 +488,7 @@ test('Every text colour of the popup reads at 4.5:1 or more over the brightest p
         }));
     }, { picture: (await page.screenshot()).toString('base64'), names });
     const overFills = await ratiosOver([ 'ink', 'text2', 'muted', 'accent-text' ]);
-    // The count and the search's placeholder are never on a row, whose highlight and Fill are the brightest grounds.
+    // The count is never on a row, whose highlight and Fill are the brightest grounds.
     await page.addStyleTag({ content: '.login, .fill { background: none !important; }' });
     const overBackdrop = await ratiosOver([ 'dim', 'warn', 'danger' ]);
     expect(Math.min(...Object.values({ ...overFills, ...overBackdrop }))).toBeGreaterThanOrEqual(4.5);
@@ -533,9 +501,9 @@ test('Focus and the highlighted login stay visible with forced colours', async (
     await page.emulateMedia({ forcedColors: 'active' });
     await openPopup(page, { get_status: STATUS() });
     await expect(chosen(page)).toHaveCSS('outline-style', 'solid');
-    await page.keyboard.press('Shift+Tab');
-    await expect(page.locator('#new-login-button')).toBeFocused();
-    await expect(page.locator('#new-login-button')).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#lock-button')).toBeFocused();
+    await expect(page.locator('#lock-button')).toHaveCSS('outline-style', 'solid');
 });
 
 const PAIRING = { id: 'Chrome on laptop', created: Date.parse('2026-11-02T10:14:00'), lastUsed: Date.now() };
@@ -664,6 +632,69 @@ test('An unpairing the browser could not store keeps the question open and says 
     await page.locator('#unpair-confirm').click();
     await expect(page.getByRole('alert')).toContainText(message('optionsUnpairFailed'));
     await expect(page.locator('#paired')).toBeVisible();
+});
+
+test('The settings page\'s switch turns saving by itself off, and shows what the browser kept', async ({ page }) => {
+    await openOptions(page, { get_pairing: null, get_saves_by_itself: true });
+    const saving = page.getByRole('switch', { name: message('optionsSavesByItself') });
+    await expect(saving).toBeChecked();
+    await page.evaluate(() => (window.answers.get_saves_by_itself = false));
+    await saving.click();
+    expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'set_saves_by_itself').map(m => m.args))).toEqual([ [ false ] ]);
+    await expect(saving).not.toBeChecked();
+    // What the browser could not store is not shown as changed.
+    await saving.click();
+    await expect(saving).not.toBeChecked();
+});
+
+const SAVES = { waiting: { id: 'offer-1', username: 'sam@example.com', offer: 'save' }, saved: { uuid: 'uuid-9', username: 'dana@exmaple.com', written: 'saved', at: Date.now() - 4 * 60 * 1000 } };
+const sentArgs = (page: Page, action: string) => page.evaluate(action => window.sentMessages.filter(m => m.action === action).map(m => m.args), action);
+
+test('The popup shows a login that waits to be saved and one just saved, each with what the person can do', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS(), popup_saves: SAVES, answer_from_popup: { state: 'done' }, undo_login: { state: 'done' }, open_keypaste: false });
+    const [ waiting, saved ] = [ page.locator('.save').nth(0), page.locator('.save').nth(1) ];
+    await expect(waiting).toContainText(message('popupNotSaved'));
+    await expect(waiting).toContainText('sam@example.com');
+    expect(await waiting.locator('button').allTextContents()).toEqual([ message('barSave'), message('popupDontSave') ]);
+    await expect(saved).toContainText('dana@exmaple.com');
+    await expect(saved).toContainText('4 minutes ago');
+    // Its notice now counts as seen, and it stays while the popup is open.
+    expect(await sentArgs(page, 'notice_seen')).toEqual([ [ 'uuid-9' ] ]);
+    await expect(rows(page)).toHaveCount(2);
+
+    await saved.getByRole('button', { name: message('barEdit') }).click();
+    expect(await sentArgs(page, 'open_keypaste')).toEqual([ [ 'login', 'uuid-9' ] ]);
+    await expect(page.getByRole('alert')).toHaveText(message('barNotOpened'));
+    await page.evaluate(saves => (window.answers.popup_saves = { saved: saves.saved }), SAVES);
+    await waiting.getByRole('button', { name: message('barSave'), exact: true }).click();
+    expect(await sentArgs(page, 'answer_from_popup')).toEqual([ [ 1, 'offer-1', 'save' ] ]);
+    await expect(page.locator('.save')).toHaveCount(1);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.evaluate(() => (window.answers.popup_saves = {}));
+    await page.getByRole('button', { name: message('barUndo') }).click();
+    expect(await sentArgs(page, 'undo_login')).toEqual([ [ 'uuid-9' ] ]);
+    await expect(page.locator('.save')).toHaveCount(0);
+});
+
+test('The popup keeps a waiting login in sight while keypaste is locked, and says when it was not saved', async ({ page }) => {
+    await openPopup(page, { get_status: STATUS({ databaseClosed: true }), popup_saves: { waiting: SAVES.waiting }, answer_from_popup: { state: 'locked' } });
+    await page.getByRole('button', { name: message('barSave'), exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText(message('popupSaveFailed'));
+    await expect(page.locator('.save')).toHaveCount(1);
+    await page.getByRole('button', { name: message('popupDontSave') }).click();
+    expect((await sentArgs(page, 'answer_from_popup')).at(-1)).toEqual([ 1, 'offer-1', 'not-now' ]);
+});
+
+test('The toolbar marks a tab whose login waits to be saved or was saved unseen, over its count of logins', async ({ page }) => {
+    await page.goto('about:blank');
+    await page.evaluate(() => {
+        const badges = [];
+        Object.assign(window, { badges, page: { isWaiting: id => id === 2, hasUnseenSave: id => id === 3 }, tabs: { getTabFromId: () => ({ loginCount: 3 }) },
+            browser: { action: { setIcon: () => {}, setBadgeText: ({ text, tabId }) => badges.push([ tabId, text ]), setBadgeBackgroundColor: () => {} } } });
+    });
+    await page.addScriptTag({ path: 'src/background/browserAction.js' });
+    await page.evaluate(() => [ 1, 2, 3 ].forEach(id => browserAction.show({ id }, 'normal')));
+    expect(await page.evaluate(() => window.badges)).toEqual([ [ 1, '3' ], [ 2, '!' ], [ 3, '!' ] ]);
 });
 
 test('A pairing\'s name is shown as text, never read as markup', async ({ page }) => {
@@ -813,7 +844,7 @@ const openList = async (page: Page, answer: Record<string, unknown>, left = 40) 
         const container = root.querySelector('.kpxcAutocomplete-container').getBoundingClientRect();
         return {
             rows: [ ...root.querySelectorAll('.kpxcAutocomplete-status, .kpxcAutocomplete-foot, .kpxcAutocomplete-warning, .kpxcAutocomplete-note') ]
-                .map(row => [ row.textContent, row.querySelector('button')?.textContent ?? null ]),
+                .map(row => [ row.textContent || (row.dataset.text ?? row.querySelector('[data-text]')?.getAttribute('data-text')), row.querySelector('button')?.textContent ?? null ]),
             left: container.left,
             right: container.right,
         };
@@ -922,7 +953,9 @@ test('Each state of the page\'s list says what is so and offers the way forward'
     for (const [ state, text, button ] of [
         [ 'unpaired', 'loginListNotPaired', 'loginListPair' ],
         [ 'disconnected', 'errorNotConnected', 'popupReloadButton' ],
-        [ 'refused', 'loginListRefused', 'popupReloadButton' ],
+        [ 'refused', 'loginListNotFilled', 'loginListTryAgain' ],
+        [ 'not-running', 'loginListNotRunning', 'loginListTryAgain' ],
+        [ 'not-answering', 'loginListNotAnswering', 'loginListTryAgain' ],
         [ 'locked', 'loginListKeypasteLocked', 'loginListUnlock' ],
     ]) {
         const { rows } = await openList(page, { state });
@@ -930,14 +963,10 @@ test('Each state of the page\'s list says what is so and offers the way forward'
     }
 });
 
-test('A frame keypaste is never asked about, and one it refused, each say so with no way forward', async ({ page }) => {
-    for (const [ state, text ] of [
-        [ 'frame', 'credentialsBlockedInIframe' ],
-        [ 'frame-refused', 'loginListFrameRefused' ],
-    ]) {
-        const { rows } = await openList(page, { state });
-        expect(rows).toEqual([ [ message(text), null ] ]);
-    }
+test('A frame keypaste is never asked about says so with no way forward, and one it refused can ask again', async ({ page }) => {
+    expect((await openList(page, { state: 'frame' })).rows).toEqual([ [ message('credentialsBlockedInIframe'), null ] ]);
+    const again = message('loginListTryAgain');
+    expect((await openList(page, { state: 'frame-refused' })).rows).toEqual([ [ message('loginListFrameRefused') + again, again ] ]);
 });
 
 test('The page\'s list draws a warning as a row, no logins without the site again', async ({ page }) => {
@@ -946,7 +975,7 @@ test('The page\'s list draws a warning as a row, no logins without the site agai
     expect(warned.rows[0]).toEqual([ 'This page\'s connection is not secure.', null ]);
 
     const empty = await openList(page, { state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [], entries: [] });
-    expect(empty.rows).toContainEqual([ message('loginListNoLogins'), null ]);
+    expect(empty.rows).toContainEqual([ message('noLoginYet'), null ]);
 });
 
 test('The page\'s list gives the toolbar its count of logins and no name', async ({ page }) => {
@@ -1032,6 +1061,7 @@ test('The toolbar\'s ink follows the scheme a page reports and is kept for the n
             browser: { action: { setIcon: ({ path }) => icons.push(path[16]), setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
                 storage: { local: { get: async (d) => ({ ...d, ...stored }), set: async (items) => Object.assign(stored, items) } } } });
     });
+    await page.evaluate(() => Object.assign(window, { page: { isWaiting: () => false, hasUnseenSave: () => false } }));
     await page.addScriptTag({ path: 'src/background/browserAction.js' });
     const shown = await page.evaluate(async () => {
         await browserAction.restoreInk();

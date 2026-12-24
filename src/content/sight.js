@@ -97,7 +97,7 @@ const keepOwnSize = function(element, zoom) {
  * where the browser can tell, covered. A page that hides it while showing a decoy and reveals it just before the person acts gets
  * nothing, since the act comes before the element has been seen long enough. With ownSize the element is also kept at its own size
  * whatever zoom the page gives its host or the page itself, and place puts it back where it belongs before each look. home gives where
- * its host must be: the body, or the modal dialog keypaste drew it in (kpxcUI.homeOf). scrolled says how far what it shows is
+ * its host must be, as kpxcUI.homeOf and kpxcUI.barHome say. scrolled says how far what it shows is
  * scrolled, since what came into view must be seen too.
  */
 class Sight {

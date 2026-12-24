@@ -1,7 +1,8 @@
 'use strict';
 
-// How far in from its field's edge the icon stands, in pixels.
+// How far in from its field's edge the icon stands, and how far apart two in one field do, in pixels.
 const ICON_INSET = 8;
+const ICON_GAP = 4;
 
 /**
  * @Object kpxcIcons
@@ -16,14 +17,14 @@ kpxcIcons.iconTypes = {
     ONE_TIME_CODE: 2
 };
 
-// Adds an icon to input field
-kpxcIcons.addIcon = async function(field, iconType) {
+// Adds an icon to input field; one of a pair stands beside the other, each with its own job.
+kpxcIcons.addIcon = async function(field, iconType, { pair = false } = {}) {
     if (!field || !Object.values(kpxcIcons.iconTypes).includes(iconType)) {
         return;
     }
 
-    if (kpxcUsernameIcons.isValid(field, iconType)) {
-        kpxcUsernameIcons.newIcon(field, kpxc.databaseState, iconType);
+    if (kpxcUsernameIcons.isValid(field, iconType, { pair })) {
+        kpxcUsernameIcons.newIcon(field, kpxc.databaseState, iconType, { pair });
         kpxcIcons.icons.push({
             field: field,
             iconType: iconType
@@ -31,7 +32,8 @@ kpxcIcons.addIcon = async function(field, iconType) {
     }
 };
 
-// Draws the key icon on the page's new-password fields and one-time code fields, before any login icon can take them.
+// Draws the icons on the page's new-password fields and one-time code fields, before any login icon can take them, and both a login's and a
+// new password's on a field that could be either, where a click in the field itself lists the logins.
 kpxcIcons.addPurposeIcons = function(root = document) {
     if (!kpxc.settings.showLoginFormIcon || !root?.querySelectorAll) {
         return;
@@ -40,6 +42,9 @@ kpxcIcons.addPurposeIcons = function(root = document) {
     for (const field of root.querySelectorAll('input[type=password]')) {
         if (!kpxcIcons.hasIcon(field) && kpxcNewPassword.isNewPasswordField(field)) {
             kpxcIcons.addIcon(field, kpxcIcons.iconTypes.NEW_PASSWORD);
+        } else if (!kpxcIcons.hasIcon(field) && kpxcNewPassword.isEitherField(field)) {
+            kpxcIcons.addIcon(field, kpxcIcons.iconTypes.DEFAULT, { pair: true });
+            kpxcIcons.addIcon(field, kpxcIcons.iconTypes.NEW_PASSWORD, { pair: true });
         }
     }
 
@@ -75,16 +80,18 @@ kpxcIcons.offerOf = async function(field) {
 };
 
 /**
- * Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes. Continuing,
- * the person clicked keypaste's own key icon or pressed the fill shortcut, and a click that continues the tab's last fill, such as
- * the password page after the username's or the code page after the password's, fills with no list; a click in the field itself,
- * which a page can disguise, only opens the list. Reaching, the fill shortcut chose this frame's first login field, which the
- * person never pointed at, so only the login list may open there and only when keypaste already serves the frame. Says whether it
+ * Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes. Direct, the
+ * person clicked keypaste's own icon or pressed the fill shortcut, which fills with no list where nothing is left to choose: what
+ * continues the tab's last fill, such as the password page after the username's or the code page after the password's, or the page's
+ * one login. A click in the field itself, which a page can disguise, only opens the list. Reaching, the fill shortcut chose this
+ * frame's first login field, which the person never pointed at, so only the login list may open there and only when keypaste already
+ * serves the frame. Chosen, the person named the offer in the menu for that very field, whatever keypaste makes of it. Says whether it
  * filled or showed anything, or the person called it off.
  */
-kpxcIcons.activate = async function(field, { continuing = false, reaching = false } = {}) {
+kpxcIcons.activate = async function(field, { iconType, direct = false, reaching = false, chosen = false } = {}) {
     const asked = kpxcIcons.asked = { field };
-    const iconType = kpxcIcons.iconTypeOf(field) ?? await kpxcIcons.offerOf(field);
+    iconType ??= kpxcIcons.iconTypeOf(field) ?? await kpxcIcons.offerOf(field);
+    const openSince = direct && kpxc.databaseState === DatabaseState.UNLOCKED ? kpxc.databaseChanges : undefined;
     await kpxc.reconnect();
     // Connecting can wait behind an unlock, and the person may have clicked elsewhere meanwhile. That settles the request: the fill
     // shortcut must not go on to another field.
@@ -92,8 +99,7 @@ kpxcIcons.activate = async function(field, { continuing = false, reaching = fals
         return true;
     }
 
-    if (continuing && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field)) {
-        field.focus();
+    if (direct && iconType !== kpxcIcons.iconTypes.NEW_PASSWORD && await kpxcFill.fillContinued(field, { iconType, chosen, isCalledOff: () => kpxcIcons.asked !== asked })) {
         return true;
     }
 
@@ -102,13 +108,38 @@ kpxcIcons.activate = async function(field, { continuing = false, reaching = fals
     }
 
     if (iconType === kpxcIcons.iconTypes.NEW_PASSWORD) {
-        await kpxcPasswordOffer.open(field);
+        await kpxcPasswordOffer.open(field, { chosen: chosen || !kpxcNewPassword.isNewPasswordField(field) });
     } else if (iconType === kpxcIcons.iconTypes.ONE_TIME_CODE) {
-        await kpxcCodeAutocomplete.open(field);
+        await kpxcCodeAutocomplete.open(field, { chosen });
     } else {
-        await kpxcUserAutocomplete.open(field);
+        await kpxcUserAutocomplete.open(field, { openSince, chosen });
     }
     return true;
+};
+
+const isInput = (element) => element instanceof HTMLInputElement;
+
+// Does what the person chose in the menu for the field it was opened on. In what is no input, such as a comment box, a login or a code goes
+// to the page's own field for it, where there is one, by that field's own rules. Never to the focused field in place of one not known, since
+// the page chooses the focus.
+kpxcIcons.actFromMenu = async function(act) {
+    const target = kpxcMenuTarget.take();
+    if (!target) {
+        kpxcUI.createNotification('warning', tr('menuFieldUnknown'));
+        return;
+    }
+
+    if (act === 'save-login') {
+        await kpxcSaveBar.offerFrom(target);
+    } else if (act === 'make-password') {
+        await kpxcIcons.activate(target, { iconType: kpxcIcons.iconTypes.NEW_PASSWORD, chosen: true });
+    } else if (act === 'fill-code') {
+        const field = isInput(target) ? target : kpxcCodeFields.find()[0]?.at(-1) ?? target;
+        await kpxcIcons.activate(field, { iconType: kpxcIcons.iconTypes.ONE_TIME_CODE, direct: true, chosen: field === target });
+    } else if (act === 'fill-login') {
+        const field = isInput(target) ? target : kpxc.firstLoginField() ?? target;
+        await kpxcIcons.activate(field, { iconType: kpxcIcons.iconTypes.DEFAULT, direct: true, chosen: field === target });
+    }
 };
 
 // Whether keypaste's list or offer is already open beside a field.
@@ -191,8 +222,8 @@ kpxcIcons.initIcons = async function(combinations = []) {
     }
 };
 
-kpxcIcons.hasIcon = function(field) {
-    return !field ? false : kpxcIcons.icons.some(i => i.field === field);
+kpxcIcons.hasIcon = function(field, iconType) {
+    return !field ? false : kpxcIcons.icons.some(i => i.field === field && (iconType === undefined || i.iconType === iconType));
 };
 
 kpxcIcons.monitorIconPosition = function(iconClass) {
@@ -237,8 +268,13 @@ kpxcIcons.setIconPosition = function(icon, field, rtl = false) {
     }
 
     // As far in from the field's edge as from its top, and past whatever the site has put there.
-    const inset = Math.min(offset, ICON_INSET) + kpxcIcons.siteIconInset(field, rtl) / zoom;
-    icon.style.visibility = inset + size > field.offsetWidth / 2 ? 'hidden' : 'visible';
+    const edge = Math.min(offset, ICON_INSET) + kpxcIcons.siteIconInset(field, rtl) / zoom;
+    const fits = (inset) => inset + size <= field.offsetWidth / 2;
+    // Of a pair, the symbol stands in from the wand, or takes its place where the field has room for one.
+    const beyond = edge + size + ICON_GAP;
+    const pair = icon.getAttribute('pair');
+    const inset = pair === 'symbol' && fits(beyond) ? beyond : edge;
+    icon.style.visibility = fits(pair === 'wand' ? beyond : inset) ? 'visible' : 'hidden';
     icon.style.left = rtl
         ? Pixels(left + scrollLeft + inset)
         : Pixels(left + scrollLeft + field.offsetWidth - size - inset);
@@ -290,8 +326,10 @@ kpxcIcons.updateFromIntersectionObserver = function(iconClass, entries) {
 
         if ((entry.intersectionRatio === 0 && !entry.isIntersecting) || (rect.some(x => x < -10))) {
             iconClass.icon.style.display = 'none';
+            iconClass.sight?.stop();
         } else if (entry.intersectionRatio > 0 && entry.isIntersecting) {
             iconClass.icon.style.display = 'block';
+            kpxcUsernameIcons.watch();
 
             // Wait for possible DOM animations
             setTimeout(() => {

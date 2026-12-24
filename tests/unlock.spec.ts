@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { loadSite, message, settle } from './extension-stub';
+import { loadSite, message, settle, wordsIn } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const FORM = `<form onsubmit="event.preventDefault()"><input id="username" autocomplete="username" ${FIELD}><input id="password" type="password" ${FIELD}></form>`;
@@ -124,10 +124,10 @@ for (const [ when, locked ] of [ [ 'started locked', true ], [ 'locked while thi
         expect(await page.evaluate(() => document.activeElement?.id)).toBe('username');
 
         await bg.evaluate(() => unlockApp());
-        await expect(list(page)).toContainText('dana');
+        await expect.poll(() => wordsIn(list(page))).toContain('dana');
         // Past the last word of the unlock, which must not take the list down.
         await page.waitForTimeout(700);
-        await expect(list(page)).toContainText('dana');
+        await expect.poll(() => wordsIn(list(page))).toContain('dana');
 
         await bg.evaluate(() => lockApp());
         await expect(list(page)).toHaveCount(0);
@@ -185,7 +185,7 @@ test('A click in a field after keypaste was unlocked in its own window opens the
     // A locked relay cannot tell the browser of an unlock, so the click's own request brings the news.
     await bg.evaluate(() => unlockApp());
     await page.locator('#username').click();
-    await expect(list(page)).toContainText('dana');
+    await expect.poll(() => wordsIn(list(page))).toContain('dana');
 });
 
 for (const delay of [ 0, 10, 25, 60 ]) {
@@ -207,7 +207,7 @@ for (const delay of [ 0, 10, 25, 60 ]) {
             unlockApp();
         }, delay);
         await page.waitForTimeout(900);
-        await expect(list(page).filter({ hasText: 'dana' })).toHaveCount(0);
+        expect(await wordsIn(list(page))).not.toContain('dana');
     });
 }
 
@@ -222,7 +222,7 @@ test('A click elsewhere while keypaste is still being reached calls the list off
 
     // The fill shortcut goes on to another field only when told nothing was done here.
     await page.evaluate(() => {
-        window.shortcut = kpxcIcons.activate(document.querySelector('#username'), { continuing: true });
+        window.shortcut = kpxcIcons.activate(document.querySelector('#username'), { direct: true });
     });
     await page.mouse.click(700, 550);
     await page.evaluate(() => window.reached());
@@ -240,7 +240,7 @@ test('Clearing a tab left behind closes the logins an unlock brought', async ({ 
     await pressUnlock(page);
     await expect.poll(async () => (await state(bg)).held.length).toBe(1);
     await bg.evaluate(() => unlockApp());
-    await expect(list(page)).toContainText('dana');
+    await expect.poll(() => wordsIn(list(page))).toContain('dana');
     await page.waitForTimeout(300);
     await bg.evaluate(() => tabs.tabList.forEach((_tab, id) => page.clearCredentials(Number(id), true)));
     await expect(list(page)).toHaveCount(0);

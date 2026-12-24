@@ -81,7 +81,7 @@
 }
 
 .kpxcAutocomplete-warning .kp-icon,
-.kpxcAutocomplete-status .kpxcAutocomplete-status__warn {
+.kp-icon.kpxcAutocomplete-status__warn {
     color: var(--kp-warn);
 }
 
@@ -106,6 +106,10 @@
     gap: 10px;
     height: 30px;
     padding: 0 10px;
+}
+
+.kpxcAutocomplete-private::before {
+    content: attr(data-text);
 }
 
 .kpxcAutocomplete-item__label {
@@ -167,6 +171,33 @@
     overflow-wrap: anywhere;
 }
 
+.kpxcAutocomplete-notice {
+    color: var(--kp-muted);
+    display: flex;
+    gap: 10px;
+    padding: 10px 6px 6px;
+}
+
+.kpxcAutocomplete-notice .kp-icon {
+    margin-top: 2px;
+}
+
+.kpxcAutocomplete-notice__words {
+    flex: 1;
+    min-width: 0;
+}
+
+.kpxcAutocomplete-notice__title {
+    color: var(--kp-ink);
+    font-weight: 600;
+}
+
+.kpxcAutocomplete-notice__buttons {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+}
+
 .kpxcAutocomplete-button {
     background-color: var(--kp-button);
     border: 0;
@@ -195,25 +226,8 @@
     color: var(--kp-muted);
     display: flex;
     font-size: 12px;
-    gap: 12px;
     height: 32px;
-    padding: 0 12px 0 6px;
-}
-
-.kpxcAutocomplete-action {
-    align-items: center;
-    border-radius: 6px;
-    cursor: default;
-    display: flex;
-    flex: none;
-    gap: 8px;
-    height: 24px;
-    padding: 0 6px;
-}
-
-.kpxcAutocomplete-action.kpxcAutocomplete--chosen {
-    background-color: var(--kp-sel);
-    color: var(--kp-ink);
+    padding: 0 12px;
 }
 
 .kpxcAutocomplete-foot__vault {
@@ -262,7 +276,8 @@
     width: 320px;
 }
 
-.kpxcAutocomplete-container--popup .kpxcAutocomplete-status {
+.kpxcAutocomplete-container--popup .kpxcAutocomplete-status,
+.kpxcAutocomplete-container--popup .kpxcAutocomplete-notice {
     padding: 0;
 }
 

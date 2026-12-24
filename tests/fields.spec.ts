@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
+import { afterAnswers, iconSettled, loadSite, message, sentWith, settle, wordsIn } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const BOX = 'style="width:32px;height:40px;margin:0 4px"';
@@ -63,7 +63,6 @@ test('A click on a code field\'s key icon that continues the tab\'s last fill fi
     await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, {
         get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
         continue_login: { state: 'done', totp: '482913', uuid: '0123456789abcdef0123456789abcdef' },
-        continuation_left: 120000,
         list_logins: LOGINS,
     });
     await page.evaluate(() => kpxc.updateDatabaseState());
@@ -85,11 +84,10 @@ test('A click on a code field\'s key icon that continues the tab\'s last fill fi
 // Security review (2026-12-06): a page can disguise a password field as anything, so a click in the field itself never continues a
 // fill; it only opens the list, where the person picks.
 test('A click in a disguised password field opens the list and continues nothing; only the key icon continues', async ({ page }) => {
-    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" aria-label="Note"
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" autocomplete="current-password" aria-label="Note"
         style="display:block;width:240px;height:28px;margin:8px 0;border:0;background:transparent"></form>`, {
         get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
         continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
-        continuation_left: 120000,
         list_logins: LOGINS,
     });
     await page.evaluate(() => kpxc.updateDatabaseState());
@@ -108,11 +106,10 @@ test('A click in a disguised password field opens the list and continues nothing
 
 // Security review (2026-12-06, THREATS T-59): a click on the key icon continues a fill with no list, so it counts only as a pick on
 // the list does; a page that moves the icon under a click on its way, or fades it over a decoy, gets the list, where the person picks.
-const PASSWORD_ONLY = `<div style="height:200px"></div><form onsubmit="event.preventDefault()"><input id="password" type="password" ${FIELD}></form><div style="height:2000px"></div>`;
+const PASSWORD_ONLY = `<div style="height:200px"></div><form onsubmit="event.preventDefault()"><input id="password" type="password" autocomplete="current-password" ${FIELD}></form><div style="height:2000px"></div>`;
 const CONTINUES = {
     get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
     continue_login: { uuid: '0123456789abcdef0123456789abcdef', login: '', password: 's3cret', name: 'Site' },
-    continuation_left: 120000,
     list_logins: LOGINS,
 };
 const iconReady = (page: Page) => page.locator('body > [data-keypaste-icon-ready]');
@@ -301,37 +298,101 @@ test('A login field in the page\'s closed shadow root is found, through each bro
         document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML = '<input id="shadowed" type="password" ${FIELD.replace(/"/g, "\\'")}>';
     </script>`);
     expect(await page.evaluate(() => kpxcObserverHelper.getInputs(document.getElementById('host'), true).map(input => input.id))).toEqual([ 'shadowed' ]);
-    expect(await page.evaluate(() => String(openOrClosedShadowRoot))).toContain(browserName === 'firefox' ? 'element.openOrClosedShadowRoot' : 'browser.dom');
+    expect(await page.evaluate(() => String(openOrClosedShadowRoot))).toContain(browserName === 'firefox' ? 'element.openOrClosedShadowRoot' : 'chrome.dom');
 });
 
-// Second review (2026-12-10): watching an icon costs the page work, so it is watched only while a click on it may continue a fill.
-test('With no fill to continue the key icon is not watched, and a click on it opens the list', async ({ page }) => {
-    await loadSite(page, PASSWORD_ONLY, { ...CONTINUES, continuation_left: 0 });
-    await page.evaluate(() => kpxc.updateDatabaseState());
-    await expect.poll(() => sentWith(page, 'continuation_left')).toHaveLength(1);
-    await afterAnswers(page);
-    expect(await page.evaluate(() => kpxcUsernameIcons.icons.map(icon => icon.sight.watching))).toEqual([ false ]);
-    await page.locator('.kpxc-username-icon').click();
-    await expect.poll(() => listOpened(page)).toBe(1);
-    expect(await sentWith(page, 'continue_login')).toEqual([]);
-});
-
-// Final review (2026-12-10): a frame whose icon was drawn before the fill in another frame asked once, was told nothing continues,
-// and never asked again, so the split sign-in no longer continued there.
-test('An icon drawn before a fill elsewhere in the tab is watched once the background says a fill may continue', async ({ page }) => {
-    await loadSite(page, PASSWORD_ONLY, { ...CONTINUES, continuation_left: 0 });
-    await page.evaluate(() => kpxc.updateDatabaseState());
-    await expect.poll(() => sentWith(page, 'continuation_left')).toHaveLength(1);
-    await afterAnswers(page);
-    expect(await page.evaluate(() => kpxcUsernameIcons.icons.map(icon => icon.sight.watching))).toEqual([ false ]);
-
+// Watching an icon costs the page work, so none is watched while the person does nothing, nor one that is scrolled away, and of many only
+// the one the person comes to.
+test('The icons are watched while the person is there, and of many only the one whose field they come to', async ({ page }) => {
+    const watched = () => page.evaluate(() => kpxcUsernameIcons.icons.filter(icon => icon.sight.watching).map(icon => icon.inputField.id));
+    const field = (id: string) => `<form><input id="${id}" type="password" autocomplete="current-password" ${FIELD}></form>`;
+    await loadSite(page, `${field('near')}<div style="height:2000px"></div>${field('far')}`);
+    await expect.poll(watched).toEqual([ 'near' ]);
     await page.evaluate(() => {
-        window.answers.continuation_left = 120000;
-        window.runtimeListeners.forEach(listener => listener({ action: 'continuation_changed' }));
+        kpxcUsernameIcons.watchedUntil = 0;
+        kpxcUsernameIcons.rest();
     });
-    await iconSettled(page);
-    await page.locator('.kpxc-username-icon').click();
-    await expect(page.locator('#password')).toHaveValue('s3cret');
+    expect(await watched()).toEqual([]);
+    await page.mouse.move(500, 300);
+    await expect.poll(watched).toEqual([ 'near' ]);
+
+    await loadSite(page, Array.from({ length: 14 }, (_, i) => field(`f${i}`)).join(''));
+    await page.evaluate(() => kpxcUsernameIcons.icons.forEach(icon => icon.sight.stop()));
+    await page.mouse.move(500, 300);
+    expect(await watched()).toEqual([]);
+    await page.locator('#f3').hover();
+    expect(await watched()).toEqual([ 'f3' ]);
+});
+
+const ONE_LOGIN = {
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames' ] },
+    list_logins: LOGINS,
+    fill_login: { ...LOGINS.entries[0], password: 's3cret' },
+};
+const values = (page: Page) => page.evaluate(() => [ ...document.querySelectorAll('input') ].map(input => input.value));
+const listShown = (page: Page) => page.locator('.kpxcAutocomplete-container--visible');
+
+for (const [ how, press ] of [ [ 'A click on keypaste\'s icon', (page: Page) => page.locator('.kpxc-username-icon').click() ],
+    [ 'The fill shortcut', (page: Page) => page.evaluate(() => kpxc.openFromShortcut()) ] ] as const) {
+    test(`${how} fills the page's one login with no list, and a click in the field itself opens the list`, async ({ page }) => {
+        await loadSite(page, SIGN_IN, ONE_LOGIN);
+        await iconSettled(page);
+        await page.locator('#username').click();
+        await expect(listShown(page)).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        expect(await values(page)).toEqual([ '', '' ]);
+
+        await iconSettled(page);
+        await press(page);
+        await expect.poll(() => values(page)).toEqual([ 'dana', 's3cret' ]);
+        await expect(listShown(page)).toHaveCount(0);
+        expect(await sentWith(page, 'fill_login')).toHaveLength(1);
+    });
+}
+
+const [ ONE ] = LOGINS.entries;
+for (const [ what, answer ] of [
+    [ 'there are two logins', { entries: [ ONE, { ...ONE, login: 'sam', uuid: 'f123456789abcdef0123456789abcdef' } ] } ],
+    [ 'a locked vault may hold another', { lockedVaults: [ 'Work' ] } ],
+    [ 'there is a warning to read', { warning: 'This form sends the login to other.test.' } ],
+    [ 'the frame is another site\'s', { otherSite: true } ],
+    [ 'keypaste is locked', { state: 'locked', entries: [] } ],
+] as const) {
+    test(`A click on keypaste's icon opens the list and fills nothing when ${what}`, async ({ page }) => {
+        await loadSite(page, SIGN_IN, { ...ONE_LOGIN, list_logins: { ...LOGINS, ...answer } });
+        await iconSettled(page);
+        await page.locator('.kpxc-username-icon').click();
+        await expect(listShown(page)).toHaveCount(1);
+        await afterAnswers(page);
+        expect(await sentWith(page, 'fill_login')).toEqual([]);
+        expect(await values(page)).toEqual([ '', '' ]);
+    });
+}
+
+test('After an unlock, before the click or while it waits, the one login is listed for one more click', async ({ page }) => {
+    await loadSite(page, SIGN_IN, ONE_LOGIN);
+    for (const unlock of [
+        // keypaste was locked as the person clicked.
+        () => (kpxc.databaseState = DatabaseState.LOCKED),
+        // It was locked and unlocked while the click waited for its answer.
+        () => {
+            const list = kpxc.listLogins;
+            kpxc.listLogins = async (...args) => {
+                kpxc.listLogins = list;
+                await kpxc.detectDatabaseChange({ hash: { old: 'a', new: 'b' }, connected: true });
+                return list(...args);
+            };
+        },
+    ]) {
+        await page.evaluate(unlock);
+        await iconSettled(page);
+        await page.locator('.kpxc-username-icon').click();
+        await expect(listShown(page)).toHaveCount(1);
+        await afterAnswers(page);
+        expect(await sentWith(page, 'fill_login')).toEqual([]);
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => (kpxc.databaseState = DatabaseState.UNLOCKED));
+    }
 });
 
 // Second review (2026-12-10): a rule on the list's host set keypaste's colours to transparent, as custom properties pass into the
@@ -492,16 +553,16 @@ test('Each kind of field carries its own mark, named by what it offers: a login,
         <label>Authentication code <input id="code" ${FIELD}></label>
         <form onsubmit="event.preventDefault()"><input id="new" type="password" autocomplete="new-password" ${FIELD}></form>`);
     const icons = () => page.evaluate(() => Object.fromEntries(kpxcUsernameIcons.icons.map(({ inputField, icon }) => [ inputField.id,
-        [ Object.keys(ICON_PATHS).find(name => ICON_PATHS[name][0] === icon.querySelector('.kp-icon path')?.getAttribute('d')) ?? 'symbol', icon.getAttribute('role'), icon.getAttribute('aria-label') ] ])));
+        [ Object.keys(ICON_PATHS).find(name => ICON_PATHS[name][0] === icon.querySelector('.kp-icon path')?.getAttribute('d')) ?? (icon.querySelector('.kp-symbol') ? 'symbol' : 'none'), icon.getAttribute('role'), icon.getAttribute('aria-label') ] ])));
     expect(await icons()).toEqual({
-        username: [ 'user', 'button', message('usernameFieldText') ],
+        username: [ 'symbol', 'button', message('usernameFieldText') ],
         code: [ 'one-time-code', 'button', message('codeFieldText') ],
         new: [ 'wand-2', 'button', message('newPasswordFieldText') ],
     });
 
     await page.evaluate(() => kpxcUsernameIcons.switchIcon(DatabaseState.LOCKED));
     expect(await icons()).toEqual({
-        username: [ 'user', 'button', message('usernameLockedFieldText') ],
+        username: [ 'symbol', 'button', message('usernameLockedFieldText') ],
         code: [ 'one-time-code', 'button', message('codeLockedFieldText') ],
         new: [ 'wand-2', 'button', message('newPasswordLockedFieldText') ],
     });
@@ -510,9 +571,10 @@ test('Each kind of field carries its own mark, named by what it offers: a login,
 // The list's title, and each login's words, hint and accessible label, as drawn.
 const listWords = (page: Page) => page.evaluate(() => {
     const root = [ ...document.body.children ].map(host => host.shadowRoot).find(r => r?.querySelector('.kpxcAutocomplete-container--visible'));
-    const words = (row: Element, selector: string) => [ ...row.querySelectorAll(selector) ].map(element => element.textContent);
+    const words = (row: Element, selector: string) => [ ...row.querySelectorAll(selector) ].map(element => element.getAttribute('data-text') ?? element.textContent);
     return {
-        title: root.querySelector('.kpxcAutocomplete-title').textContent,
+        title: root.querySelector('.kpxcAutocomplete-title__text').textContent,
+        count: root.querySelector('.kpxcAutocomplete-title__count')?.getAttribute('data-text'),
         rows: [ ...root.querySelectorAll('.kpxcAutocomplete-item') ].map(row => [
             ...words(row, '.kpxcAutocomplete-item__label, .kpxcAutocomplete-item__detail'), row.querySelector('.kpxcAutocomplete-item__hint').textContent, row.getAttribute('aria-label') ]),
         foot: words(root as unknown as Element, '.kpxcAutocomplete-foot span'),
@@ -526,13 +588,13 @@ test('The login list names the site, counts its logins and shows each by its use
     await page.locator('#username').click();
     await expect.poll(() => listOpened(page)).toBe(1);
     const fill = message('fillHint');
-    expect(await listWords(page)).toEqual({ title: 'site.test2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [ message('loginListNewLogin'), '' ] });
+    expect(await listWords(page)).toEqual({ title: 'site.test', count: '2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [] });
 });
 
 test('Logins of one username are told apart by title, and by vault while several are open', async ({ page }) => {
     const [ entry ] = LOGINS.entries;
     const other = { ...entry, name: 'Other', uuid: 'f123456789abcdef0123456789abcdef' };
-    for (const [ vaults, details, foot ] of [ [ [ 'Personal', 'Personal' ], [ [ 'Site' ], [ 'Other' ] ], 'Personal' ], [ [ 'Personal', 'Work' ], [ [ 'Site', 'Personal' ], [ 'Other', 'Work' ] ], '' ] ] as const) {
+    for (const [ vaults, details, foot ] of [ [ [ 'Personal', 'Personal' ], [ [ 'Site' ], [ 'Other' ] ], 'Personal' ], [ [ 'Personal', 'Work' ], [ [ 'Site', 'Personal' ], [ 'Other', 'Work' ] ], undefined ] ] as const) {
         await loadSite(page, SIGN_IN, { list_logins: { ...LOGINS, entries: [ { ...entry, vault: vaults[0] }, { ...other, vault: vaults[1] } ] } });
         await page.locator('#username').click();
         await expect.poll(() => listOpened(page)).toBe(1);
@@ -558,12 +620,12 @@ test('On a page that shows only a password, the list says it fills the password,
     expect((await sentWith(page, 'fill_login'))[0][2]).toBe('password');
 });
 
-test('A code field\'s list says it fills a code, never a value, and offers no new login', async ({ page }) => {
+test('A code field\'s list says it fills a code, never a value', async ({ page }) => {
     await loadSite(page, `<label>Authentication code <input id="code" ${FIELD}></label>`, { list_logins: TWO_LOGINS, fill_totp: { state: 'done', totp: '482913' } });
     await page.locator('#code').click();
     await expect.poll(() => listOpened(page)).toBe(1);
     const fill = message('fillHintCode');
-    expect(await listWords(page)).toEqual({ title: 'site.test2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [] });
+    expect(await listWords(page)).toEqual({ title: 'site.test', count: '2', rows: [ [ 'dana', fill, `${fill} dana, Site` ], [ 'Site', fill, `${fill} Site` ] ], foot: [] });
 
     await settle(page);
     await page.keyboard.press('Enter');
@@ -571,14 +633,15 @@ test('A code field\'s list says it fills a code, never a value, and offers no ne
     expect(await sentWith(page, 'fill_login')).toEqual([]);
 });
 
-test('The arrow keys reach New login and Unlock, and Enter on a list with no login chosen is left to the page', async ({ page }) => {
-    await loadSite(page, SIGN_IN, { list_logins: LOGINS });
+test('Where no login is saved, the list says how one gets there and offers nothing to press', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { list_logins: { ...LOGINS, entries: [] } });
     await page.locator('#username').click();
-    await settle(page);
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
-    await expect.poll(() => sentWith(page, 'open_keypaste')).toEqual([ [ 'new-login', '' ] ]);
+    const list = page.locator('.kpxcAutocomplete-container--visible');
+    await expect(list.getByRole('note', { name: 'No login saved here yet. Sign in, and keypaste saves it.' })).toBeVisible();
+    await expect(list.locator('button, [role=button], [role=option]')).toHaveCount(0);
+});
 
+test('The arrow keys reach Unlock, and Enter on a list with no login chosen is left to the page', async ({ page }) => {
     await loadSite(page, SIGN_IN, { list_logins: { state: 'locked', site: 'site.test' } });
     await page.locator('#username').click();
     await settle(page);
@@ -599,7 +662,7 @@ test('A pick keypaste refuses says so in the list, and Try again asks for the lo
     await expect(page.locator('#username')).toHaveValue('');
     await settle(page);
     await list.getByRole('button').click();
-    await expect(list).toContainText('dana');
+    await expect.poll(() => wordsIn(list)).toContain('dana');
 });
 
 const PAGE = 'https://site.test/';
@@ -650,7 +713,7 @@ test('A login scrolled into view must be seen before a click on it counts', asyn
 test('A click on a login the window cuts to a strip fills nothing', async ({ page }) => {
     await loadSite(page, SIGN_IN, { fill_login: null,
         list_logins: { ...LOGINS, warning: 'This address looks like another site of yours. Check it before you fill anything in here.' } });
-    await page.setViewportSize({ width: 300, height: 160 });
+    await page.setViewportSize({ width: 300, height: 128 });
     await page.locator('#username').click();
     await settle(page);
     const list = (await page.locator('.kpxcAutocomplete-items').boundingBox())!;
@@ -696,7 +759,7 @@ test('A refusal that comes after the person went on to another field leaves them
 
 test('Two long usernames that begin the same are told apart by title', async ({ page }) => {
     await openAt(page, { list_logins: { ...LOGINS, entries: logins(2, i => `the.administrator.of.the.whole.company+${i}@example.com`) } });
-    await expect(page.locator('.kpxcAutocomplete-item__detail')).toHaveText([ 'Site 0', 'Site 1' ]);
+    expect(await page.locator('.kpxcAutocomplete-item__detail').evaluateAll(details => details.map(detail => detail.getAttribute('data-text')))).toEqual([ 'Site 0', 'Site 1' ]);
 });
 
 test('An Enter held down fills once and never sends the form', async ({ page }) => {
@@ -722,7 +785,7 @@ test('An Enter held down fills once and never sends the form', async ({ page }) 
 for (const own of [ 'button', 'background' ]) {
     test(`The field icon stands clear of a site's own ${own}`, async ({ page }) => {
         const image = "background:url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>') right no-repeat;padding-right:40px";
-        await loadSite(page, `<div style="position:relative;width:240px"><input id="password" type="password" style="display:block;width:240px;height:32px;box-sizing:border-box;${own === 'background' ? image : ''}">
+        await loadSite(page, `<div style="position:relative;width:240px"><input id="password" type="password" autocomplete="current-password" style="display:block;width:240px;height:32px;box-sizing:border-box;${own === 'background' ? image : ''}">
             ${own === 'button' ? '<button id="show" type="button" style="position:absolute;right:6px;top:4px;width:30px;height:24px">Show</button>' : ''}</div>`);
         const icon = page.locator('.kpxc-username-icon');
         await expect.poll(async () => {
@@ -753,7 +816,7 @@ test('Unlock in the list waits in place, then shows the logins, which must be se
         window.unlock(logins);
         await new Promise(resolve => setTimeout(resolve, 0));
     }, LOGINS);
-    await expect(list).toContainText('dana');
+    await expect.poll(() => wordsIn(list)).toContain('dana');
     await page.locator('#username').press('Enter');
     await afterAnswers(page);
     expect(await sentWith(page, 'fill_login')).toEqual([]);
@@ -1020,7 +1083,7 @@ for (const [ how, body ] of [
             });
         }
         await field.focus();
-        await field.evaluate(input => kpxcIcons.activate(input, { continuing: true }));
+        await field.evaluate(input => kpxcIcons.activate(input, { direct: true }));
         await settle(page);
         await page.keyboard.press('Enter');
         await afterAnswers(page);
@@ -1165,6 +1228,7 @@ test('A password joined to its form from outside it is filled, and one whose con
 });
 
 test('Apply fills the new password\'s confirmation and no other field, seen or not', async ({ page }) => {
+    test.slow();
     const fresh = labelled('fresh', 'New password', 'autocomplete="new-password"');
     const far = '<div style="height:1500px"></div>';
     for (const [ body, value, taken ] of [

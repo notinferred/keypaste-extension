@@ -62,7 +62,8 @@ test('The bar offers to save a new login, update the one that matches, choose am
     expect(await offerFor(page, 'new', 'dana', { state: 'locked' })).toEqual({ offer: 'save', count: 0 });
     expect(await offerFor(page, 'change', 'dana', { state: 'locked' })).toEqual({ offer: 'choose', count: 0 });
     expect(await offerFor(page, 'login', 'dana', { state: 'locked' })).toBeNull();
-    expect(await offerFor(page, 'new', 'dana', { state: 'disconnected' })).toBeNull();
+    expect(await offerFor(page, 'new', 'dana', { state: 'disconnected' })).toEqual({ offer: 'save', count: 0 });
+    expect(await offerFor(page, 'login', 'dana', { state: 'disconnected' })).toBeNull();
 });
 
 test('A submitted login is offered to each page of the tab\'s top frame until it is answered, and its password goes to keypaste only with the answer', async ({ page }) => {
@@ -135,7 +136,7 @@ test('The Update bar names the matching login\'s username as keypaste listed it'
     expect(offer).toMatchObject({ offer: 'update', username: 'Dana' });
 });
 
-test('A held login is dropped when its tab closes, keypaste locks, or the tab leaves its origin', async ({ page }) => {
+test('A held login is dropped when its tab closes or leaves its origin, and waits for the unlock when keypaste locks', async ({ page }) => {
     const kept = await page.evaluate(async ({ TAB, SENDER }) => {
         keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [] });
         const hold = () => page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
@@ -156,7 +157,7 @@ test('A held login is dropped when its tab closes, keypaste locks, or the tab le
         results.push(page.submittedLogins.has(TAB.id));
         return results;
     }, { TAB, SENDER });
-    expect(kept).toEqual([ false, false, false, null, true ]);
+    expect(kept).toEqual([ false, true, false, null, true ]);
 });
 
 test('The extension asks keypaste for a site\'s login names at most three times a minute per tab', async ({ page }) => {
@@ -209,7 +210,7 @@ test('Past three lookups a minute, the names keypaste last gave decide the offer
     expect(result).toEqual({ fourth: 'save', known: null, other: 'save', saved: null, names: Array(5).fill([ 1, 0 ]) });
 });
 
-test('An offer keypaste was still asked about is not given once its login was dropped or replaced', async ({ page }) => {
+test('An offer keypaste was still asked about is made anew once it locked, and not given once its login was dropped or replaced', async ({ page }) => {
     const given = await page.evaluate(async ({ TAB, SENDER }) => {
         const during = async (id, change) => {
             const tab = { ...TAB, id };
@@ -218,8 +219,9 @@ test('An offer keypaste was still asked about is not given once its login was dr
             await page.rememberSubmittedLogin(tab, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
             const offer = page.takeSaveOffer(tab, [], SENDER);
             await change(tab);
+            keepass.listLogins = async () => ({ state: 'locked' });
             answer({ state: 'unlocked', site: 'example.com', entries: [] });
-            return (await offer)?.offer ?? null;
+            return (await offer)?.state ?? null;
         };
         return [
             await during(21, () => {}),
@@ -229,7 +231,7 @@ test('An offer keypaste was still asked about is not given once its login was dr
             await during(25, (tab) => page.rememberSubmittedLogin(tab, [ { username: 'sam', password: 'typed-2', kind: 'new' } ], SENDER)),
         ];
     }, { TAB, SENDER });
-    expect(given).toEqual([ 'save', null, null, null, null ]);
+    expect(given).toEqual([ 'unlocked', 'locked', null, null, null ]);
 });
 
 test('A login saved from one tab is never offered in another from the names kept before it', async ({ page }) => {
@@ -251,7 +253,7 @@ test('A login saved from one tab is never offered in another from the names kept
     expect(result).toEqual({ waiting: 'update', limited: null });
 });
 
-test('An unanswered offer is given to five pages at most, and then its login is dropped', async ({ page }) => {
+test('An unanswered offer is given to five pages at most, and its login then waits in the popup alone', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
         keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [] });
         await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
@@ -261,7 +263,7 @@ test('An unanswered offer is given to five pages at most, and then its login is 
         }
         return { given, held: page.submittedLogins.has(TAB.id) };
     }, { TAB, SENDER });
-    expect(result).toEqual({ given: [ true, true, true, true, true, false ], held: false });
+    expect(result).toEqual({ given: [ true, true, true, true, true, false ], held: true });
 });
 
 const REGISTRY_ENDINGS = [ 'geek.nz', 'school.nz', 'maori.nz', 'asso.fr', 'info.pl', 'tokyo.jp', 'firm.in', 'police.uk', 'blog.br', 'store.ro' ];
@@ -437,7 +439,7 @@ test('A request that may unlock names the pairing and asks to unlock, and the po
             asked.push({ action, data, triggerUnlock, waits: keepass.unlockWaits });
             return { message: { password: 'generated-1', generated: 'history-1' } };
         };
-        const answer = await keepass.generatePassword(TAB, [ TAB.url, { passwordrules: 'minlength: 20;', minlength: 12, ignored: 'x' } ]);
+        const answer = await keepass.generatePassword(TAB, [ TAB.url, { passwordrules: 'minlength: 20;', minlength: 12, ignored: 'x' }, undefined, { unlock: true } ]);
         return { answer, asked, waits: keepass.unlockWaits, heard: broadcast.filter(m => m.action === 'unlock_wait_changed').map(m => m.waiting) };
     }, { TAB });
 
@@ -514,32 +516,6 @@ test('A split sign-in continues the tab\'s last fill once each for its password 
         { action: 'get-login', fill: 'password', continued: 'true', uuid: '0123456789abcdef0123456789abcdef' },
         { action: 'get-totp', fill: undefined, continued: 'true', uuid: '0123456789abcdef0123456789abcdef' },
     ]);
-});
-
-// Final review (2026-12-10): a frame that asked before the fill was told nothing continues, so keeping a continuation tells them all.
-test('Keeping a continuation tells every frame of the tab, and forgetting one tells none', async ({ page }) => {
-    const told = await page.evaluate(() => {
-        const sent = [];
-        browser.tabs.sendMessage = (tabId, message, options) => (sent.push([ tabId, message, options ?? null ]), Promise.resolve());
-        page.keepContinuation({ id: 9 }, { uuid: 'uuid-1', continueSite: 'example.com', continueSeconds: 120 }, [ 'username' ]);
-        page.keepContinuation({ id: 9 }, { uuid: 'uuid-1' }, [ 'username' ]);
-        return sent;
-    });
-    expect(told).toEqual([ [ 9, { action: 'continuation_changed' }, null ] ]);
-});
-
-// A page watches its key icons only while a click on one may continue the tab's last fill, so it asks how long that is.
-test('A page learns how long the tab\'s last fill may continue on its site, and nothing elsewhere or after the window', async ({ page }) => {
-    const left = await page.evaluate(async () => {
-        page.continuations.set(9, { uuid: 'uuid-1', site: 'example.com', until: Date.now() + 60000, filled: [ 'username' ] });
-        const ask = (url, tabId = 9) => page.continuationLeft({ id: tabId, url }, [], { url, frameId: 0 });
-        const result = [ await ask('https://login.example.com/password'), await ask('https://example.org/'), await ask('https://example.com/', 10) ];
-        page.continuations.set(9, { uuid: 'uuid-1', site: 'example.com', until: Date.now() - 1, filled: [ 'username' ] });
-        return [ ...result, await ask('https://example.com/') ];
-    });
-    expect(left[0]).toBeGreaterThan(55000);
-    expect(left[0]).toBeLessThanOrEqual(60000);
-    expect(left.slice(1)).toEqual([ 0, 0, 0 ]);
 });
 
 test('With a keypaste that offers no continued fill, nothing is continued and the pick asks as 1.0.0 did', async ({ page }) => {
@@ -865,15 +841,15 @@ for (const how of [ 'keypaste locks', 'its host exits' ]) {
     });
 }
 
-test('New login from the popup is for the tab it opened over, and a page can name no other tab', async ({ page }) => {
+test('What the popup opens keypaste for is for the tab it opened over, and a page can name no other tab', async ({ page }) => {
     const tabs = await page.evaluate(async ({ POPUP }) => {
         const asked = [];
         keepass.openKeypaste = async (tab, args) => asked.push([ tab.id, args ]);
-        await page.openKeypaste({ id: 3 }, [ 'new-login', '', 7 ], POPUP);
-        await page.openKeypaste({ id: 3 }, [ 'new-login', '', 7 ], { url: 'https://evil.test/' });
+        await page.openKeypaste({ id: 3 }, [ 'unlock', 'Acme', 7 ], POPUP);
+        await page.openKeypaste({ id: 3 }, [ 'unlock', 'Acme', 7 ], { url: 'https://evil.test/' });
         return asked;
     }, { POPUP });
-    expect(tabs).toEqual([ [ 7, [ 'new-login', '' ] ], [ 3, [ 'new-login', '' ] ] ]);
+    expect(tabs).toEqual([ [ 7, [ 'unlock', 'Acme' ] ], [ 3, [ 'unlock', 'Acme' ] ] ]);
 });
 
 test('Cancel while pairing waits on an unlock pairs nothing, even if keypaste unlocks at that moment', async ({ page }) => {
@@ -1201,7 +1177,7 @@ const generating = (page: Page, { locked = false, features = [ 'generator' ], re
             keepass.features = features;
             return refusesSettings && message.settings ? { errorCode: '6' } : { message: { password: 'made-up-1', generated: 'g', ...gives } };
         };
-        const answer = await page.generatePassword(TAB, [ {}, 'password length=20 lower' ], SENDER);
+        const answer = await page.generatePassword(TAB, [ {}, 'password length=20 lower', { unlock: locked } ], SENDER);
         return { asked, answer };
     }, { TAB, SENDER, locked, features, refusesSettings, gives });
 
@@ -1218,6 +1194,24 @@ test('The person\'s settings go only to a keypaste that follows them, or to a lo
     expect(await generating(page, { locked: true, features: [ 'fill' ] })).toEqual({ asked: [ chosen ], answer: kept });
     expect(await generating(page, { locked: true, features: [ 'fill' ], refusesSettings: true })).toEqual({ asked: [ chosen, plain ], answer: kept });
     expect((await generating(page, { refusesSettings: true })).answer).toEqual({ state: 'refused' });
+});
+
+test('A page is told whether keypaste is locked, not running or not answering, and a password unlocks none unasked', async ({ page }) => {
+    const told = await page.evaluate(async ({ TAB, SENDER }) => {
+        const asked = [];
+        const states = [];
+        keepass.features = [ 'generator' ];
+        keepass.testAssociation = async () => false;
+        keepass.askUnlocking = async (action) => (asked.push(action), { errorCode: '1' });
+        for (const [ running, available, port ] of [ [ true, true, {} ], [ false, true, {} ], [ true, false, {} ], [ true, false, null ] ]) {
+            Object.assign(keepass, { isDatabaseClosed: true, isKeypasteRunning: running, isKeypasteAvailable: available, isConnected: available });
+            keepassClient.nativePort = port;
+            states.push([ (await page.listLogins(TAB, [ '', {} ], SENDER)).state, (await page.generatePassword(TAB, [ {}, 'password length=20' ], SENDER)).state ]);
+        }
+        return { asked, states };
+    }, { TAB, SENDER });
+    expect(told.states).toEqual([ 'locked', 'not-running', 'not-answering', 'disconnected' ].map(state => [ state, state ]));
+    expect(told.asked).toEqual([]);
 });
 
 test('A password applied or copied is named to keypaste by its id alone, and a keypaste that locked since is not asked to unlock for it', async ({ page }) => {
@@ -1237,4 +1231,128 @@ test('A password applied or copied is named to keypaste by its id alone, and a k
         framed: { state: 'frame' },
         locked: { state: 'locked' },
     });
+});
+
+test('A site counts as given a new password on that page and the next, on its own origin, once one was applied or sent, not saved from the menu', async ({ page }) => {
+    const given = await page.evaluate(async ({ TAB, SENDER }) => {
+        const ask = (tab = TAB, sender = SENDER) => page.newPasswordWasGiven(tab, [], sender);
+        const results = [ await ask() ];
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'login' } ], SENDER);
+        results.push(await ask());
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', asked: true } ], SENDER);
+        results.push(await ask());
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], SENDER);
+        const other = 'https://other.example.com/signup';
+        results.push(await ask(), await ask({ ...TAB, id: 8 }), await ask({ ...TAB, url: other }, { ...SENDER, url: other }));
+        page.countPage(TAB.id);
+        results.push(await ask());
+        page.countPage(TAB.id);
+        results.push(await ask());
+        await kpxcEvent.onMessage({ action: 'new_password_given' }, { tab: TAB, ...SENDER });
+        results.push(await kpxcEvent.onMessage({ action: 'new_password_was_given' }, { tab: TAB, ...SENDER }));
+        const now = Date.now();
+        Date.now = () => now + 11 * 60 * 1000;
+        results.push(await ask());
+        return { results, held: JSON.stringify([ ...page.newPasswords ]) };
+    }, { TAB, SENDER });
+    expect(given.results).toEqual([ false, false, false, true, false, false, true, false, true, false ]);
+    expect(given.held).not.toContain('typed-1');
+});
+
+// Background state for a login keypaste may save by itself, in a tab of its own.
+const readyToSave = (page: Page) => page.evaluate(() => {
+    window.wrote = [];
+    keepass.features = [ 'saves' ];
+    keepass.isDatabaseClosed = false;
+    keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [] });
+    keepass.writeLogin = async (tab, args) => (window.wrote.push([ args[0], args[3]?.answer ]), { state: 'done', written: args[0] === 'undo-login' ? 'undone' : 'saved', uuid: 'uuid-1', vault: '' });
+    window.sendLogin = async (tab, sender, more = {}) => {
+        await page.rememberSubmittedLogin(tab, [ { username: 'dana', password: 'typed-1', kind: 'login', ...more } ], sender);
+        return page.takeSaveOffer(tab, [], { ...sender, frameId: 0 });
+    };
+});
+
+test('Whatever a page answers, keypaste saves by itself only a login that needs no answer', async ({ page }) => {
+    await readyToSave(page);
+    const answered = (more: object, sender = {}, before = '') => page.evaluate(async ({ more, sender, before, TAB, SENDER }) => {
+        await new Function(before)();
+        window.wrote.length = 0;
+        page.lookups.clear();
+        await window.sendLogin(TAB, { ...SENDER, ...sender }, more);
+        const { id } = page.submittedLogins.get(TAB.id);
+        const { state } = await page.answerSaveOffer(TAB, [ id, 'automatic' ], SENDER);
+        return [ state, window.wrote.length, page.submittedLogins.has(TAB.id) ];
+    }, { more, sender, before, TAB, SENDER });
+    const refused = [ 'refused', 0, true ];
+
+    expect(await answered({})).toEqual([ 'done', 1, false ]);
+    expect(await answered({ username: '' })).toEqual(refused);
+    expect(await answered({ foundName: '' })).toEqual(refused);
+    expect(await answered({ kind: 'change' })).toEqual(refused);
+    expect(await answered({ unsent: true })).toEqual(refused);
+    expect(await answered({ asked: true })).toEqual(refused);
+    expect(await answered({}, { frameId: 3 })).toEqual(refused);
+    expect(await answered({}, {}, 'stored.saveByItself = false')).toEqual(refused);
+    expect(await answered({}, {}, 'stored.saveByItself = true; keepass.features = []')).toEqual(refused);
+    expect(await answered({}, {}, 'keepass.features = [ "saves" ]; keepass.isDatabaseClosed = true')).toEqual(refused);
+});
+
+test('A save by itself never asks keypaste to unlock, and Undo and Edit work for its site alone, for 30 minutes', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const asked = [];
+        Object.assign(keepass, { features: [ 'saves' ], keyRing: { hash: { id: 'pairing', key: 'key' } }, databaseHash: 'hash', isConnected: true, serverPublicKey: 'server-key' });
+        keepass.ask = async (action, _tab, data, triggerUnlock = false) => (asked.push([ action, data.answer ?? data.what ?? '', data.url, triggerUnlock ]), { message: { written: 'saved', uuid: 'uuid-1' } });
+        await keepass.writeLogin(TAB, [ 'set-login', TAB.url, '', { login: 'dana', password: 'typed-1', answer: 'automatic' } ]);
+        keepass.isDatabaseClosed = false;
+        const write = (minutes) => page.noteWrite({ uuid: 'uuid-1', url: TAB.url, written: 'saved', at: Date.now() - minutes * 60000 });
+        const other = { id: 8, url: 'https://evil.test/' };
+        write(29);
+        const elsewhere = [ (await page.undoLogin(other, [ 'uuid-1' ], { url: other.url })).state, await page.openKeypaste(other, [ 'login', 'uuid-1' ], { url: other.url }) ];
+        const here = [ await page.openKeypaste(TAB, [ 'login', 'uuid-1' ], SENDER), (await page.undoLogin(TAB, [ 'uuid-1' ], SENDER)).state ];
+        write(31);
+        const late = [ (await page.undoLogin(TAB, [ 'uuid-1' ], SENDER)).state, await page.openKeypaste({}, [ 'login', 'uuid-1' ], { url: browser.runtime.getURL('popups/popup.html') }) ];
+        return { asked, elsewhere, here, late };
+    }, { TAB, SENDER });
+    expect(result.asked).toEqual([
+        [ 'set-login', 'automatic', TAB.url, false ],
+        // keypaste opens a login only for a page of its own site.
+        [ 'open-keypaste', 'login', 'https://evil.test/', false ], [ 'open-keypaste', 'login', TAB.url, false ], [ 'undo-login', '', TAB.url, true ],
+    ]);
+    expect(result.elsewhere).toEqual([ 'refused', true ]);
+    expect(result.here).toEqual([ true, 'done' ]);
+    expect(result.late).toEqual([ 'refused', false ]);
+});
+
+test('The popup alone is told of the site\'s waiting and saved logins, with no password, and its answer saves or drops one', async ({ page }) => {
+    await readyToSave(page);
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const popup = { url: browser.runtime.getURL('popups/popup.html') };
+        const url = TAB.url;
+        browser.tabs.get = async (id) => ({ id, url: id === 9 ? 'https://other.test/' : url });
+        const saves = (sender = popup, id = TAB.id) => page.popupSaves({}, [ id ], sender);
+        const results = {};
+        await window.sendLogin(TAB, SENDER);
+        results.unasked = [ (await saves()).waiting, page.isWaiting(TAB.id) ];
+        await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+        results.waiting = [ (await saves()).waiting, page.isWaiting(TAB.id) ];
+        results.elsewhere = [ await saves(SENDER), await saves(popup, 9) ];
+        const { id } = page.submittedLogins.get(TAB.id);
+        results.fromPage = (await page.answerFromPopup(TAB, [ TAB.id, id, 'save' ], SENDER)).state;
+        results.saved = (await page.answerFromPopup({}, [ TAB.id, id, 'save' ], popup)).state;
+        page.forgetTab(TAB.id);
+        results.after = await saves();
+        results.all = JSON.stringify([ results, await saves() ]);
+        results.undone = (await page.undoLogin({}, [ 'uuid-1' ], popup)).state;
+        results.gone = (await saves()).saved;
+        return results;
+    }, { TAB, SENDER });
+    expect(result.unasked).toEqual([ null, false ]);
+    expect(result.waiting).toEqual([ { id: expect.any(String), username: 'dana', offer: 'save' }, true ]);
+    expect(result.elsewhere).toEqual([ {}, { waiting: null } ]);
+    expect(result.fromPage).toBe('refused');
+    expect(result.saved).toBe('done');
+    expect(result.after).toEqual({ waiting: null, saved: { uuid: 'uuid-1', username: 'dana', site: '', written: 'saved', at: expect.any(Number) } });
+    expect(result.all).not.toContain('typed-1');
+    expect(result.undone).toBe('done');
+    expect(result.gone).toBeUndefined();
 });

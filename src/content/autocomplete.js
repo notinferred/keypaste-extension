@@ -9,6 +9,10 @@ function cancelEvent(e) {
     e.stopImmediatePropagation();
 }
 
+// Words only the person may read, such as a username or that there is none, drawn by the stylesheet from an attribute: a page's own search finds the text of a
+// closed shadow root.
+const createPrivateText = (className, text) => kpxcUI.createElement('span', `kpxcAutocomplete-private ${className}`, { 'data-text': text });
+
 // Keeps an Enter the list answered from the page while it is still held down, since its repeats would send the form just filled.
 const keepHeldEnter = function() {
     const held = new AbortController();
@@ -172,7 +176,7 @@ class Autocomplete {
             const title = kpxcUI.createElement('div', 'kpxcAutocomplete-title', { role: 'heading', 'aria-level': '2' });
             title.append(createSymbol(), kpxcUI.createElement('span', 'kpxcAutocomplete-title__text', {}, row.text));
             if (row.count) {
-                title.append(kpxcUI.createElement('span', 'kpxcAutocomplete-title__count', {}, String(row.count)));
+                title.append(createPrivateText('kpxcAutocomplete-title__count', String(row.count)));
             }
             return title;
         }
@@ -184,11 +188,15 @@ class Autocomplete {
         }
 
         if (row.kind === 'note') {
-            return kpxcUI.createElement('div', 'kpxcAutocomplete-note', { role: 'note' }, row.text);
+            return kpxcUI.createElement('div', 'kpxcAutocomplete-private kpxcAutocomplete-note', { role: 'note', 'aria-label': row.text, 'data-text': row.text });
         }
 
         if (row.kind === 'choice') {
             return this.drawChoice(row);
+        }
+
+        if (row.kind === 'notice') {
+            return this.drawNotice(row);
         }
 
         return row.kind === 'footer' ? this.drawFooter(row) : this.drawStatus(row);
@@ -201,9 +209,9 @@ class Autocomplete {
             'aria-selected': 'false',
             'aria-label': row.label ?? row.text,
         });
-        choice.append(createIcon(row.icon), kpxcUI.createElement('span', 'kpxcAutocomplete-item__label', {}, row.text));
+        choice.append(createIcon(row.icon), createPrivateText('kpxcAutocomplete-item__label', row.text));
         for (const detail of [ row.detail, row.vault ].filter(Boolean)) {
-            choice.append(kpxcUI.createElement('span', 'kpxcAutocomplete-item__detail', {}, detail));
+            choice.append(createPrivateText('kpxcAutocomplete-item__detail', detail));
         }
 
         if (row.ready) {
@@ -220,7 +228,7 @@ class Autocomplete {
         const status = kpxcUI.createElement('div', 'kpxcAutocomplete-status');
         const icon = createIcon(row.icon);
         icon.classList.toggle('kpxcAutocomplete-status__warn', row.icon === 'alert-triangle');
-        status.append(icon, kpxcUI.createElement('span', 'kpxcAutocomplete-status__label', {}, row.text));
+        status.append(icon, row.vault ? createPrivateText('kpxcAutocomplete-status__label', row.text) : kpxcUI.createElement('span', 'kpxcAutocomplete-status__label', {}, row.text));
         if (row.button) {
             const button = kpxcUI.createElement('button', 'kpxcAutocomplete-button', { type: 'button' }, row.button);
             status.append(this.answering(button, button, row));
@@ -230,14 +238,28 @@ class Autocomplete {
         return status;
     }
 
+    // What went wrong with a fill, with the ways on.
+    drawNotice(row) {
+        const notice = kpxcUI.createElement('div', 'kpxcAutocomplete-notice', { role: 'alert' });
+        const words = kpxcUI.createElement('div', 'kpxcAutocomplete-notice__words');
+        words.append(kpxcUI.createElement('div', 'kpxcAutocomplete-notice__title', {}, row.title), kpxcUI.createElement('div', '', {}, row.text));
+        const buttons = kpxcUI.createElement('div', 'kpxcAutocomplete-notice__buttons');
+        for (const { text, act, primary } of row.buttons) {
+            const button = kpxcUI.createElement('button', `kpxcAutocomplete-button${primary ? ' kpxcAutocomplete-button--primary' : ''}`, { type: 'button' }, text);
+            // The page's field keeps the keyboard, which the button would give back.
+            button.addEventListener('mousedown', e => e.preventDefault());
+            buttons.append(this.answering(button, button, { kind: 'button', text, act }));
+        }
+        words.append(buttons);
+        const icon = createIcon(row.icon);
+        icon.classList.toggle('kpxcAutocomplete-status__warn', row.icon === 'alert-triangle');
+        notice.append(icon, words);
+        return notice;
+    }
+
     drawFooter(row) {
         const footer = kpxcUI.createElement('div', 'kpxcAutocomplete-foot');
-        if (row.act) {
-            const action = kpxcUI.createElement('div', 'kpxcAutocomplete-action', { role: 'button', 'aria-label': row.text });
-            action.append(createIcon(row.icon), kpxcUI.createElement('span', '', {}, row.text));
-            footer.append(this.answering(action, action, row));
-        }
-        footer.append(kpxcUI.createElement('span', 'kpxcAutocomplete-foot__vault', {}, row.vaultName ?? ''));
+        footer.append(createPrivateText('kpxcAutocomplete-foot__vault', row.vaultName));
         return footer;
     }
 
@@ -288,7 +310,11 @@ class Autocomplete {
         const chosen = this.choices[index]?.element;
         chosen?.scrollIntoView({ block: 'nearest' });
         const row = this.choices[index]?.row;
-        this.announcer.textContent = row ? row.label ?? [ row.text, row.button ].filter(Boolean).join(', ') : '';
+        this.announcer.replaceChildren();
+        if (row) {
+            // Named and not written, so that it is said and yet never found by the page's search.
+            this.announcer.append(kpxcUI.createElement('span', '', { role: 'img', 'aria-label': row.label ?? [ row.text, row.button ].filter(Boolean).join(', ') }));
+        }
     }
 
     // With byPerson, a click elsewhere, Escape or another list, a list still being asked for is called off too.
@@ -304,7 +330,7 @@ class Autocomplete {
         }
 
         this.container.classList.remove('kpxcAutocomplete-container--visible');
-        this.announcer.textContent = '';
+        this.announcer.replaceChildren();
         if (kpxcFields.popoverSupported && this.container.matches(':popover-open')) {
             this.container.hidePopover();
         }
@@ -454,7 +480,7 @@ document.addEventListener('click', function(e) {
         return;
     }
 
-    if (field.getRootNode().elementFromPoint?.(e.clientX, e.clientY) !== field || !kpxcFields.isVisible(field)) {
+    if (isCutOff() || field.getRootNode().elementFromPoint?.(e.clientX, e.clientY) !== field || !kpxcFields.isVisible(field)) {
         return;
     }
 

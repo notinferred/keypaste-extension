@@ -1,4 +1,4 @@
-import { Page } from '@playwright/test';
+import { Locator, Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 
@@ -6,9 +6,12 @@ const messages = JSON.parse(fs.readFileSync('src/_locales/en/messages.json', 'ut
 export const message = (key: string, subs: unknown[] = []) =>
     messages[key].message.replace(/\$(\d)/g, (_m: string, n: string) => String(subs[Number(n) - 1] ?? ''));
 
-// The content scripts in the order a browser's manifest loads them, the Chromium one's by default.
-export const contentScripts = (browser = 'chromium'): string[] =>
-    JSON.parse(fs.readFileSync(`dist/manifest_${browser}.json`, 'utf8')).content_scripts[0].js;
+type Scripts = { js: string[], run_at: string };
+const scriptsAt = (start: boolean, browser = 'chromium'): string[] =>
+    JSON.parse(fs.readFileSync(`dist/manifest_${browser}.json`, 'utf8')).content_scripts.filter((scripts: Scripts) => (scripts.run_at === 'document_start') === start)
+        .flatMap((scripts: Scripts) => scripts.js);
+// The content scripts in the order a browser's manifest loads them, those before the page's own first, the Chromium one's by default.
+export const contentScripts = (browser = 'chromium') => [ ...scriptsAt(true, browser), ...scriptsAt(false, browser) ];
 export const CONTENT_SCRIPTS = contentScripts();
 
 /**
@@ -38,7 +41,8 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
             runtimeListeners,
             tabListeners,
             answers,
-            chrome: { runtime: { id: 'test' } },
+            // Chromium's dom API, as content scripts have it.
+            chrome: { runtime: { id: 'test' }, dom: { openOrClosedShadowRoot: (element: Element) => element.shadowRoot } },
             browser: {
                 runtime: {
                     id: 'test',
@@ -63,8 +67,6 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
                     onUpdated: { addListener: (listener: (id: number, change: { url?: string }) => unknown) => tabListeners.push(listener) },
                     create: ({ url }: { url: string }) => Promise.resolve(opened.push(url)),
                 },
-                // Chromium's dom API, as content scripts have it.
-                dom: { openOrClosedShadowRoot: (element: Element) => element.shadowRoot },
                 webNavigation: { getAllFrames: () => Promise.resolve([ { frameId: 0 }, { frameId: 3 } ]) },
                 storage: {
                     local: {
@@ -88,8 +90,11 @@ const SETTINGS = { showLoginFormIcon: true, showNotifications: true, useObserver
 export const loadSite = async (page: Page, body: string, answers: Record<string, unknown> = {}) => {
     const extension = 'https://extension.test/';
     await page.route(`${extension}**`, route => route.fulfill({ path: `src/${new URL(route.request().url()).pathname.slice(1)}` }));
+    const browser = page.context().browser()?.browserType().name() === 'firefox' ? 'firefox' : 'chromium';
+    // Those that load before the page's own scripts do so here too.
+    const first = scriptsAt(true, browser).map(script => `<script src="${extension}${script}"></script>`).join('');
     await page.route('https://site.test/**', route => route.fulfill({ contentType: 'text/html',
-        body: `<!doctype html><html><head><title>Site</title></head><body style="margin:0;padding:24px">${body}</body></html>` }));
+        body: `<!doctype html><html><head>${first}<title>Site</title></head><body style="margin:0;padding:24px">${body}</body></html>` }));
     await stubExtension(page, { load_settings: SETTINGS, get_status: { keypasteAvailable: true }, is_connected: true, is_iframe_allowed: true,
         password_get_filled: false, ...answers }, {}, extension);
     await page.addInitScript(() => {
@@ -98,7 +103,6 @@ export const loadSite = async (page: Page, body: string, answers: Record<string,
             return attach.call(this, { ...init, mode: 'open' });
         };
     });
-    const browser = page.context().browser()?.browserType().name() === 'firefox' ? 'firefox' : 'chromium';
     if (browser === 'firefox') {
         // Firefox gives content scripts, never pages, each element's shadow root as openOrClosedShadowRoot.
         await page.addInitScript(() => Object.defineProperty(Element.prototype, 'openOrClosedShadowRoot', { get() { return this.shadowRoot; } }));
@@ -106,7 +110,7 @@ export const loadSite = async (page: Page, body: string, answers: Record<string,
     await page.setViewportSize({ width: 800, height: 600 });
     await page.goto('https://site.test/');
     // keypaste.js starts the content script as it loads, so it comes last, once everything it calls is there.
-    for (const script of [ ...contentScripts(browser).filter(script => script !== 'content/keypaste.js'), 'content/keypaste.js' ]) {
+    for (const script of [ ...scriptsAt(false, browser).filter(script => script !== 'content/keypaste.js'), 'content/keypaste.js' ]) {
         await page.addScriptTag({ path: `src/${script}` });
     }
     await page.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
@@ -121,18 +125,23 @@ export const sentWith = (page: Page, action: string) =>
 export const afterAnswers = (page: Page) => page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
 
 // A pick or an answer counts only once keypaste's list or bar has been on screen half a second, which its host then says.
-export const settle = (page: Page) => page.locator('body > [data-keypaste-ready]').first().waitFor({ state: 'attached' });
+export const settle = (page: Page) => page.locator(':is(html, body) > [data-keypaste-ready]').first().waitFor({ state: 'attached' });
 
 // When the list's or bar's current showing began, and a wait for a later one, after a change that has it seen again.
-export const showing = (page: Page) => page.locator('body > [data-keypaste-ready]').first().getAttribute('data-keypaste-ready');
+export const showing = (page: Page) => page.locator(':is(html, body) > [data-keypaste-ready]').first().getAttribute('data-keypaste-ready');
 export const settleAfter = (page: Page, before: string | null) => page.waitForFunction(before => {
-    const now = document.querySelector('body > [data-keypaste-ready]')?.getAttribute('data-keypaste-ready');
+    const now = document.querySelector(':is(html, body) > [data-keypaste-ready]')?.getAttribute('data-keypaste-ready');
     return now && now !== before;
 }, before);
 
 // A click on the key icon continues a fill only once the icon has been on screen, in one place and uncovered, half a second, which
 // its host then says.
 export const iconSettled = (page: Page) => page.locator('body > [data-keypaste-icon-ready]').first().waitFor({ state: 'attached' });
+
+// The words in part of the list, those it draws from attributes, which no page can search, among them.
+export const wordsIn = (part: Locator) => part.evaluateAll(parts => parts.flatMap(part => [ ...part.querySelectorAll('*'), part ])
+    .flatMap(element => [ element.getAttribute('data-text'), ...[ ...element.childNodes ].filter(node => node.nodeType === 3).map(node => node.nodeValue) ])
+    .filter(Boolean).join(' '));
 
 declare global {
     interface Window {

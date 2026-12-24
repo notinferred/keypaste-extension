@@ -50,7 +50,7 @@ test('Apply has keypaste keep the password on screen, fills it into the field an
 
     await expect.poll(() => values(page)).toEqual([ 'dana@example.com', 'another-Made-up-1', 'another-Made-up-1' ]);
     expect(await sentWith(page, 'use_generated')).toEqual([ [ 'held-2' ] ]);
-    expect(await sentWith(page, 'keep_draft')).toEqual([ [ 'dana@example.com', 'history-1' ] ]);
+    await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ 'dana@example.com', 'history-1' ] ]);
     await expect(page.locator('.kpxc-bar')).toContainText(message('barDraftKept'));
 
     await settle(page);
@@ -95,7 +95,7 @@ test('An older keypaste offers the password it kept already, with no settings to
     await press(page, 'generatorApply');
     await expect.poll(() => values(page)).toEqual([ '', GENERATED.password, GENERATED.password ]);
     expect(await sentWith(page, 'use_generated')).toEqual([]);
-    expect(await sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
+    await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
 });
 
 test('The settings open in the popup, and each choice asks keypaste for a password made with it', async ({ page }) => {
@@ -353,13 +353,15 @@ test('Copy keeps the password once and says it was copied, and Apply then keeps 
     await press(page, 'generatorApply');
     await expect.poll(() => values(page)).toEqual([ '', HELD.password, HELD.password ]);
     expect(await sentWith(page, 'use_generated')).toEqual([ [ 'held-1' ] ]);
-    expect(await sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
+    await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ '', 'history-1' ] ]);
 });
 
-test('While keypaste is locked the popup says it is waiting for keypaste until the password comes', async ({ page }) => {
-    await loadSite(page, SIGN_UP, { generate_password: 'pending' });
-    await page.evaluate(() => (kpxc.databaseState = DatabaseState.LOCKED));
+test('Once Unlock is pressed the popup says it is waiting for keypaste until the password comes', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { generate_password: { state: 'locked' } });
     await page.locator('#password').click();
+    await settle(page);
+    await answer(page, 'generate_password', 'pending');
+    await press(page, 'loginListUnlock');
     await expect(page.locator('.kpxcAutocomplete-container')).toContainText(message('unlockingInKeypaste'));
 });
 
@@ -454,7 +456,7 @@ test('A one-time code typed into a masked code field is never sent as a password
     expect(await iconTypes(page)).toMatchObject({ otp: 2 });
 });
 
-const SAVE_OFFER = { id: 'offer-1', site: 'app.example.com', username: 'dana@example.com', offer: 'save', count: 0 };
+const SAVE_OFFER = { id: 'offer-1', site: 'app.example.com', username: 'dana@example.com', offer: 'save', count: 0, state: 'unlocked', until: Date.now() + 3600000 };
 const barButtons = (page: Page) => page.locator('.kpxc-bar__button').allTextContents();
 
 test('keypaste\'s bar offers Save, Not now and Never for this site for a new login, and a click as it appears counts for nothing', async ({ page }) => {
@@ -462,7 +464,7 @@ test('keypaste\'s bar offers Save, Not now and Never for this site for a new log
     await page.evaluate(() => kpxcSaveBar.offerSubmitted());
     const bar = page.locator('.kpxc-bar');
     await expect(bar).toContainText(message('barSaveTitle', [ 'app.example.com' ]));
-    await expect(bar).toContainText('dana@example.com');
+    await expect(bar.locator('.kpxc-bar__name')).toHaveAccessibleName('dana@example.com');
     expect(await barButtons(page)).toEqual([ message('barSave'), message('barNotNow'), message('barNever') ]);
 
     await page.getByRole('button', { name: message('barSave'), exact: true }).click();
@@ -476,7 +478,7 @@ test('keypaste\'s bar offers Save, Not now and Never for this site for a new log
     await settle(page);
     await page.getByRole('button', { name: message('barUndo'), exact: true }).click();
     expect(await sentWith(page, 'undo_login')).toEqual([ [ 'login-1' ] ]);
-    await expect(bar).toContainText(message('barUndone'));
+    await expect(bar).toContainText(message('barRemoved'));
 });
 
 test('The bar\'s buttons take the keyboard: Tab from the page reaches them and Enter answers', async ({ page }) => {
@@ -523,9 +525,59 @@ test('Never for this site answers never and closes the bar', async ({ page }) =>
 test('A bar the page has faded takes no answer', async ({ page }) => {
     await loadSite(page, '', { take_save_offer: SAVE_OFFER });
     await page.evaluate(() => kpxcSaveBar.offerSubmitted());
-    await page.evaluate(() => (document.body.style.opacity = '0.9'));
+    await page.evaluate(() => (document.documentElement.style.opacity = '0.9'));
     await page.waitForTimeout(700);
-    await expect(page.locator('body > [data-keypaste-ready]')).toHaveCount(0);
+    await expect(page.locator('html > [data-keypaste-ready]')).toHaveCount(0);
     await page.getByRole('button', { name: message('barSave'), exact: true }).click();
     expect(await sentWith(page, 'answer_save_offer')).toEqual([]);
+});
+
+const ACCOUNT = (rest = '', button = 'Continue') => `<h1>Your account</h1><form onsubmit="return false"><input id="user" type="email" ${FIELD}><input id="lone" type="password" ${rest} ${FIELD}><button>${button}</button></form>`;
+const drawnOn = (page: Page, id: string) => page.evaluate(id => kpxcUsernameIcons.icons.filter(icon => icon.inputField.id === id).map(icon => icon.iconType).sort(), id);
+
+for (const [ what, body, icons ] of [
+    [ 'nothing that tells which', ACCOUNT(), [ 0, 1 ] ],
+    [ 'a mark for the password in use', ACCOUNT('autocomplete="current-password"'), [] ],
+    [ 'a mark for a new password', ACCOUNT('autocomplete="new-password"'), [ 1 ] ],
+    [ 'a button that signs in', ACCOUNT('', 'Sign in'), [] ],
+    [ 'a button that registers', ACCOUNT('', 'Create account'), [ 1 ] ],
+    [ 'a link for a forgotten password', `${ACCOUNT()}<a href="#">Forgot your password?</a>`, [] ],
+    [ 'a heading that signs in', `<h2>Log in to Site</h2>${ACCOUNT()}`, [] ],
+    [ 'a second password field', ACCOUNT().replace('<button>', `<input type="password" ${FIELD}><button>`), [ 1 ] ],
+] as const) {
+    test(`A password field with ${what} has the icons for what it can be`, async ({ page }) => {
+        await loadSite(page, body, { generate_password: HELD, ...KEEPS });
+        expect(await drawnOn(page, 'lone')).toEqual(icons);
+    });
+}
+
+test('Of the two icons in a field that could be either, each does its one job, and a click in the field lists the logins', async ({ page }) => {
+    const entry = { name: 'Site', login: 'dana', uuid: '0123456789abcdef0123456789abcdef', vault: '' };
+    await loadSite(page, ACCOUNT(), { generate_password: HELD, ...KEEPS, list_logins: { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [], entries: [ entry, { ...entry, login: 'sam', uuid: 'f' } ] } });
+    const icon = (pair: string) => page.locator(`.kpxc-username-icon[pair="${pair}"]`);
+    const [ field, symbol, wand ] = await Promise.all([ page.locator('#lone'), icon('symbol'), icon('wand') ].map(async drawn => (await drawn.boundingBox())!));
+    expect(symbol.x + symbol.width).toBeLessThan(wand.x);
+    expect(wand.x + wand.width).toBeLessThan(field.x + field.width);
+
+    const list = page.locator('.kpxcAutocomplete-container--visible').getByRole('listbox');
+    await icon('symbol').click();
+    await expect(list.getByRole('option')).toHaveCount(2);
+    await icon('wand').click();
+    await expect(popup(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.locator('#lone').click({ position: { x: 20, y: 10 } });
+    await expect(list.getByRole('option')).toHaveCount(2);
+    await expect(popup(page)).toBeHidden();
+
+    await icon('wand').click();
+    await settle(page);
+    await page.locator('[data-part="apply"]').click();
+    await expect(page.locator('#lone')).not.toHaveValue('');
+    await expect.poll(() => sentWith(page, 'keep_draft')).toHaveLength(1);
+});
+
+test('A field with room for one icon keeps keypaste\'s symbol alone', async ({ page }) => {
+    await loadSite(page, ACCOUNT().replaceAll('width:240px', 'width:80px'));
+    await expect(page.locator('.kpxc-username-icon[pair="symbol"]')).toBeVisible();
+    await expect(page.locator('.kpxc-username-icon[pair="wand"]')).toBeHidden();
 });

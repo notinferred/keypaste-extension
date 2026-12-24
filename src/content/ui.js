@@ -237,7 +237,7 @@ kpxcUI.noteDialog = function(dialog) {
 /**
  * Where keypaste's elements live: in the page's body, or, while a modal dialog is open, in the dialog, since the browser takes no
  * click or key on anything outside it. A field's own elements go in the dialog around the field; the bar, which has no field, in the
- * last one opened. A dialog in a page's shadow root is not one, as a hit test on the page could not tell what is drawn in it.
+ * last one opened, or else beside the body, which a page could hide for one it shows in its place. A dialog in a page's shadow root is not one, as a hit test on the page could not tell what is drawn in it.
  */
 kpxcUI.homeOf = function(field) {
     let node = field;
@@ -250,12 +250,12 @@ kpxcUI.homeOf = function(field) {
 
 kpxcUI.barHome = function() {
     if (!kpxcFields.popoverSupported) {
-        return document.body;
+        return document.documentElement;
     }
 
     const open = Array.from(document.querySelectorAll('dialog:modal'));
     modalDialogs = [ ...modalDialogs.filter(dialog => open.includes(dialog)), ...open.filter(dialog => !modalDialogs.includes(dialog)) ];
-    return modalDialogs.at(-1) ?? document.body;
+    return modalDialogs.at(-1) ?? document.documentElement;
 };
 
 // Puts a host where it lives, which takes what it draws out of the top layer, and says whether it had to.
@@ -280,18 +280,37 @@ const HOST_STYLE = writtenStyle('all: unset;');
 const DIALOG_HOST_STYLE = writtenStyle('all: unset; position: absolute;');
 const hostStyle = (host) => (host.parentElement === document.body ? HOST_STYLE : DIALOG_HOST_STYLE);
 
+// How often in a second a host's style is put back before the page is let have its way, since one that answers each time would freeze.
+const STYLE_RESETS = 20;
+const styleResets = new WeakMap();
+// What takes each host away from a page that will not leave its style alone.
+const giveUps = new WeakMap();
+
 // Observe and prevent style changes to wrapper div elements
 kpxcUI.createWrapperObserver = function() {
     kpxcUI.wrapperObserver = new MutationObserver(function(mutations, obs) {
         for (const mut of mutations) {
-            if (mut?.target && mut.target.style?.cssText !== hostStyle(mut.target)) {
-                mut.target.style.cssText = hostStyle(mut.target);
+            const host = mut.target;
+            const resets = styleResets.get(host) ?? 0;
+            if (host.style?.cssText === hostStyle(host) || resets > STYLE_RESETS) {
+                continue;
+            }
+
+            if (resets === 0) {
+                setTimeout(() => styleResets.delete(host), 1000);
+            }
+            styleResets.set(host, resets + 1);
+            if (resets === STYLE_RESETS) {
+                giveUps.get(host)();
+            } else {
+                host.style.cssText = hostStyle(host);
             }
         }
     });
 };
 
-kpxcUI.observeWrapper = function(elem) {
+kpxcUI.observeWrapper = function(elem, giveUp = () => elem.remove()) {
+    giveUps.set(elem, giveUp);
     kpxcUI.wrapperObserver?.observe(elem, OBSERVER_OPTIONS);
 };
 
@@ -314,10 +333,23 @@ kpxcUI.createPageObserver = function() {
     }
 };
 
+// Kept from the first icon drawn, since an update leaves the scripts of the open pages cut off from the extension.
+let extensionUrl;
+
+// Whether the extension was updated or removed since this page loaded, so that every message to it fails.
+const isCutOff = function() {
+    try {
+        return !browser.runtime?.id;
+    } catch {
+        return true;
+    }
+};
+
 const createStylesheet = function(file) {
+    extensionUrl ??= browser.runtime.getURL('');
     const stylesheet = document.createElement('link');
     stylesheet.setAttribute('rel', 'stylesheet');
-    stylesheet.setAttribute('href', browser.runtime.getURL(file));
+    stylesheet.setAttribute('href', extensionUrl + file);
     return stylesheet;
 };
 

@@ -51,17 +51,32 @@
                 "content/fields.js",
                 "content/code-fields.js",
                 "content/new-password.js",
+                "content/password-limits.js",
                 "content/fill.js",
                 "content/form.js",
+                "content/answer.js",
                 "content/save-bar.js",
                 "content/icon.js",
                 "content/icon-handler.js",
                 "content/keypaste.js",
-                "content/shadow-root.chromium.js",
                 "content/observer-helper.js",
                 "content/username-field.js"
             ],
             "run_at": "document_idle",
+            "all_frames": true
+        },
+        {
+            "matches": [
+                "<all_urls>"
+            ],
+            "exclude_matches": [
+                "file:///*.xml*"
+            ],
+            "js": [
+                "content/shadow-root.chromium.js",
+                "content/menu-target.js"
+            ],
+            "run_at": "document_start",
             "all_frames": true
         }
     ],

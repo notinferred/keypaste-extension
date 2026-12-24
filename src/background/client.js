@@ -463,7 +463,7 @@ function onDisconnected(port) {
     });
 
     page.clearAllLogins();
-    page.forgetSubmittedLogins();
+    page.forgetSiteNames();
     keepass.updatePopup('cross');
     keepass.updateDatabaseHashToContent();
     logError(`Failed to connect: ${(browser.runtime.lastError === null ? 'Unknown error' : browser.runtime.lastError?.message)}`);
@@ -472,12 +472,8 @@ function onDisconnected(port) {
 keepassClient.onNativeMessage = function(response) {
     // Handle database lock/unlock status
     if (response.action === kpActions.DATABASE_LOCKED || response.action === kpActions.DATABASE_UNLOCKED) {
-        // A login a form sent waits for its bar only while keypaste stays unlocked.
-        if (response.action === kpActions.DATABASE_LOCKED) {
-            page.forgetSubmittedLogins();
-        } else {
-            page.forgetSiteNames();
-        }
+        // A login a form sent waits out its two minutes, so the person can unlock keypaste to save it.
+        page.forgetSiteNames();
         keepass.updateDatabase({ locked: response.action === kpActions.DATABASE_LOCKED });
         return;
     }

@@ -119,6 +119,16 @@ const freshRequestOf = async function(tab, sender) {
     return await requestOf(tab, sender);
 };
 
+// What a page is told of a keypaste that gave nothing: that it isn't running, which its host says as it does that it is locked, or that it
+// is there and doesn't answer.
+const withReach = function(answer) {
+    if (answer.state === 'locked' && !keepass.isKeypasteRunning) {
+        return { ...answer, state: 'not-running' };
+    }
+
+    return answer.state === 'disconnected' && keepassClient.nativePort ? { ...answer, state: 'not-answering' } : answer;
+};
+
 // The names of the page's logins, the site taken from the browser's tab and never from the page.
 page.listLogins = async function(tab, args = [], sender) {
     const request = await freshRequestOf(tab, sender);
@@ -128,7 +138,7 @@ page.listLogins = async function(tab, args = [], sender) {
 
     const [ submitUrl, options ] = args;
     const answer = await keepass.listLogins(tab, [ request.url, submitUrl, request.topUrl, options ]);
-    return { ...answer, site: answer.site || new URL(request.url).hostname };
+    return { ...withReach(answer), site: answer.site || new URL(request.url).hostname, otherSite: Boolean(request.topUrl) };
 };
 
 // Whether a message came from the toolbar popup, by the browser's word for its sender, which no page or content script can give.
@@ -251,18 +261,6 @@ page.continueLogin = async function(tab, args = [], sender) {
     return login;
 };
 
-// How long, in milliseconds, the tab's last fill may still continue on this page, which watches its key icons only then; 0 when
-// nothing continues here.
-page.continuationLeft = async function(tab, args = [], sender) {
-    const request = await requestOf(tab, sender);
-    const continuation = page.continuations.get(tab?.id);
-    if (!request || !continuation || !continuesOn(new URL(request.url).hostname, continuation.site)) {
-        return 0;
-    }
-
-    return Math.max(0, continuation.until - Date.now());
-};
-
 // Keeps, for the tab, what keypaste said the next click may continue after a fill, or forgets it when nothing continues.
 page.keepContinuation = function(tab, login, filled) {
     if (!tab?.id) {
@@ -277,9 +275,6 @@ page.keepContinuation = function(tab, login, filled) {
 
     const parts = filled.flatMap(part => part === FillPart.BOTH ? [ FillPart.USERNAME, FillPart.PASSWORD ] : [ part ]);
     page.continuations.set(tab.id, { uuid: login.uuid, site: login.continueSite, until: Date.now() + (seconds * 1000), filled: parts });
-    // Every frame of the tab watches its key icons while a fill may continue, the next part's frame among them, and only now can
-    // its question have that answer.
-    browser.tabs.sendMessage(tab.id, { action: 'continuation_changed' }).catch(() => {});
 };
 
 // A tab that moved to another site, or closed, continues nothing.
@@ -301,28 +296,66 @@ page.forgetContinuation = function(tabId, url) {
     }
 };
 
-// How long a submitted login waits for its bar, across the page the form leads to, and how long Undo follows a save or update.
+// How long a submitted login waits for its bar, across the page the form leads to.
 const SUBMITTED_LOGIN_MS = 2 * 60 * 1000;
-const UNDO_MS = 30 * 1000;
+// How long keypaste takes Undo of a save or update, and one before feature saves did.
+const UNDO_MS = 30 * 60 * 1000;
+const UNDO_BEFORE_SAVES_MS = 30 * 1000;
+// How long the notice of a login saved by itself follows the tab from page to page.
+const NOTICE_MS = 30 * 1000;
+// How long the notice may take to be seen before the toolbar marks the tab.
+const NOTICE_SEEN_MS = 2 * 1000;
 // How long after a submit the page that sent it is asked to show the bar, if it is still there.
 const SAVE_OFFER_DELAY_MS = 800;
 // How many pages may show one unanswered offer.
 const OFFERED_PAGES = 5;
 
-// Each tab's last submitted login, held only in memory until the person answers its bar or it expires.
+// Each tab's last submitted login, held only in memory until it is saved, the person answers its bar or it expires.
 page.submittedLogins = new Map();
-// Each tab's last save or update, which Undo takes back.
+// Each tab's username from the first step of a sign-in, { url, username, at }.
+page.typedNames = new Map();
+// What keypaste saved or updated, by the login's uuid, while Undo may take it back; never a password.
 page.lastWrites = new Map();
 // The draft login keypaste keeps for each tab's site since a generated password was filled there, which Save makes the login.
 page.drafts = new Map();
+
+const undoMs = () => keepass.features.includes(Feature.SAVES) ? UNDO_MS : UNDO_BEFORE_SAVES_MS;
 
 // Whether the background holds nothing a restart would lose: a login waiting for its bar, an Undo still open, a draft keypaste
 // keeps, or a fill the next click may continue, each only while it still counts.
 page.holdsNothing = function(now = Date.now()) {
     return ![ ...page.submittedLogins.values() ].some(submitted => submitted.at + SUBMITTED_LOGIN_MS > now)
-        && ![ ...page.lastWrites.values() ].some(write => write.at + UNDO_MS > now)
+        && ![ ...page.lastWrites.values() ].some(write => write.at + undoMs() > now)
         && page.drafts.size === 0
         && ![ ...page.continuations.values() ].some(continuation => continuation.until > now);
+};
+
+// How long a site that was given a new password and asks for one again is taken to have refused it.
+const NEW_PASSWORD_MS = 10 * 60 * 1000;
+// Each tab's site last given a new password, { origin, at, pages }: never the password, and only until the page after the next.
+page.newPasswords = new Map();
+
+// The person applied keypaste's password in the page, or sent a new one from it.
+page.newPasswordGiven = async function(tab, _args, sender) {
+    const url = pageUrlOf(tab, sender);
+    if (url && tab.id) {
+        page.newPasswords.set(tab.id, { origin: originOf(url), at: Date.now(), pages: 0 });
+    }
+};
+
+// Whether the page, or the one before it in the tab, was given a new password, so that a page asking for one again has refused it.
+page.newPasswordWasGiven = async function(tab, _args, sender) {
+    const url = pageUrlOf(tab, sender);
+    const given = page.newPasswords.get(tab?.id);
+    return Boolean(url && given) && given.origin === originOf(url) && given.pages <= 1 && Date.now() - given.at < NEW_PASSWORD_MS;
+};
+
+// The tab loaded another page.
+page.countPage = function(tabId) {
+    const given = page.newPasswords.get(tabId);
+    if (given) {
+        given.pages++;
+    }
 };
 
 // A new password the person asked for in a page's new-password field, made to the field's rules and what the person chose.
@@ -332,8 +365,8 @@ page.generatePassword = async function(tab, args = [], sender) {
         return { state: 'frame' };
     }
 
-    const [ rules, settings ] = args;
-    return await keepass.generatePassword(tab, [ url, rules, settings ]);
+    const [ rules, settings, options ] = args;
+    return withReach(await keepass.generatePassword(tab, [ url, rules, settings, options ]));
 };
 
 // The person applied or copied a password keypaste holds for the page, so keypaste keeps it before it goes anywhere.
@@ -369,12 +402,16 @@ page.discardDraft = async function(tab, args = [], sender) {
     }
 
     page.drafts.delete(tab.id);
+    if (page.submittedLogins.get(tab.id)?.unsent) {
+        page.dropSubmitted(tab.id);
+    }
     return await page.writeLogin(tab, [ kpActions.DISCARD_DRAFT, url, '' ]);
 };
 
 /**
  * Holds the login a form sent, for the bar that offers to save or update it: kind is new for a sign-up form, change for a
- * change-password form and login for a sign-in the person typed. Nothing is held for a site on the never list.
+ * change-password form and login for a sign-in the person typed. unsent marks one with keypaste's password whose form was not seen
+ * sent, and asked one the person asked to save. Nothing is held for a site on the never list, unless the person asked.
  */
 page.rememberSubmittedLogin = async function(tab, args = [], sender) {
     const url = pageUrlOf(tab, sender);
@@ -383,43 +420,113 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         return false;
     }
 
-    if (await page.isNeverSite(url)) {
+    if (sent.kind !== 'login' && !sent.asked) {
+        await page.newPasswordGiven(tab, [], sender);
+    }
+
+    if (!sent.asked && await page.isNeverSite(url)) {
         return false;
     }
 
+    const username = String(sent.username ?? '');
+    const typed = page.typedNames.get(tab.id);
+    const step = typed && Date.now() - typed.at <= SUBMITTED_LOGIN_MS && page.isSameSite(url, typed.url) ? typed : undefined;
     const submitted = {
         id: crypto.randomUUID(),
         url: url,
         submitUrl: sent.submitUrl ?? '',
-        username: String(sent.username ?? ''),
+        username: username || (step?.username ?? ''),
+        // Whether the username is the person's: typed or filled by keypaste in sight, or in the step before and the one address the page
+        // names, which foundName gives.
+        nameGiven: sent.foundName === undefined || (step !== undefined && sent.foundName === step.username.toLowerCase()
+            && [ '', sent.foundName ].includes(username.toLowerCase())),
         password: String(sent.password),
         kind: sent.kind,
+        signs: Array.isArray(sent.signs) ? sent.signs.map(String) : [],
+        unsent: sent.unsent === true,
+        asked: sent.asked === true,
         at: Date.now(),
         shown: 0,
+        // The top page, which looks for the site moving on, does not see what becomes of a form in a frame.
+        stayed: (sender?.frameId ?? 0) !== 0,
     };
+    page.dropSubmitted(tab.id);
     page.submittedLogins.set(tab.id, submitted);
 
     // A form that stays on its page shows the bar there; one that leads to another page shows it when that page asks, and one that
     // already asked is not told to show it again.
     setTimeout(() => {
-        if (page.submittedLogins.get(tab.id) === submitted && !submitted.offering) {
-            browser.tabs.sendMessage(tab.id, { action: 'show_save_offer' }, { frameId: 0 }).catch(() => {});
+        if (page.submittedLogins.get(tab.id) === submitted && !submitted.offering && !submitted.unsent) {
+            page.showOffer(tab.id);
         }
-    }, SAVE_OFFER_DELAY_MS);
+    }, submitted.asked ? 0 : SAVE_OFFER_DELAY_MS);
 
     setTimeout(() => {
         if (page.submittedLogins.get(tab.id) === submitted) {
-            page.submittedLogins.delete(tab.id);
+            page.dropSubmitted(tab.id);
         }
     }, SUBMITTED_LOGIN_MS);
     return true;
+};
+
+// Keeps the username the person sent in the first step of a sign-in, for the password they send next on the site.
+page.rememberUsername = async function(tab, [ username ] = [], sender) {
+    const url = pageUrlOf(tab, sender);
+    if (url && tab?.id && username) {
+        page.typedNames.set(tab.id, { url, username: String(username), at: Date.now() });
+    }
+};
+
+// Has each tab holding a sign-in typed while keypaste could not say whether it knows it ask again, now that keypaste is unlocked.
+page.offerQuiet = function() {
+    if (!keepass.isDatabaseClosed) {
+        page.submittedLogins.forEach(({ quiet }, tabId) => quiet && page.showOffer(tabId));
+    }
+};
+
+// Has the tab's page ask again for what it may offer.
+page.showOffer = (tabId) => browser.tabs.sendMessage(tabId, { action: 'show_save_offer' }, { frameId: 0 }).catch(() => {});
+
+// Drops a tab's submitted login, and the toolbar's mark for it.
+page.dropSubmitted = function(tabId) {
+    const submitted = page.submittedLogins.get(tabId);
+    page.submittedLogins.delete(tabId);
+    if (submitted?.waiting) {
+        browserAction.showDefault({ id: tabId });
+    }
+};
+
+// Marks a submitted login as one that waits for the person, which the toolbar shows.
+const markWaiting = function(tabId, submitted) {
+    if (!submitted.waiting) {
+        submitted.waiting = true;
+        browserAction.showDefault({ id: tabId });
+    }
+};
+
+page.isWaiting = (tabId) => Boolean(page.heldLogin(tabId)?.waiting);
+
+// The page still asked for the login when the person carried on, so it may be wrong and is no longer saved by itself.
+page.noteStayed = async function(tab, _args, sender) {
+    const submitted = page.heldLogin(tab?.id);
+    if (submitted && (sender?.frameId ?? 0) === 0) {
+        submitted.stayed = true;
+    }
+};
+
+// Whether the page asks for a one-time code the person has not given, who may leave it with the sign-in unfinished.
+page.noteCode = async function(tab, [ awaited ] = [], sender) {
+    const submitted = page.heldLogin(tab?.id);
+    if (submitted && (sender?.frameId ?? 0) === 0) {
+        submitted.awaitsCode = awaited === true;
+    }
 };
 
 // The tab's submitted login while it may still be offered or answered: two minutes from its submit, however often it is offered.
 page.heldLogin = function(tabId) {
     const submitted = page.submittedLogins.get(tabId);
     if (submitted && Date.now() - submitted.at > SUBMITTED_LOGIN_MS) {
-        page.submittedLogins.delete(tabId);
+        page.dropSubmitted(tabId);
         return undefined;
     }
 
@@ -428,56 +535,133 @@ page.heldLogin = function(tabId) {
 
 /**
  * What the bar offers for the tab's submitted login: save a new login, update the one login that matches, or choose in keypaste's
- * window when several do; null when there is nothing to offer. Each page the sign-in passes through is given the same offer until
- * the person answers it or five have shown it, since the page that showed it may have been on its way out. Only the names of the site's logins are asked for.
+ * window when several do; null when there is nothing to offer. automatic says keypaste may save it by itself once the page shows
+ * a clear sign that the person is signed in. stayed is the page's word that it shows none, after which the person is asked; moved that
+ * the site moved on, for a login not seen sent; again that the person pressed for the offer on this page. Each page the sign-in passes
+ * through is given the same offer until the person answers it or five have shown it, since the page that showed it may have been on
+ * its way out; the toolbar's popup keeps it longer. Only the names of the site's logins are asked for.
  */
 page.takeSaveOffer = async function(tab, args = [], sender) {
-    const submitted = page.heldLogin(tab?.id);
-    if (!submitted || (sender?.frameId ?? 0) !== 0) {
+    const [ { stayed = false, moved = false, again = false } = {} ] = args;
+    if ((sender?.frameId ?? 0) !== 0) {
         return null;
+    }
+
+    const writing = page.submittedLogins.get(tab?.id)?.writing;
+    if (writing) {
+        await writing;
+    }
+
+    const submitted = page.heldLogin(tab?.id);
+    if (!submitted) {
+        return page.savedNotice(tab);
     }
 
     // The bar shows only while the tab is still on the site the form was sent from.
     if (!page.isSameSite(tab.url, submitted.url)) {
-        page.submittedLogins.delete(tab.id);
+        page.dropSubmitted(tab.id);
         return null;
     }
 
+    submitted.stayed ||= stayed;
+    if (submitted.unsent && !moved && !submitted.waiting) {
+        return { unsent: true, until: submitted.at + SUBMITTED_LOGIN_MS };
+    }
+
+    const offer = await page.offerHeld(tab, submitted);
+    if (!offer || submitted.notYet || (submitted.shown >= OFFERED_PAGES && !again)) {
+        return null;
+    }
+
+    const hasMoved = page.hasMoved(submitted, tab, sender);
+    // A login typed on one address must not replace another's from here, so an update or a choice waits for the address it was typed on.
+    if (hasMoved && offer.offer !== 'save') {
+        return null;
+    }
+
+    // On another address of the site, the bar names the one the login was typed on, which it is saved for.
+    const typedOn = new URL(submitted.url).host;
+    const shown = hasMoved ? { ...offer, site: typedOn, typedOn: typedOn } : offer;
+    if (await page.maySaveByItself(submitted) && page.heldLogin(tab.id) === submitted) {
+        return { ...shown, automatic: true };
+    }
+
+    submitted.shown += again ? 0 : 1;
+    markWaiting(tab.id, submitted);
+    return shown;
+};
+
+// The offer for a held login, made once and again when what keypaste holds has changed; null once the login was answered, replaced by a
+// later submit, or dropped, as one there is nothing to offer for is, and while a sign-in waits for keypaste to be unlocked.
+page.offerHeld = async function(tab, submitted) {
     const offering = submitted.offering ??= page.offerFor(tab, submitted);
     const offer = await offering;
-    // While keypaste was asked, the login may have been answered, replaced by a later submit, or dropped.
     if (page.heldLogin(tab.id) !== submitted) {
         return null;
     }
 
-    // What keypaste holds changed meanwhile, so the offer is made again from what it holds now.
     if (submitted.offering !== offering) {
-        return page.takeSaveOffer(tab, args, sender);
+        return page.offerHeld(tab, submitted);
     }
 
-    if (!offer || submitted.shown >= OFFERED_PAGES) {
-        page.submittedLogins.delete(tab.id);
+    // What became of the sign-in while keypaste was locked or closed was not looked at.
+    submitted.stayed ||= offer === QUIET || (Boolean(offer) && offer.state !== 'unlocked');
+    submitted.quiet = offer === QUIET;
+    if (submitted.quiet) {
+        submitted.offering = undefined;
         return null;
     }
 
-    const moved = page.hasMoved(submitted, tab, sender);
-    // A login typed on one address must not replace another's from here, so an update or a choice waits for the address it was typed on.
-    if (moved && offer.offer !== 'save') {
-        return null;
+    if (!offer) {
+        page.dropSubmitted(tab.id);
+    } else if (offer.state !== 'unlocked') {
+        // keypaste may be open the next time it is asked.
+        submitted.offering = undefined;
     }
-
-    submitted.shown++;
-    // On another address of the site, the bar names the one the login was typed on, which it is saved for.
-    const typedOn = new URL(submitted.url).host;
-    return moved ? { ...offer, site: typedOn, typedOn: typedOn } : offer;
+    return offer;
 };
+
+// Whether keypaste may save a login with no answer: a new one with a username the person gave, sent by them, that no page still asked for,
+// with keypaste unlocked since and the setting on.
+page.maySaveByItself = async function(submitted) {
+    return submitted.offer === 'save' && submitted.kind !== 'change' && submitted.username !== '' && submitted.nameGiven
+        && !submitted.stayed && !submitted.awaitsCode && !submitted.unsent && !submitted.asked
+        && !keepass.isDatabaseClosed && keepass.features.includes(Feature.SAVES) && await page.savesByItself();
+};
+
+page.savesByItself = async function() {
+    return (await browser.storage.local.get({ saveByItself: true })).saveByItself !== false;
+};
+
+page.setSavesByItself = async function(_tab, [ on ] = []) {
+    await browser.storage.local.set({ saveByItself: on === true });
+};
+
+// The notice of a login the tab saved by itself, for the next page when the one that saved it was left at once, until it is dismissed.
+page.savedNotice = function(tab) {
+    const write = [ ...page.lastWrites.values() ].findLast(({ tabId }) => tabId === tab?.id);
+    return write?.automatic && !write.dismissed && Date.now() - write.at < NOTICE_MS && page.isSameSite(tab.url, write.url)
+        ? { saved: { uuid: write.uuid, username: write.username, site: write.site, vault: write.vault, written: write.written } } : null;
+};
+
+// The person had a save's notice before them, or dismissed it, in the page it was shown in or the popup.
+const noteNotice = (what) => async function(_tab, [ uuid ] = []) {
+    const write = page.lastWrites.get(uuid);
+    if (write) {
+        write[what] = true;
+        browserAction.showDefault({ id: write.tabId });
+    }
+};
+page.noteNoticeSeen = noteNotice('seen');
+page.noteNoticeDismissed = noteNotice('dismissed');
 
 // Whether a page of the tab is on another origin than the one the login was typed on, by the browser's word for tab and page.
 page.hasMoved = (submitted, tab, sender) => [ tab?.url, sender?.url ].some(url => url !== undefined && originOf(url) !== originOf(submitted.url));
 
 // The offer for a submitted login, as the bar is given it: never its password.
 page.offerFor = async function(tab, submitted) {
-    const answer = await page.namesFor(tab, submitted);
+    // With no more lookups for now, what was offered before still stands, and what the person asked to save is saved as new.
+    const answer = await page.namesFor(tab, submitted) ?? submitted.names ?? (submitted.asked ? { state: 'unlocked' } : null);
     if (!answer) {
         return null;
     }
@@ -487,15 +671,22 @@ page.offerFor = async function(tab, submitted) {
     const offer = draft?.origin === originOf(submitted.url) && submitted.kind === 'new'
         ? { offer: 'save', count: 0 }
         : saveOfferFor(submitted, answer);
-    if (!offer) {
-        return null;
+    if (!offer || offer === QUIET) {
+        return offer;
     }
 
+    submitted.names = answer;
     submitted.offer = offer.offer;
     submitted.uuid = offer.uuid ?? '';
     return {
         id: submitted.id,
+        until: submitted.at + SUBMITTED_LOGIN_MS,
+        state: answer.state,
+        ...(submitted.unsent ? { asks: 'finished' } : {}),
+        ...(submitted.asked ? { length: submitted.password.length } : {}),
         site: answer.site || new URL(submitted.url).hostname,
+        kind: submitted.kind,
+        signs: submitted.signs,
         username: offer.username ?? submitted.username,
         offer: offer.offer,
         count: offer.count,
@@ -518,7 +709,14 @@ page.namesFor = async function(tab, submitted) {
     }
 
     const siteNames = page.siteNames;
-    const answer = await keepass.listLogins(tab, [ submitted.url, submitted.submitUrl ]);
+    let answer = await keepass.listLogins(tab, [ submitted.url, submitted.submitUrl ]);
+    if (answer.state !== 'unlocked') {
+        // No vault was looked in, so it does not count, and the person can try again as often as they need.
+        page.lookups.get(`${tab.id} ${origin}`)?.pop();
+    }
+    if (answer.state === 'locked' && !keepass.isKeypasteRunning) {
+        answer = { ...answer, state: 'disconnected' };
+    }
     if (answer.state === 'unlocked' && page.siteNames === siteNames && page.submittedLogins.get(tab.id) === submitted) {
         const kept = { origin: origin, answer: answer };
         page.siteNames.set(tab.id, kept);
@@ -559,48 +757,60 @@ page.mayLookUp = function(tabId, url) {
     return true;
 };
 
-// Drops every tab's submitted login, and the names kept to offer it, as keypaste locks.
+// Drops every tab's submitted login, and the names kept to offer it, as the browser is unpaired.
 page.forgetSubmittedLogins = function() {
-    page.submittedLogins.clear();
+    [ ...page.submittedLogins.keys() ].forEach(page.dropSubmitted);
+    page.typedNames.clear();
     page.forgetSiteNames();
 };
 
-// Drops what the extension holds for a tab: its submitted login, its site's names, its draft and its last write.
+// Drops what the extension holds for a closed tab: its submitted login, its site's names and its draft.
 page.forgetTab = function(tabId) {
     page.siteNames.delete(tabId);
     page.continuations.delete(tabId);
     page.submittedLogins.delete(tabId);
+    page.typedNames.delete(tabId);
     page.drafts.delete(tabId);
-    page.lastWrites.delete(tabId);
+    page.newPasswords.delete(tabId);
 };
 
 // Drops a tab's submitted login and its site's names once the tab's page is on another site.
 page.forgetOnOtherSite = function(tabId, url) {
     const submitted = page.submittedLogins.get(tabId);
     if (submitted && !page.isSameSite(url, submitted.url)) {
-        page.submittedLogins.delete(tabId);
+        page.dropSubmitted(tabId);
+    }
+    if (!page.isSameSite(url, page.typedNames.get(tabId)?.url)) {
+        page.typedNames.delete(tabId);
     }
     if (!page.isSameSite(url, page.siteNames.get(tabId)?.origin)) {
         page.siteNames.delete(tabId);
     }
 };
 
-// Which bar a submitted login gets from the names of the site's logins; a sign-in typed for a login keypaste may have is left alone.
+// A sign-in typed for a login that a locked or closed keypaste may have: held with nothing said, in case keypaste is unlocked in time.
+const QUIET = 'quiet';
+
+// Which bar a submitted login gets from the names of the site's logins; a sign-in for a login keypaste has is left alone.
 const saveOfferFor = function(submitted, answer) {
+    const isSignIn = submitted.kind === 'login' && !submitted.asked;
     if (answer.state !== 'unlocked') {
-        if (answer.state !== 'locked' || submitted.kind === 'login') {
+        if (![ 'locked', 'disconnected' ].includes(answer.state)) {
             return null;
+        }
+        if (isSignIn && submitted.offer !== 'save') {
+            return QUIET;
         }
         return { offer: submitted.kind === 'change' ? 'choose' : 'save', count: 0 };
     }
 
     const entries = answer.entries ?? [];
     const sameUsername = (entry) => Boolean(submitted.username) && entry.login.toLowerCase() === submitted.username.toLowerCase();
-    if (submitted.kind === 'login') {
+    if (isSignIn) {
         return entries.length === 0 || (submitted.username && !entries.some(sameUsername)) ? { offer: 'save', count: 0 } : null;
     }
 
-    if (entries.length === 0 || (submitted.kind === 'new' && !entries.some(sameUsername))) {
+    if (entries.length === 0 || (submitted.kind !== 'change' && !entries.some(sameUsername))) {
         return { offer: 'save', count: 0 };
     }
 
@@ -612,28 +822,37 @@ const saveOfferFor = function(submitted, answer) {
 };
 
 /**
- * The person's answer in the bar: save, update or choose write through keypaste, not-now drops the login, never adds the site to
- * the never list. The submitted password is dropped whatever the answer.
+ * The person's answer in the bar or the popup: save, update or choose write through keypaste, not-now drops the login, not-yet leaves it
+ * to the popup, never adds the site to the never list. automatic is the page's word that it shows a clear sign of success, for a login
+ * that needs no answer. A login keypaste did not write is held for the rest of its two minutes, so the person can try again.
  */
 page.answerSaveOffer = async function(tab, args = [], sender) {
     const [ id, answer ] = args;
     const submitted = page.heldLogin(tab?.id);
-    if (!submitted || submitted.id !== id) {
+    if (!submitted || submitted.id !== id || submitted.writing) {
         return { state: 'refused' };
     }
 
-    page.submittedLogins.delete(tab.id);
+    if (answer === 'not-yet') {
+        submitted.notYet = true;
+        return { state: 'done', written: 'none' };
+    }
+
     if (answer === 'never') {
+        page.dropSubmitted(tab.id);
         await page.addNeverSite(submitted.url);
         return { state: 'done', written: 'none' };
     }
 
-    const writes = [ 'save', 'update', 'choose' ].includes(answer);
-    if (writes && page.hasMoved(submitted, tab, sender) && (answer !== 'save' || submitted.offer !== 'save')) {
+    const automatic = answer === 'automatic';
+    const writes = automatic || [ 'save', 'update', 'choose' ].includes(answer);
+    if (writes && page.hasMoved(submitted, tab, sender) && (![ 'save', 'automatic' ].includes(answer) || submitted.offer !== 'save')) {
+        page.dropSubmitted(tab.id);
         return { state: 'refused' };
     }
 
     if (!writes || (answer === 'update' && submitted.offer !== 'update')) {
+        page.dropSubmitted(tab.id);
         return { state: 'done', written: 'none' };
     }
 
@@ -642,25 +861,108 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
         fields.uuid = submitted.uuid;
     }
 
-    const result = await page.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]);
-    if (result.state === 'done' && [ 'saved', 'updated' ].includes(result.written)) {
-        page.lastWrites.set(tab.id, { url: submitted.url, uuid: result.uuid, at: Date.now() });
+    submitted.writing = (async () => automatic && !await page.maySaveByItself(submitted) ? { state: 'refused' }
+        : page.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]))();
+    const result = await submitted.writing;
+    submitted.writing = undefined;
+    if (result.state !== 'done') {
+        if (!automatic && page.submittedLogins.get(tab.id) === submitted) {
+            markWaiting(tab.id, submitted);
+        }
+        return result;
+    }
+
+    if (page.submittedLogins.get(tab.id) === submitted) {
+        page.dropSubmitted(tab.id);
+    }
+    if ([ 'saved', 'updated' ].includes(result.written)) {
+        page.noteWrite({ ...result, tabId: tab.id, url: submitted.url, site: new URL(submitted.url).hostname, username: submitted.username, automatic, at: Date.now() });
         page.drafts.delete(tab.id);
     }
 
     return result;
 };
 
-// Undo of the tab's last save or update, for 30 seconds after it.
-page.undoLogin = async function(tab, args = []) {
-    const [ uuid ] = args;
-    const last = page.lastWrites.get(tab?.id);
-    if (!last || last.uuid !== uuid || Date.now() - last.at > UNDO_MS) {
+// Keeps what keypaste wrote while Undo may take it back, and drops what it no longer may.
+page.noteWrite = function({ state: _state, ...write }) {
+    for (const [ uuid, { at } ] of page.lastWrites) {
+        if (Date.now() - at > undoMs()) {
+            page.lastWrites.delete(uuid);
+        }
+    }
+    page.lastWrites.delete(write.uuid);
+    page.lastWrites.set(write.uuid, write);
+    if (write.automatic) {
+        // The notice is seen within moments, or the page may have hidden it or been left.
+        setTimeout(() => page.hasUnseenSave(write.tabId) && browserAction.showDefault({ id: write.tabId }), NOTICE_SEEN_MS);
+    }
+};
+
+const isUnseen = (write) => write.automatic && !write.seen && Date.now() - write.at <= undoMs();
+page.hasUnseenSave = (tabId) => [ ...page.lastWrites.values() ].some(write => write.tabId === tabId && isUnseen(write));
+
+// A save or update keypaste may still undo or open, for a page of its site or the popup.
+const writeFor = function(tab, uuid, sender) {
+    const write = [ ...page.lastWrites.values() ].find(last => last.uuid === uuid);
+    return write && Date.now() - write.at <= undoMs() && (isFromPopup(sender) || page.isSameSite(tab?.url, write.url)) ? write : undefined;
+};
+
+const urlOfTab = (tabId) => browser.tabs.get(tabId).then(found => found?.url).catch(() => undefined);
+
+// Undo of a save or update.
+page.undoLogin = async function(tab, [ uuid ] = [], sender) {
+    const write = writeFor(tab, uuid, sender);
+    if (!write) {
         return { state: 'refused' };
     }
 
-    page.lastWrites.delete(tab.id);
-    return await page.writeLogin(tab, [ kpActions.UNDO_LOGIN, last.url, '', { uuid: uuid } ]);
+    const result = await page.writeLogin(tab, [ kpActions.UNDO_LOGIN, write.url, '', { uuid: write.uuid } ]);
+    if (result.state === 'done') {
+        page.lastWrites.forEach((last, key) => last === write && page.lastWrites.delete(key));
+        browserAction.showDefault({ id: write.tabId });
+    }
+    return result;
+};
+
+// Never offers to save on the page's site again, for the person who took back a save there.
+page.neverSaveHere = async function(tab, _args, sender) {
+    const url = pageUrlOf(tab, sender);
+    if (url) {
+        await page.addNeverSite(url);
+    }
+};
+
+// What the popup shows: the login of the tab it opened over that waits to be saved, and the last one saved on that tab's site, or on any
+// while the person has not seen its notice, with shown the one the popup already shows; never a password.
+page.popupSaves = async function(_tab, [ tabId, shown ] = [], sender) {
+    const url = isFromPopup(sender) ? await urlOfTab(tabId) : undefined;
+    if (!url) {
+        return {};
+    }
+
+    const tab = { id: tabId, url };
+    const submitted = page.heldLogin(tabId);
+    const offer = submitted?.waiting && page.isSameSite(url, submitted.url) ? await page.offerHeld(tab, submitted) : null;
+    const waiting = offer && (offer.offer === 'save' || !page.hasMoved(submitted, tab)) ? { id: offer.id, username: offer.username, offer: offer.offer } : null;
+    const write = keepass.features.includes(Feature.SAVES)
+        ? [ ...page.lastWrites.values() ].filter(last => Date.now() - last.at <= UNDO_MS)
+            .findLast(last => page.isSameSite(url, last.url) || isUnseen(last) || last.uuid === shown) : undefined;
+    const site = write && !page.isSameSite(url, write.url) ? write.site : '';
+    return { waiting, saved: write && { uuid: write.uuid, username: write.username, site, written: write.written, at: write.at } };
+};
+
+// The popup's answer for the waiting login of the tab it opened over, whose page then takes its bar down.
+page.answerFromPopup = async function(_tab, [ tabId, id, answer ] = [], sender) {
+    const url = isFromPopup(sender) ? await urlOfTab(tabId) : undefined;
+    if (!url || ![ 'save', 'update', 'choose', 'not-now' ].includes(answer)) {
+        return { state: 'refused' };
+    }
+
+    const result = await page.answerSaveOffer({ id: tabId, url }, [ id, answer ]);
+    if (result.state === 'done') {
+        page.showOffer(tabId);
+    }
+    return result;
 };
 
 // The current one-time code of the login the person picked in a code field's list, for the tab's own address.
@@ -675,7 +977,7 @@ page.fillTotp = async function(tab, args = [], sender) {
     if (code.state === 'done') {
         page.keepContinuation(tab, code, [ FillPart.TOTP ]);
     }
-    return code;
+    return withReach(code);
 };
 
 // The sites where the person chose Never for this site, each with when, kept in the extension and listed on its settings page.
@@ -778,9 +1080,16 @@ const hostOf = function(url) {
     }
 };
 
-// The popup names the tab it opened over, since the background may have last seen another window's.
+// The popup names the tab it opened over, since the background may have last seen another window's. A page opens a login of its own site,
+// which keypaste checks, or one just saved there, and the popup one just saved.
 page.openKeypaste = async function(tab, args = [], sender) {
     const [ what, vault, tabId ] = args;
+    if (what === 'login') {
+        const write = writeFor(tab, vault, sender);
+        const url = write || isFromPopup(sender) ? write?.url : pageUrlOf(tab, sender);
+        return Boolean(url) && await keepass.openKeypaste(tab, [ what, '', { url, uuid: vault } ]);
+    }
+
     return await keepass.openKeypaste(isFromPopup(sender) && tabId ? { id: tabId } : tab, [ what, vault ]);
 };
 

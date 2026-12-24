@@ -34,8 +34,10 @@
     stroke-width: 1.6;
 }
 
+/* The symbol keeps an eighth of its drawing clear on each side, which a field's small icon has no room for. */
 .kpxc-username-icon .kp-symbol {
     fill: currentColor;
+    transform: scale(1.25);
 }
 
 /* Paler ink rather than a badge while keypaste is locked or out of reach; its tooltip says which. */

@@ -18,6 +18,8 @@ kpxc.combinations = [];
 // The names of the logins the last list showed, never a password.
 kpxc.credentials = [];
 kpxc.databaseState = DatabaseState.DISCONNECTED;
+// How often keypaste's vaults may have been locked or unlocked since the page loaded.
+kpxc.databaseChanges = 0;
 kpxc.detectedFields = 0;
 // What keypaste advertised, as the background last heard it.
 kpxc.features = [];
@@ -48,20 +50,22 @@ kpxc.clearAllFromPage = function({ news } = {}) {
 
 /**
  * What a pick fills in a field no login was recognised in, where the person asked with the shortcut or the menu: that field alone,
- * with the username if it takes text and the password if it is a password's and not a new one's. undefined for any other field.
+ * with the username if it takes text and the password if it is a password's and not a new one's. undefined for any other field, unless the
+ * person chose Fill login for that very field, when they know it better than its words do.
  */
-kpxc.combinationAskedAt = function(field) {
+kpxc.combinationAskedAt = function(field, { chosen = false } = {}) {
     const type = field.getLowerCaseAttribute('type');
     const isPassword = type === 'password';
-    if (type === 'number' || !kpxcObserverHelper.inputTypes.includes(type) || kpxcCodeFields.isCodeField(field) || kpxcNewPassword.isNewPasswordField(field)) {
+    if (!chosen && (type === 'number' || !kpxcObserverHelper.inputTypes.includes(type) || kpxcCodeFields.isCodeField(field) || kpxcNewPassword.isNewPasswordField(field))) {
         return undefined;
     }
 
-    return { username: isPassword ? null : field, password: isPassword ? field : null, passwordInputs: isPassword ? [ field ] : [], form: kpxc.getForm(field), asked: true };
+    return { username: isPassword ? null : field, password: isPassword ? field : null, passwordInputs: isPassword ? [ field ] : [], form: kpxc.getForm(field), asked: true, chosen };
 };
 
 // Switch credentials if database is changed or closed
 kpxc.detectDatabaseChange = async function(response) {
+    kpxc.databaseChanges++;
     kpxc.databaseState = DatabaseState.LOCKED;
     kpxc.clearAllFromPage({ news: response.hash.new !== '' ? DatabaseNews.UNLOCKED : DatabaseNews.UNKNOWN });
     kpxcIcons.switchIcons();
@@ -245,6 +249,26 @@ kpxc.passwordFilledWithExceptions = async function(currentForm) {
     return await sendMessage('password_get_filled');
 };
 
+// How long keypaste has to answer what a click asked.
+const ANSWER_MS = 5000;
+
+// What keypaste answers, or, once it has taken too long, word that it doesn't answer or that it waits for the person: on an unlock, or on
+// whether to serve another site's frame. That wait goes on, or with tellWaiting is said.
+kpxc.answerInTime = async function(asking, { mayAsk = false, tellWaiting = false } = {}) {
+    const late = {};
+    const answer = await Promise.race([ asking, new Promise(resolve => setTimeout(resolve, ANSWER_MS, late)) ]);
+    if (answer !== late) {
+        return answer;
+    }
+
+    const waits = mayAsk || (await sendMessage('get_status', [ true ]).catch(() => undefined))?.unlockWaiting;
+    if (!waits) {
+        return { state: 'not-answering' };
+    }
+
+    return tellWaiting ? { state: 'waiting' } : await asking;
+};
+
 // Asks keypaste for the names of this page's logins, which a click on the field icon shows; a frame keypaste is not asked about gets
 // none, and without askTrust keypaste asks the person nothing about a frame of another site. unlock is the person's press on Unlock.
 kpxc.listLogins = async function({ askTrust = true, unlock = false } = {}) {
@@ -313,7 +337,7 @@ kpxc.usePredefinedSites = function() {
 // The login field the fill shortcut opens the list on when no field has the focus: the first form's username in the page, or
 // its password when it shows no username, as the field icon is placed.
 kpxc.firstLoginField = function() {
-    const usable = (field) => field && !field.disabled && !field.readOnly && kpxcFields.isVisible(field);
+    const usable = (field) => field && !field.readOnly && kpxcForm.isShown(field);
     const fields = kpxc.combinations
         .map(c => usable(c.username) ? c.username : usable(c.password) ? c.password : null)
         .filter(Boolean);
@@ -341,8 +365,8 @@ kpxc.shortcutField = function() {
     return kpxcFields.isVisible(active) && !active.readOnly && !active.disabled ? active : undefined;
 };
 
-// The browser's own shortcut, which the page cannot press, does what a click on the field's key icon does: it continues the tab's
-// last fill there, or opens what the field offers. Reaching, the page's background found no field where the focus is, so this frame's
+// The browser's own shortcut, which the page cannot press, does what a click on the field's icon does: it continues the tab's last fill
+// or fills the page's one login there, or opens what the field offers. Reaching, the page's background found no field where the focus is, so this frame's
 // first login field is used, and a frame keypaste would not fill without asking shows nothing. Says whether it acted.
 kpxc.openFromShortcut = async function(reaching = false) {
     const field = reaching ? kpxc.firstLoginField() : kpxc.shortcutField();
@@ -350,7 +374,7 @@ kpxc.openFromShortcut = async function(reaching = false) {
         return false;
     }
 
-    return await kpxcIcons.activate(field, { continuing: true, reaching: reaching && window.self !== window.top });
+    return await kpxcIcons.activate(field, { direct: true, reaching: reaching && window.self !== window.top });
 };
 
 /**
@@ -408,14 +432,14 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
             kpxc.detectDatabaseChange(req);
         } else if (req.action === 'clear_credentials') {
             kpxc.clearAllFromPage({ news: databaseNewsOf(req.locked) });
-        } else if (req.action === 'continuation_changed') {
-            kpxcUsernameIcons.watchContinuation({ again: true });
         } else if (req.action === 'fill_user_pass_with_specific_login') {
             if (!await kpxc.reconnect()) {
                 kpxcUI.createNotification('error', tr('errorNotConnected'));
                 return;
             }
             kpxcFill.fillFromPopup(req.uuid, req.listedFor);
+        } else if (req.action === 'act_from_menu') {
+            await kpxcIcons.actFromMenu(req.act);
         } else if (req.action === 'fill_username_password') {
             return await kpxc.openFromShortcut(req.reaching === true);
         } else if (req.action === 'frame_message') {

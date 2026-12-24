@@ -1,13 +1,19 @@
 'use strict';
 
+const FILL_SHORTCUT = 'fill_username_password';
+
+// What the person may choose for a field they right-clicked, whether or not keypaste drew an icon in it.
 const contextMenuItems = [
-    { title: tr('contextMenuFillUsernameAndPassword'), action: 'fill_username_password' }
+    { title: tr('contextMenuFillLogin'), act: 'fill-login' },
+    { title: tr('contextMenuFillCode'), act: 'fill-code' },
+    { title: tr('contextMenuMakePassword'), act: 'make-password' },
+    { title: tr('contextMenuSaveLogin'), act: 'save-login' },
 ];
 
 // Runs a keyboard shortcut the person pressed in the current tab; named so the real-browser test, which cannot press a browser's
 // own shortcut, runs it as the browser does.
 const runShortcut = async function(command) {
-    if (!contextMenuItems.some(e => e.action === command)) {
+    if (command !== FILL_SHORTCUT) {
         return;
     }
 
@@ -37,6 +43,10 @@ const initListeners = async function() {
         if (details.transitionType === 'reload') {
             page.clearLogins(details.tabId);
         }
+
+        if (details.frameId === 0) {
+            page.countPage(details.tabId);
+        }
     });
 
     browser.commands.onCommand.addListener(runShortcut);
@@ -47,7 +57,8 @@ const initListeners = async function() {
         }
 
         browser.tabs.sendMessage(tab.id, {
-            action: item.menuItemId
+            action: 'act_from_menu',
+            act: item.menuItemId
         }, {
             frameId: item.frameId
         }).catch((err) => {
@@ -69,7 +80,7 @@ const initContextMenuItems = async function() {
             await browser.contextMenus.create({
                 title: item.title,
                 contexts: page.menuContexts,
-                id: item.action
+                id: item.act
             });
         } catch (e) {
             logError(e);

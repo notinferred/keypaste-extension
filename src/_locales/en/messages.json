@@ -22,7 +22,7 @@
         "message": "Choose in keypaste's window"
     },
     "barDraftDetail": {
-        "message": "Save it once you sign up, or cancel the draft."
+        "message": "It becomes a login once you sign up. Cancel removes the draft."
     },
     "barDraftKept": {
         "message": "Password filled. keypaste keeps it as a draft login."
@@ -33,29 +33,89 @@
     "barDraftRemoved": {
         "message": "Draft removed"
     },
+    "barEdit": {
+        "message": "Edit"
+    },
+    "barExpired": {
+        "message": "This login wasn't saved. keypaste held it for two minutes."
+    },
+    "barFinishedDetail": {
+        "message": "keypaste kept the password it made for $1."
+    },
+    "barFinishedTitle": {
+        "message": "Did you finish signing up?"
+    },
+    "barFrameNotSaved": {
+        "message": "This login can't be saved here"
+    },
+    "barFrameNotSavedDetail": {
+        "message": "The form is in a part of the page that belongs to another site. Add the login in keypaste."
+    },
+    "barInVault": {
+        "message": "$1, in your $2 vault"
+    },
+    "barLocked": {
+        "message": "Unlock keypaste to save this login"
+    },
     "barNever": {
-        "message": "Never for this site"
+        "message": "Never save on this site"
+    },
+    "barNoPassword": {
+        "message": "Type a password in this form first."
+    },
+    "barNothingToSave": {
+        "message": "Nothing to save yet"
     },
     "barNotNow": {
         "message": "Not now"
     },
+    "barNotOpened": {
+        "message": "keypaste didn't open the login"
+    },
+    "barNotRunning": {
+        "message": "keypaste isn't running. Open it within two minutes, then try again."
+    },
     "barNotSaved": {
-        "message": "keypaste didn't save the login"
+        "message": "Not saved"
+    },
+    "barNotSavedYet": {
+        "message": "This login isn't saved yet"
     },
     "barNotUndone": {
         "message": "keypaste didn't undo it"
+    },
+    "barNotTaken": {
+        "message": "keypaste didn't save this login."
+    },
+    "barNotYet": {
+        "message": "Not yet"
+    },
+    "barPasswordLength": {
+        "message": "$1, password of $2 characters"
+    },
+    "barPasswordNotTyped": {
+        "message": "You didn't type the password in this form. Type it, then save again."
+    },
+    "barRemoved": {
+        "message": "Login removed from keypaste"
     },
     "barSave": {
         "message": "Save"
     },
     "barSaved": {
-        "message": "Saved in keypaste"
+        "message": "Login saved in keypaste"
+    },
+    "barSaveLogin": {
+        "message": "Save login"
     },
     "barSaveTitle": {
-        "message": "Save login for $1?"
+        "message": "Save this login?"
     },
     "barSaving": {
         "message": "Saving in keypaste…"
+    },
+    "barStaysDraft": {
+        "message": "keypaste keeps the password as a draft login"
     },
     "barTypedOn": {
         "message": "Entered on $1, another address of this site.",
@@ -64,20 +124,20 @@
     "barUndo": {
         "message": "Undo"
     },
-    "barUndone": {
-        "message": "Undone"
-    },
     "barUpdate": {
         "message": "Update"
     },
     "barUpdated": {
-        "message": "Updated in keypaste"
+        "message": "Password updated in keypaste"
     },
     "barUpdateDetail": {
-        "message": "The old one stays in the item's history."
+        "message": "The old one stays in the login's history."
     },
     "barUpdateTitle": {
-        "message": "Update the password for $1 on $2?"
+        "message": "Update the saved password?"
+    },
+    "barUpdateUndone": {
+        "message": "The old password is back in keypaste"
     },
     "codeDisconnectedFieldText": {
         "message": "Fill a one-time code from keypaste. Can't reach keypaste."
@@ -91,9 +151,8 @@
     "codeNotFilled": {
         "message": "No code filled. keypaste gave none for this field."
     },
-    "contextMenuFillUsernameAndPassword": {
-        "message": "Fill username and password",
-        "description": "Context menu item for filling both username and password."
+    "codeNotTaken": {
+        "message": "The site didn't take the code"
     },
     "credentialsBlockedInIframe": {
         "message": "keypaste doesn't fill this frame.",
@@ -188,6 +247,43 @@
         "message": "Fill code",
         "description": "As fillHint, in a one-time code field."
     },
+    "fillNotTaken": {
+        "message": "The site didn't take the login"
+    },
+    "fillTryOrCopy": {
+        "message": "Try again, or copy it from keypaste and paste it."
+    },
+    "fillOnlyName": {
+        "message": "Only the $1 was filled",
+        "description": "$1 is email or username."
+    },
+    "fillEmail": {
+        "message": "email"
+    },
+    "fillUsername": {
+        "message": "username"
+    },
+    "fillPasswordNotTaken": {
+        "message": "The site didn't take the password."
+    },
+    "fillPassword": {
+        "message": "Fill password"
+    },
+    "fillOnlyPassword": {
+        "message": "Only the password was filled"
+    },
+    "fillNameNotTaken": {
+        "message": "The site didn't take the username."
+    },
+    "fillLoginNotOpened": {
+        "message": "keypaste didn't open this login. Open keypaste and look for it there."
+    },
+    "menuFieldUnknown": {
+        "message": "Nothing was done, since keypaste can't tell which field you right-clicked. Right-click it again."
+    },
+    "fillOpenLogin": {
+        "message": "Open in keypaste"
+    },
     "generatorAsking": {
         "message": "Asking keypaste for a password…"
     },
@@ -209,20 +305,12 @@
         "message": "keypaste is locked",
         "description": "The page's list, and a pick, when every vault is locked."
     },
-    "loginListNewLogin": {
-        "message": "New login",
-        "description": "The page's list: brings keypaste forward to add a login."
-    },
-    "loginListNoLogins": {
-        "message": "No logins for this site yet",
-        "description": "The page's list when no login matches the site."
-    },
     "loginListNotFilled": {
-        "message": "Not filled. Denied or locked in keypaste.",
-        "description": "A pick keypaste refused, or the person denied in keypaste."
+        "message": "Nothing was filled",
+        "description": "The page's list: keypaste released nothing, as when the person denied or cancelled there."
     },
     "loginListCannotFill": {
-        "message": "Can't fill this field.",
+        "message": "Nothing was filled. Right-click the field for your username or password, then choose Fill login.",
         "description": "The page's list: the field the person asked in takes no username or password, or took none of the login picked."
     },
     "loginListTryAgain": {
@@ -253,6 +341,15 @@
         "message": "$1 is locked",
         "description": "The page's list: a vault open in keypaste and locked, whose logins are not listed."
     },
+    "loginListNoCodeField": {
+        "message": "Nothing was filled. Right-click the field for the code, then choose Fill one-time code."
+    },
+    "loginListNotAnswering": {
+        "message": "keypaste isn't answering"
+    },
+    "loginListNotRunning": {
+        "message": "keypaste isn't running. Open it, then try again."
+    },
     "newPasswordDisconnectedFieldText": {
         "message": "Generate a password with keypaste. Can't reach keypaste."
     },
@@ -261,6 +358,9 @@
     },
     "newPasswordLockedFieldText": {
         "message": "Generate a password with keypaste. keypaste is locked."
+    },
+    "noLoginYet": {
+        "message": "No login saved here yet. Sign in, and keypaste saves it."
     },
     "notificationDismiss": {
         "message": "Dismiss",
@@ -285,7 +385,7 @@
         "message": "Never save on these sites"
     },
     "optionsNeverNone": {
-        "message": "None. Never for this site in keypaste's bar adds a site here."
+        "message": "None. Never save on this site in keypaste's bar adds a site here."
     },
     "optionsNeverRemove": {
         "message": "Remove"
@@ -323,9 +423,6 @@
         "message": "Checking…",
         "description": "Checking status message in popup."
     },
-    "popupCloseSearch": {
-        "message": "Close search"
-    },
     "popupConfirmCode": {
         "message": "Pair in keypaste only if it shows this code."
     },
@@ -338,16 +435,6 @@
     },
     "popupFill": {
         "message": "Fill"
-    },
-    "popupFilterText": {
-        "message": "Search",
-        "description": "Placeholder and accessible name of the popup's search field."
-    },
-    "popupFound": {
-        "message": "$1 logins match"
-    },
-    "popupFoundOne": {
-        "message": "1 login matches"
     },
     "popupGettingStartedText": {
         "message": "In keypaste, turn this browser on in Settings › Browser.",
@@ -369,17 +456,8 @@
     "popupNeedReconfigure": {
         "message": "keypaste no longer knows this browser."
     },
-    "popupNewLogin": {
-        "message": "New login"
-    },
     "popupNoFields": {
         "message": "No login fields on this page"
-    },
-    "popupNoLogins": {
-        "message": "No logins for this site yet."
-    },
-    "popupNoMatch": {
-        "message": "No login for $1 matches “$2”."
     },
     "popupNotRunning": {
         "message": "keypaste isn't running"
@@ -654,7 +732,7 @@
         "message": "keypaste didn't make a password. Try again."
     },
     "generatorPageChanged": {
-        "message": "The page changed, so nothing was filled."
+        "message": "The page changed, so nothing was filled"
     },
     "generatorPassphraseRefused": {
         "message": "This site can't take this passphrase. Change it, or choose Password."
@@ -676,5 +754,75 @@
     },
     "generatorReadySettings": {
         "message": "A password is ready. Press Enter to apply it, or Tab to change it."
+    },
+    "generatorReadable": {
+        "message": "This field shows what is typed, so anyone who sees the screen can read the password."
+    },
+    "generatorNoWayOut": {
+        "message": "This page takes no password here and doesn't let keypaste copy one. Make it in keypaste."
+    },
+    "generatorCopyShort": {
+        "message": "Copy"
+    },
+    "generatorNotTaken": {
+        "message": "The site didn't take the password"
+    },
+    "generatorCopyAndPaste": {
+        "message": "Copy it and paste it yourself."
+    },
+    "generatorInHistory": {
+        "message": "It is in keypaste's generator history."
+    },
+    "generatorCopyPassword": {
+        "message": "Copy password"
+    },
+    "contextMenuFillLogin": {
+        "message": "Fill login",
+        "description": "In the browser's right-click menu of a field, under keypaste."
+    },
+    "contextMenuFillCode": {
+        "message": "Fill one-time code"
+    },
+    "contextMenuMakePassword": {
+        "message": "Make a password"
+    },
+    "contextMenuSaveLogin": {
+        "message": "Save this login"
+    },
+    "cutOffTitle": {
+        "message": "Reload this page to use keypaste"
+    },
+    "cutOffDetail": {
+        "message": "The extension was updated."
+    },
+    "cutOffReload": {
+        "message": "Reload"
+    },
+    "cutOffLater": {
+        "message": "Later"
+    },
+    "optionsSavingHeading": {
+        "message": "Saving"
+    },
+    "optionsSavesByItself": {
+        "message": "Save new logins by themselves"
+    },
+    "optionsSavesByItselfDetail": {
+        "message": "Only when the site clearly shows you're signed in. Otherwise, or when off, keypaste asks."
+    },
+    "popupDontSave": {
+        "message": "Don't save"
+    },
+    "popupNotSaved": {
+        "message": "1 login isn't saved"
+    },
+    "popupSavedAt": {
+        "message": "Saved $1"
+    },
+    "popupUpdatedAt": {
+        "message": "Updated $1"
+    },
+    "popupSaveFailed": {
+        "message": "Not saved. Open and unlock keypaste, then try again."
     }
 }
