@@ -16,16 +16,14 @@ const STATE_ROWS = {
     unpaired: { kind: 'status', icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
     disconnected: { kind: 'status', icon: 'alert-triangle', text: tr('errorNotConnected'), button: tr('popupReloadButton'), act: 'retry' },
     refused: { kind: 'status', icon: 'alert-triangle', text: tr('loginListRefused'), button: tr('popupReloadButton'), act: 'retry' },
+    'not-filled': { kind: 'status', icon: 'alert-triangle', text: tr('loginListNotFilled'), button: tr('loginListTryAgain'), act: 'pick-again' },
     frame: { kind: 'status', icon: 'info', text: tr('credentialsBlockedInIframe') },
     'frame-refused': { kind: 'status', icon: 'info', text: tr('loginListFrameRefused') },
 };
 
-// What a pick fills followed by whose login it is, so logins of one title stay apart; a login with no username shows the kind alone.
-const withUsername = (kind, entry) => (entry.login ? `${kind} · ${entry.login}` : kind);
-
 /**
- * The list a click on keypaste's field icon opens: the site, the names of its logins in every open vault and the vaults that are
- * locked, then New login and Open keypaste. It holds no password; a pick asks keypaste for that one login and fills it.
+ * The list a click on keypaste's field icon opens: the site, its logins in every open vault by username and the vaults that are
+ * locked, then New login. It holds no password; a pick asks keypaste for that one login and fills it.
  */
 class CredentialAutocomplete extends Autocomplete {
     constructor() {
@@ -34,16 +32,18 @@ class CredentialAutocomplete extends Autocomplete {
         this.part = FillPart.BOTH;
     }
 
-    // What a pick does, from the field the list opened in: the list's header says it and each login's second line names what goes in.
-    heading() {
-        return this.part === FillPart.PASSWORD
-            ? { icon: 'key', text: tr('fillListPassword') }
-            : { icon: 'key', text: tr('fillListLogin') };
+    // What Enter does, by what the field the list opened in takes.
+    hint() {
+        return tr(this.part === FillPart.PASSWORD ? 'fillHintPassword' : 'fillHint');
     }
 
-    // Names what a pick fills of a login, never a value: its username, or where the page shows only a password, Password and whose.
-    fills(entry) {
-        return this.part === FillPart.PASSWORD ? withUsername(tr('fillRowPassword'), entry) : entry.login || tr('credentialsNoUsername');
+    // Names each login by its username, or its title where it has none, and adds the title only to tell two of one username apart.
+    choiceOf(entry, severalVaults) {
+        const text = entry.login || entry.name;
+        const isShared = this.elements.some(other => other !== entry && (other.login || other.name) === text);
+        const vault = severalVaults ? entry.vault : '';
+        return { kind: 'choice', icon: 'user', text, detail: entry.login && isShared ? entry.name : '', vault, ready: true, hint: this.hint(), act: 'pick',
+            uuid: entry.uuid, label: [ `${this.hint()} ${text}`, entry.login && entry.name, vault ].filter(Boolean).join(', ') };
     }
 
     // Asks keypaste for the field's logins by name and shows the list beside it, whatever the answer, so its state is always said.
@@ -101,11 +101,8 @@ class CredentialAutocomplete extends Autocomplete {
 
     rows() {
         const answer = this.answer;
-        const rows = [ { kind: 'heading', ...this.heading() } ];
-
-        if (answer.site) {
-            rows.push({ kind: 'site', text: answer.site });
-        }
+        const vaults = new Set(this.elements.map(entry => entry.vault).filter(Boolean));
+        const rows = [ { kind: 'title', text: answer.site || tr('popupTitle'), count: answer.state === 'unlocked' ? this.elements.length : 0 } ];
 
         if (answer.state === 'unlocking') {
             rows.push({ kind: 'status', icon: 'lock', text: tr('unlockingInKeypaste') });
@@ -126,9 +123,7 @@ class CredentialAutocomplete extends Autocomplete {
             rows.push({ kind: 'warning', text: answer.warning });
         }
 
-        for (const entry of this.elements) {
-            rows.push({ kind: 'login', uuid: entry.uuid, title: entry.name, fills: this.fills(entry), vault: entry.vault });
-        }
+        rows.push(...this.elements.map(entry => this.choiceOf(entry, vaults.size > 1)));
 
         for (const vault of answer.lockedVaults ?? []) {
             rows.push({ kind: 'status', icon: 'lock', text: tr('loginListVaultLocked', [ vault ]), button: tr('loginListUnlock'), act: 'unlock', vault });
@@ -138,37 +133,17 @@ class CredentialAutocomplete extends Autocomplete {
             rows.push({ kind: 'note', text: tr('loginListNoLogins') });
         }
 
-        rows.push({ kind: 'action', icon: 'plus', text: tr('loginListNewLogin'), act: 'new-login', vault: this.elements[0]?.vault ?? '' });
-        if (this.elements.length > 0 || (answer.lockedVaults ?? []).length > 0) {
-            rows.push({ kind: 'action', icon: 'external-link', text: tr('loginListOpenKeypaste'), act: 'open' });
-        }
-
+        const vaultName = vaults.size === 1 ? [ ...vaults ][0] : '';
+        rows.push({ kind: 'footer', icon: 'plus', text: tr('loginListNewLogin'), act: 'new-login', vault: this.elements[0]?.vault ?? '', vaultName });
         return rows;
     }
 
-    async itemClick(e, row) {
-        if (!this.isGenuine(e)) {
+    async act(row) {
+        if (row.act === 'pick') {
+            await this.pick(row.uuid);
             return;
         }
 
-        e.stopPropagation();
-        await this.pick(row.uuid);
-    }
-
-    async itemEnter(e, uuid) {
-        if (!this.isGenuine(e)) {
-            return;
-        }
-
-        await this.pick(uuid);
-    }
-
-    async actionClick(e, row) {
-        if (!this.isGenuine(e)) {
-            return;
-        }
-
-        e.stopPropagation();
         if (row.act === 'unlock-keypaste') {
             await this.unlock();
             return;
@@ -177,7 +152,9 @@ class CredentialAutocomplete extends Autocomplete {
         const field = this.input;
         this.closeList();
 
-        if (row.act === 'retry') {
+        if (row.act === 'pick-again') {
+            await this.open(field);
+        } else if (row.act === 'retry') {
             await kpxc.reconnect();
             await this.open(field);
         } else if (row.act === 'pair') {
@@ -190,10 +167,18 @@ class CredentialAutocomplete extends Autocomplete {
     // Fills the one login picked into the field's form, which keypaste releases at once.
     async pick(uuid) {
         const field = this.input;
+        const { site } = this.answer;
         this.closeList();
 
+        const picked = this.opening = {};
         const combination = await kpxcFields.getCombination(field);
-        await kpxcFill.fillPicked(combination, uuid);
+        const refused = await kpxcFill.fillPicked(combination, uuid);
+        if (refused && this.opening === picked) {
+            await this.take({ state: refused, site });
+            await this.showList(field);
+            return;
+        }
+
         field?.focus();
     }
 }
@@ -205,12 +190,8 @@ const kpxcUserAutocomplete = new CredentialAutocomplete();
  * current code, and nothing else of it, into the code field it was opened in.
  */
 class CodeAutocomplete extends CredentialAutocomplete {
-    heading() {
-        return { icon: 'one-time-code', text: tr('fillListCode') };
-    }
-
-    fills(entry) {
-        return withUsername(tr('fillRowCode'), entry);
+    hint() {
+        return tr('fillHintCode');
     }
 
     async open(field) {
@@ -238,7 +219,9 @@ class CodeAutocomplete extends CredentialAutocomplete {
     }
 
     rows() {
-        return super.rows().filter(row => row.act !== 'new-login');
+        // A login made here would have no code, so the footer only names the vault, and stands only when there is one to name.
+        return super.rows().map(row => (row.kind === 'footer' ? { kind: 'footer', vaultName: row.vaultName } : row))
+            .filter(row => row.kind !== 'footer' || row.vaultName);
     }
 
     async pick(uuid) {

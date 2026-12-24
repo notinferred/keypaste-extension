@@ -30,7 +30,7 @@ test('Use fills the generated password into the field and its confirmation, mask
     await page.locator('#password').click();
 
     const offer = page.locator('.kpxcAutocomplete-offer');
-    await expect(offer).toContainText(message('generatorOfferTitle'));
+    await expect(page.locator('.kpxcAutocomplete-title')).toHaveText(message('generatorOfferTitle'));
     await expect(offer).toContainText(message('generatorLength', [ GENERATED.password.length ]));
     expect(await page.locator('.kpxcAutocomplete-container').textContent()).not.toContain(GENERATED.password);
     expect(await sentWith(page, 'generate_password')).toEqual([ [ { passwordrules: 'required: lower; required: digit;', minlength: '12', maxlength: '40' } ] ]);
@@ -60,6 +60,22 @@ test('Enter in the field uses the offered password, once the offer has been show
     await settle(page);
     await page.keyboard.press('Enter');
     await expect.poll(() => values(page)).toEqual([ '', GENERATED.password, GENERATED.password ]);
+});
+
+test('The arrow keys go through Use, Another one and Not now', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { generate_password: GENERATED });
+    await page.locator('#password').click();
+    await expect(page.locator('.kpxcAutocomplete-offer')).toBeVisible();
+    await settle(page);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await sentWith(page, 'generate_password')).length).toBe(2);
+    await expect(page.locator('.kpxcAutocomplete-offer')).toBeVisible();
+    await settle(page);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.kpxcAutocomplete-offer')).toBeHidden();
+    expect(await values(page)).toEqual([ '', '', '' ]);
 });
 
 test('Not now closes the offer, fills nothing and keeps no draft', async ({ page }) => {

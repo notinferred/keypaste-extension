@@ -6,7 +6,7 @@ const UNDO_SHOWN_MS = 30 * 1000;
 const REPORT_SHOWN_MS = 8 * 1000;
 
 /**
- * keypaste's bar at the top of the page, which offers to save a submitted login or update a changed password: drawn in a closed
+ * keypaste's card at the page's top right, under its toolbar button, which offers to save a submitted login or update a changed password: drawn in a closed
  * shadow root in the browser's top layer, so the page can neither read nor restyle it, and answering only a person's trusted
  * click or key on a bar seen whole, on top and unchanged for half a second (Sight). The bar sends only the answer; the submitted login waits in
  * the extension's background and goes to keypaste from there.
@@ -76,28 +76,28 @@ class SaveBar {
     }
 
     /**
-     * Shows one message: its words, a line under them, and buttons, each { text, act, primary }, where act runs on a genuine click.
+     * Shows one message: its words, a line under them, and buttons, each { text, act, weight }, weight being primary, quiet or none, where act runs on a genuine click.
      * A bar replaces whatever the bar showed before, so proposals show one at a time.
      */
-    show({ text, detail = '', icon = 'key', buttons = [], status = false }) {
+    show({ text, detail = '', icon = 'symbol', buttons = [], status = false }) {
         this.ensureContainer();
         clearTimeout(this.hideTimer);
         this.offering = false;
 
-        const mark = createSymbol();
-        mark.classList.add('kpxc-bar__mark');
         this.container.classList.toggle('kp-on-dark', kpxcUI.isOnDarkBackground(document.body));
         const words = kpxcUI.createElement('div', 'kpxc-bar__words', { role: status ? 'status' : 'alert' });
-        const title = kpxcUI.createElement('div', 'kpxc-bar__text');
-        title.append(createIcon(icon), kpxcUI.createElement('span', '', {}, text));
-        words.append(title);
+        words.append(kpxcUI.createElement('div', 'kpxc-bar__text', {}, text));
         if (detail) {
             words.append(kpxcUI.createElement('div', 'kpxc-bar__detail', {}, detail));
         }
 
+        const head = kpxcUI.createElement('div', 'kpxc-bar__head');
+        head.append(icon === 'symbol' ? createSymbol() : createIcon(icon), words);
+        head.firstElementChild.classList.add('kpxc-bar__mark', `kpxc-bar__mark--${icon}`);
+
         const actions = kpxcUI.createElement('div', 'kpxc-bar__actions');
         for (const button of buttons) {
-            const element = kpxcUI.createElement('button', `kpxc-bar__button${button.primary ? ' kpxc-bar__button--primary' : ''}`, { type: 'button' }, button.text);
+            const element = kpxcUI.createElement('button', `kpxc-bar__button${button.weight ? ` kpxc-bar__button--${button.weight}` : ''}`, { type: 'button' }, button.text);
             element.addEventListener('click', e => {
                 if (this.sight.counts(e, element)) {
                     e.stopPropagation();
@@ -108,7 +108,7 @@ class SaveBar {
             actions.append(element);
         }
 
-        this.container.replaceChildren(mark, words, actions);
+        this.container.replaceChildren(head, ...(buttons.length > 0 ? [ actions ] : []));
         if (kpxcFields.popoverSupported && !this.container.matches(':popover-open')) {
             this.container.showPopover();
         }
@@ -163,13 +163,13 @@ class SaveBar {
 
         if (offer.offer === 'update') {
             this.show({ text: tr('barUpdateTitle', [ offer.username || tr('credentialsNoUsername'), offer.site ]), detail: tr('barUpdateDetail'),
-                buttons: [ { text: tr('barUpdate'), act: answer('update'), primary: true }, notNow ] });
+                buttons: [ { text: tr('barUpdate'), act: answer('update'), weight: 'primary' }, notNow ] });
         } else if (offer.offer === 'choose') {
             this.show({ text: tr('barChooseTitle', [ offer.site ]), detail: offer.count > 1 ? tr('barChooseDetail', [ offer.count ]) : tr('barChooseDetailLocked'),
-                buttons: [ { text: tr('barChoose'), act: answer('choose'), primary: true }, notNow ] });
+                buttons: [ { text: tr('barChoose'), act: answer('choose'), weight: 'primary' }, notNow ] });
         } else {
             this.show({ text: tr('barSaveTitle', [ offer.site ]), detail: offer.username || tr('credentialsNoUsername'),
-                buttons: [ { text: tr('barSave'), act: answer('save'), primary: true }, notNow, { text: tr('barNever'), act: answer('never') } ] });
+                buttons: [ { text: tr('barSave'), act: answer('save'), weight: 'primary' }, notNow, { text: tr('barNever'), act: answer('never'), weight: 'quiet' } ] });
         }
     }
 
@@ -181,14 +181,14 @@ class SaveBar {
         }
 
         const locked = kpxc.databaseState !== DatabaseState.UNLOCKED;
-        this.show({ text: tr(locked ? 'unlockingInKeypaste' : act === 'choose' ? 'barChoosing' : 'barSaving'), icon: locked ? 'lock' : 'key', status: true });
+        this.show({ text: tr(locked ? 'unlockingInKeypaste' : act === 'choose' ? 'barChoosing' : 'barSaving'), icon: locked ? 'lock' : 'symbol', status: true });
         const result = await sendMessage('answer_save_offer', [ offer.id, act ]) ?? { state: 'refused' };
         this.showWritten(result);
     }
 
     // What keypaste wrote, with Undo for 30 seconds after a save or an update.
     showWritten(result) {
-        const dismiss = { text: tr('notificationDismiss'), act: () => this.hide() };
+        const dismiss = { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' };
 
         if (result.state === 'done' && (result.written === 'saved' || result.written === 'updated')) {
             const undo = { text: tr('barUndo'), act: () => this.undo(result.uuid) };
@@ -206,21 +206,21 @@ class SaveBar {
     async undo(uuid) {
         const result = await sendMessage('undo_login', [ uuid ]) ?? { state: 'refused' };
         this.show({ text: tr(result.state === 'done' ? 'barUndone' : 'barNotUndone'), icon: result.state === 'done' ? 'circle-check' : 'alert-triangle', status: true,
-            buttons: [ { text: tr('notificationDismiss'), act: () => this.hide() } ] });
+            buttons: [ { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' } ] });
         this.hideAfter(REPORT_SHOWN_MS);
     }
 
     // After Use filled a generated password: keypaste keeps it as a draft login until it is saved, and Cancel removes the draft.
     showDraft(kept) {
         if (!kept) {
-            this.show({ text: tr('barDraftNotKept'), icon: 'alert-triangle', buttons: [ { text: tr('notificationDismiss'), act: () => this.hide() } ] });
+            this.show({ text: tr('barDraftNotKept'), icon: 'alert-triangle', buttons: [ { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' } ] });
             this.hideAfter(REPORT_SHOWN_MS);
             return;
         }
 
         this.show({ text: tr('barDraftKept'), detail: tr('barDraftDetail'), icon: 'circle-check', status: true, buttons: [
             { text: tr('barCancelDraft'), act: () => this.cancelDraft() },
-            { text: tr('notificationDismiss'), act: () => this.hide() },
+            { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' },
         ] });
         this.hideAfter(UNDO_SHOWN_MS);
     }
@@ -228,7 +228,7 @@ class SaveBar {
     async cancelDraft() {
         const result = await sendMessage('discard_draft') ?? { state: 'refused' };
         this.show({ text: tr(result.state === 'done' ? 'barDraftRemoved' : 'barNotUndone'), icon: result.state === 'done' ? 'circle-check' : 'alert-triangle', status: true,
-            buttons: [ { text: tr('notificationDismiss'), act: () => this.hide() } ] });
+            buttons: [ { text: tr('notificationDismiss'), act: () => this.hide(), weight: 'quiet' } ] });
         this.hideAfter(REPORT_SHOWN_MS);
     }
 }

@@ -112,7 +112,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
             ...(this.beside ? { 'beside': 'true' } : {})
         });
 
-    icon.append(this.iconType === kpxcIcons.iconTypes.DEFAULT ? createSymbol() : createIcon(ICON_KINDS[this.iconType]));
+    icon.append(createIcon(ICON_KINDS[this.iconType]));
 
     if (kpxcFields.popoverSupported) {
         icon.style.margin = 0;
@@ -251,8 +251,9 @@ const isBesideField = function(field, iconType) {
     return iconType === kpxcIcons.iconTypes.ONE_TIME_CODE && kpxcCodeFields.groupOf(field).length > 1;
 };
 
-// The library's icon for what each kind of field offers; a login field has keypaste's symbol.
-const ICON_KINDS = { 1: 'wand-2', 2: 'one-time-code' };
+// The library's icon for what each kind of field offers, the same whether or not keypaste has anything for the site: an icon that
+// came only with a login would tell the page that there is one.
+const ICON_KINDS = { 0: 'user', 1: 'wand-2', 2: 'one-time-code' };
 
 const ICON_TEXTS = {
     [DatabaseState.UNLOCKED]: [ 'usernameFieldText', 'newPasswordFieldText', 'codeFieldText' ],

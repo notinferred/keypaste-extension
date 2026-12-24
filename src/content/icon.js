@@ -1,7 +1,7 @@
 'use strict';
 
 const MIN_ICON_SIZE = 14;
-const MAX_ICON_SIZE = 24;
+const MAX_ICON_SIZE = 22;
 
 // Basic icon class
 class Icon {
@@ -20,7 +20,7 @@ class Icon {
         }
     }
 
-    // Size the icon dynamically, but not greater than 24 or smaller than 14
+    // Size the icon dynamically, but not greater than 22 or smaller than 14
     calculateIconSize(field) {
         return Math.max(Math.min(MAX_ICON_SIZE, field.offsetHeight - 4), MIN_ICON_SIZE);
     }

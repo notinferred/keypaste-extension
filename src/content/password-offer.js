@@ -2,14 +2,16 @@
 
 /**
  * What a new-password field's key icon opens: a password keypaste generated to the field's rules, shown masked with Use,
- * Another one and Not now; Enter in the field uses it. Use fills the password and its confirmation and has keypaste keep a draft login with it; the
+ * Another one and Not now, which the arrow keys go through; Enter in the field uses it. Use fills the password and its confirmation and has keypaste keep a draft login with it; the
  * password is dropped once used or closed.
  */
 class PasswordOffer extends Autocomplete {
     constructor() {
         super();
-        this.offer = { state: 'asking', site: '' };
+        this.offer = { state: 'asking' };
         this.form = undefined;
+        this.minWidth = 340;
+        this.label = tr('generatorOfferTitle');
     }
 
     async open(field) {
@@ -18,7 +20,7 @@ class PasswordOffer extends Autocomplete {
             this.form = { kind: 'new', newField: field };
         }
 
-        this.offer = { state: kpxc.databaseState === DatabaseState.LOCKED ? 'unlocking' : 'asking', site: window.location.hostname };
+        this.offer = { state: kpxc.databaseState === DatabaseState.LOCKED ? 'unlocking' : 'asking' };
         await this.showList(field);
         await this.generate();
     }
@@ -31,22 +33,23 @@ class PasswordOffer extends Autocomplete {
             return;
         }
 
-        this.offer = { ...answer, site: this.offer.site };
+        this.offer = answer;
         this.draw();
         this.updatePosition();
     }
 
     rows() {
-        const rows = [ { kind: 'site', text: this.offer.site } ];
+        const rows = [ { kind: 'title', text: tr('generatorOfferTitle') } ];
         const { state } = this.offer;
 
         if (state === 'asking' || state === 'unlocking') {
             rows.push({ kind: 'status', icon: state === 'unlocking' ? 'lock' : 'key', text: tr(state === 'unlocking' ? 'unlockingInKeypaste' : 'generatorAsking') });
         } else if (state === 'done') {
             const fills = this.form.confirmField ? tr('generatorFillsBoth') : tr('generatorFillsOne');
-            rows.push({ kind: 'offer', text: tr('generatorOfferTitle'), length: this.offer.password.length, detail: tr('generatorLength', [ this.offer.password.length ]) + ' · ' + fills });
-            rows.push({ kind: 'action', icon: 'check', text: tr('generatorUse'), act: 'use' });
-            rows.push({ kind: 'action', icon: 'refresh-cw', text: tr('generatorAnother'), act: 'another' });
+            const detail = tr('generatorLength', [ this.offer.password.length ]) + ' · ' + fills;
+            rows.push({ kind: 'offer', length: this.offer.password.length, detail });
+            rows.push({ kind: 'choice', icon: 'check', text: tr('generatorUse'), act: 'use', ready: true, primary: true, label: `${tr('generatorUse')}, ${detail}` });
+            rows.push({ kind: 'choice', icon: 'refresh-cw', text: tr('generatorAnother'), act: 'another' });
         } else if (state === 'locked') {
             rows.push({ kind: 'status', icon: 'lock', text: tr('loginListKeypasteLocked'), button: tr('popupReloadButton'), act: 'another' });
         } else if (state === 'disconnected') {
@@ -57,7 +60,7 @@ class PasswordOffer extends Autocomplete {
             rows.push({ kind: 'status', icon: 'alert-triangle', text: tr('generatorRefused'), button: tr('popupReloadButton'), act: 'another' });
         }
 
-        rows.push({ kind: 'action', icon: 'x', text: tr('generatorNotNow'), act: 'not-now' });
+        rows.push({ kind: 'choice', icon: 'x', text: tr('generatorNotNow'), act: 'not-now', key: tr('generatorNotNowKey') });
         return rows;
     }
 
@@ -68,21 +71,15 @@ class PasswordOffer extends Autocomplete {
 
         const offer = kpxcUI.createElement('div', 'kpxcAutocomplete-offer');
         offer.append(
-            kpxcUI.createElement('div', 'kpxcAutocomplete-item__label', {}, row.text),
             // Masked, so a page that captures the screen or a passer-by reads nothing; the length says what it is.
-            kpxcUI.createElement('div', 'kpxcAutocomplete-offer__value', { 'aria-label': tr('generatorMasked') }, '•'.repeat(Math.min(row.length, 32))),
-            kpxcUI.createElement('div', 'kpxcAutocomplete-item__value', {}, row.detail));
+            kpxcUI.createElement('div', 'kpxcAutocomplete-offer__value', { role: 'img', 'aria-label': tr('generatorMasked') }, '•'.repeat(Math.min(row.length, 32))),
+            kpxcUI.createElement('div', 'kpxcAutocomplete-offer__detail', {}, row.detail));
         return offer;
     }
 
-    async actionClick(e, row) {
-        if (!this.isGenuine(e)) {
-            return;
-        }
-
-        e.stopPropagation();
+    async act(row) {
         if (row.act === 'another') {
-            this.offer = { state: 'asking', site: this.offer.site };
+            this.offer = { state: 'asking' };
             this.draw();
             await this.generate();
         } else if (row.act === 'use' && this.offer.state === 'done') {
@@ -93,19 +90,6 @@ class PasswordOffer extends Autocomplete {
         } else {
             this.closeList();
         }
-    }
-
-    // Focus stays in the page's field: Enter uses the offered password, as a click on Use does, and Escape closes the offer.
-    async keyDown(e) {
-        if (e.isTrusted && e.key === 'Enter' && this.isOpen() && this.offer.state === 'done') {
-            cancelEvent(e);
-            if (this.isGenuine(e)) {
-                await this.use();
-            }
-            return;
-        }
-
-        await super.keyDown(e);
     }
 
     // Fills the password and its confirmation, then has keypaste keep it as a draft login, which the bar can cancel.
@@ -132,11 +116,11 @@ class PasswordOffer extends Autocomplete {
     }
 
     // However the offer closes, the password it held is dropped.
-    closeList() {
+    closeList(options) {
         if (this.offer?.password) {
-            this.offer = { state: 'asking', site: this.offer.site };
+            this.offer = { state: 'asking' };
         }
-        super.closeList();
+        super.closeList(options);
     }
 }
 

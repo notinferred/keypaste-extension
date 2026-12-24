@@ -13,7 +13,8 @@ kpxcFill.partFor = function(combination) {
     return fillFor(shown(combination?.username), shown(combination?.password));
 };
 
-// The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept.
+// The one login the person picked, asked of keypaste for the tab's address and filled into the field's form; nothing is kept. Gives the
+// state a list shows when keypaste released nothing, and nothing once filled.
 kpxcFill.fillPicked = async function(combination, uuid) {
     if (!combination || !uuid) {
         return;
@@ -21,8 +22,7 @@ kpxcFill.fillPicked = async function(combination, uuid) {
 
     const login = await sendMessage('fill_login', [ uuid, kpxc.submitUrl, kpxcFill.partFor(combination) ]);
     if (login?.uuid !== uuid) {
-        kpxcUI.createNotification('warning', tr(login?.locked ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
-        return;
+        return login?.locked ? 'locked' : 'not-filled';
     }
 
     await sendMessage('page_set_login_id', uuid);
@@ -68,7 +68,10 @@ kpxcFill.fillFromPopup = async function(uuid) {
         return;
     }
 
-    await kpxcFill.fillPicked(kpxcFields.getCombinationFromAllInputs(), uuid);
+    const refused = await kpxcFill.fillPicked(kpxcFields.getCombinationFromAllInputs(), uuid);
+    if (refused) {
+        kpxcUI.createNotification('warning', tr(refused === 'locked' ? 'loginListKeypasteLocked' : 'loginListNotFilled'));
+    }
 };
 
 /**

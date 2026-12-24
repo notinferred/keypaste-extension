@@ -176,25 +176,17 @@
         "message": "Fill your logins from keypaste",
         "description": "Name of the extension."
     },
-    "fillListCode": {
-        "message": "Fill one-time code",
-        "description": "The code list's header: a pick fills the login's current one-time code alone."
+    "fillHint": {
+        "message": "Fill",
+        "description": "The page's list: what Enter does with the chosen login."
     },
-    "fillListLogin": {
-        "message": "Fill login",
-        "description": "The page's list header: a pick fills the login's username and password, or the part the page shows."
-    },
-    "fillListPassword": {
+    "fillHintPassword": {
         "message": "Fill password",
-        "description": "The page's list header on a page that shows only a password field: a pick fills the password alone."
+        "description": "As fillHint, where the page shows only a password field."
     },
-    "fillRowCode": {
-        "message": "One-time code",
-        "description": "A login row's second line in the code list, before the username: what a pick fills, never the value."
-    },
-    "fillRowPassword": {
-        "message": "Password",
-        "description": "A login row's second line in the password list, before the username: what a pick fills, never the value."
+    "fillHintCode": {
+        "message": "Fill code",
+        "description": "As fillHint, in a one-time code field."
     },
     "generatorAnother": {
         "message": "Another one"
@@ -216,6 +208,10 @@
     },
     "generatorNotNow": {
         "message": "Not now"
+    },
+    "generatorNotNowKey": {
+        "message": "Esc",
+        "description": "The key that closes the password offer."
     },
     "generatorOfferTitle": {
         "message": "Use a strong password"
@@ -239,24 +235,24 @@
         "description": "The page's list, and a pick, when every vault is locked."
     },
     "loginListNewLogin": {
-        "message": "New login…",
+        "message": "New login",
         "description": "The page's list: brings keypaste forward to add a login."
     },
     "loginListNoLogins": {
-        "message": "No logins",
+        "message": "No logins for this site yet",
         "description": "The page's list and the login popup when no login matches the site."
     },
     "loginListNotFilled": {
         "message": "Not filled. Denied or locked in keypaste.",
         "description": "A pick keypaste refused, or the person denied in keypaste."
     },
+    "loginListTryAgain": {
+        "message": "Try again",
+        "description": "The page's list: asks for the logins again after keypaste released none."
+    },
     "loginListNotPaired": {
         "message": "This browser isn't paired",
         "description": "The page's list when the browser is not paired."
-    },
-    "loginListOpenKeypaste": {
-        "message": "Open keypaste",
-        "description": "The page's list: brings keypaste forward."
     },
     "loginListPair": {
         "message": "Pair…",

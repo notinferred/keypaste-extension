@@ -1,5 +1,8 @@
 'use strict';
 
+// How far in from its field's edge the icon stands, in pixels.
+const ICON_INSET = 8;
+
 /**
  * @Object kpxcIcons
  * Icon handling.
@@ -222,9 +225,37 @@ kpxcIcons.setIconPosition = function(icon, field, rtl = false) {
         return;
     }
 
+    // As far in from the field's edge as from its top, and past whatever the site has put there.
+    const inset = Math.min(offset, ICON_INSET) + kpxcIcons.siteIconInset(field, rtl) / zoom;
+    icon.style.visibility = inset + size > field.offsetWidth / 2 ? 'hidden' : 'visible';
     icon.style.left = rtl
-        ? Pixels(left + scrollLeft + offset)
-        : Pixels(left + scrollLeft + field.offsetWidth - size - offset);
+        ? Pixels(left + scrollLeft + inset)
+        : Pixels(left + scrollLeft + field.offsetWidth - size - inset);
+};
+
+// How far a field's own icons, such as show password, reach in from the edge keypaste's icon stands at.
+kpxcIcons.siteIconInset = function(field, rtl) {
+    const rect = field.getBoundingClientRect();
+    const style = getComputedStyle(field);
+    const padding = parseFloat(rtl ? style.paddingLeft : style.paddingRight);
+    let inset = style.backgroundImage.includes('url(') && padding >= MIN_ICON_SIZE ? padding : 0;
+
+    // Each step looks a little further in than what was found so far; what covers half the field, as a label can, is no icon.
+    for (let probe = 4; probe < Math.min(rect.width / 2, inset + MAX_ICON_SIZE + ICON_INSET); probe += 6) {
+        const x = rtl ? rect.left + probe : rect.right - probe;
+        const stack = field.getRootNode().elementsFromPoint?.(x, rect.top + rect.height / 2) ?? [];
+        const over = stack.slice(0, Math.max(stack.indexOf(field), 0))
+            .filter(element => !kpxcUsernameIcons.icons.some(({ shadowRoot }) => shadowRoot?.host === element) && !fieldMenus().some(({ wrapper }) => wrapper === element));
+        for (const element of over) {
+            const box = element.getBoundingClientRect();
+            const reach = rtl ? box.right - rect.left : rect.right - box.left;
+            if (box.width > 0 && box.width < rect.width / 2 && reach < rect.width / 2) {
+                inset = Math.max(inset, reach);
+            }
+        }
+    }
+
+    return inset;
 };
 
 // Sets the icons to corresponding database lock status

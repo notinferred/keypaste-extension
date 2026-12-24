@@ -1,5 +1,8 @@
 'use strict';
 
+// How much of a login's title the popup's list shows.
+const MAX_LOGIN_TITLE_LENGTH = 50;
+
 // Contains already called method names
 const _called = {};
 _called.automaticRedetectCompleted = false;
@@ -234,9 +237,9 @@ kpxc.initLoginPopup = function() {
 
     // Returns a login item with additional information for sorting
     const getLoginItem = function(credential, withGroup, loginId) {
-        const title = credential.name.length < MAX_AUTOCOMPLETE_NAME_LEN
+        const title = credential.name.length < MAX_LOGIN_TITLE_LENGTH
             ? credential.name
-            : credential.name.substr(0, MAX_AUTOCOMPLETE_NAME_LEN) + '…';
+            : credential.name.substr(0, MAX_LOGIN_TITLE_LENGTH) + '…';
         const group = (withGroup && credential.group) ? `[${credential.group}] ` : '';
         const visibleLogin = (credential.login.length > 0) ? credential.login : tr('credentialsNoUsername');
         let text = `${group}${title} (${visibleLogin})`;

@@ -180,7 +180,7 @@ test('A page that turns keypaste\'s words into dots or selects them away changes
     await page.addStyleTag({ content: 'div { -webkit-text-security: disc !important; user-select: all !important } ::selection { color: transparent; background: transparent }' });
     const drawn = await page.evaluate(() => {
         getSelection()!.selectAllChildren(document.documentElement);
-        const words = kpxcSaveBar.shadowRoot.querySelector('.kpxc-bar__text span');
+        const words = kpxcSaveBar.shadowRoot.querySelector('.kpxc-bar__text');
         const style = getComputedStyle(words);
         return { dots: style.webkitTextSecurity, selected: getComputedStyle(words, '::selection').color === 'rgba(0, 0, 0, 0)' };
     });
@@ -455,7 +455,7 @@ test('A list whose frame the page around it cuts to a strip takes no pick', asyn
 
 test('Enter fills no login that a small window leaves no room to show', async ({ page }) => {
     await openList(page);
-    await page.setViewportSize({ width: 320, height: 130 });
+    await page.setViewportSize({ width: 320, height: 90 });
     await page.waitForTimeout(900);
     await page.keyboard.press('Enter');
     expect(await picks(page)).toEqual([]);
