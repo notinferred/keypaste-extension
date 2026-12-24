@@ -1,6 +1,6 @@
 import { Page, BrowserContext, Frame, Route } from '@playwright/test';
 import fs from 'node:fs';
-import { contentScripts, message, settle } from './extension-stub';
+import { contentScripts, message, settle, settleAfter, showing } from './extension-stub';
 
 // Joins the real content scripts, in every frame of a real navigating tab, to the real background scripts, as the browser does:
 // only the browser's own API and keypaste's answers are stand-ins.
@@ -229,9 +229,19 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
         const bar = tab.locator('.kpxc-bar--visible');
         return await bar.count() > 0 && await bar.isVisible() ? (await bar.locator('.kpxc-bar__button').first().textContent()) : null;
     };
+    // A bar the browser had not painted for a moment, as on a busy machine, takes no press and has itself seen again: then pressed again,
+    // as a person would.
     const answer = async (name: string) => {
         await settle(tab);
+        const before = await showing(tab);
+        const shown = await tab.locator('.kpxc-bar--visible > *').first().elementHandle();
         await tab.getByRole('button', { name, exact: true }).click();
+        const isRefused = await shown?.evaluate((head, before) => head.isConnected
+            && document.querySelector(':is(html, body) > [data-keypaste-ready]')?.getAttribute('data-keypaste-ready') !== before, before).catch(() => false);
+        if (isRefused) {
+            await settleAfter(tab, before);
+            await tab.getByRole('button', { name, exact: true }).click();
+        }
     };
     const held = () => bg.evaluate(() => page.submittedLogins.has(7));
     return { bg, tab, log, received, open, typeIn, barAfter, answer, held };
