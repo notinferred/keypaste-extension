@@ -57,16 +57,40 @@ jobs:
           npx playwright install --with-deps ${{ matrix.browser }}
           npx playwright test --retries=0 --project=${{ matrix.browser }} --shard=${{ matrix.part }}/2
 
+  load:
+    name: the built extension loads in both browsers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          cache: npm
+
+      - name: Install the locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      # Firefox and geckodriver are the runner's own, the release people have now; the check prints the version it ran.
+      - name: Load each package as its browser does
+        run: |
+          node build.js
+          npx playwright install chromium
+          node tests/load-in-browsers.js ../artifacts/extension "$(command -v firefox)" "$GECKOWEBDRIVER/geckodriver"
+
   extension:
     name: lint, test and build
-    needs: test
+    needs: [test, load]
     # Without this a failed part would skip this required check, which GitHub counts as passed.
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Stop unless every part of the tests passed
-        if: needs.test.result != 'success'
+      - name: Stop unless every part of the tests passed and the extension loads
+        if: needs.test.result != 'success' || needs.load.result != 'success'
         run: exit 1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
