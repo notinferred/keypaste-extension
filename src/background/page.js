@@ -460,7 +460,7 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         // Whether the username is the person's: typed or filled by keypaste in sight, or in the step before and the one address the page
         // names, which foundName gives.
         nameGiven: !isStepName && sent.foundName === undefined || isStepNamed(sent, step) && [ '', sent.foundName ].includes(username.toLowerCase()),
-        // The email typed beside a sign-up's username, or in the step before. keypaste has no place for it yet, so it only finds a login saved under it.
+        // The email typed beside a sign-up's username, or in the step before, kept with the login. It also finds a login saved under it.
         email: String(sent.email ?? (isStepName ? sent.username : stepEmail)),
         password: String(sent.password),
         kind: sent.kind,
@@ -893,6 +893,11 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
 
     submitted.writing = (async () => {
         const stopped = automatic ? !await page.maySaveByItself(submitted) && { state: 'refused' } : await page.checkAnswer(tab, submitted, answer, sender);
+        // A locked keypaste says what it can do only once it is unlocked.
+        const email = submitted.email.trim();
+        if (answer !== 'update' && keepass.features.includes(Feature.EMAIL) && isKeptEmail(email) && email.toLowerCase() !== submitted.username.toLowerCase()) {
+            fields.email = email;
+        }
         return stopped || withRunning(await page.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]));
     })();
     const result = await submitted.writing;

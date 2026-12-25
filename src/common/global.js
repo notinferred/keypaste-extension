@@ -162,7 +162,12 @@ const Feature = Object.freeze({
     FRAMES: 'frames',
     GENERATOR: 'generator',
     SAVES: 'saves',
+    EMAIL: 'email',
+    CODES: 'codes',
 });
+
+// What an older keypaste goes without, and the extension with it, with no word to the person.
+const QUIET_FEATURES = [ Feature.SAVES, Feature.EMAIL, Feature.CODES ];
 
 // The parts of a login one fill can release; the one-time code comes from get-totp, never with the username and password.
 const FillPart = Object.freeze({
@@ -227,6 +232,12 @@ const continuesOn = function(host, site) {
     const lowered = host.toLowerCase();
     return lowered === site || lowered.endsWith(`.${site}`);
 };
+
+// The longest email address keypaste keeps.
+const LONGEST_EMAIL = 320;
+
+// Whether keypaste keeps this as a login's email: it refuses a save whose email it does not take.
+const isKeptEmail = (text) => text.length <= LONGEST_EMAIL && /^[^\s@:{}\p{Cc}]+@[^\s@:{}\p{Cc}]+$/u.test(text) && /@[^.].*\.(.*[^.])$/.test(text);
 
 // How many letters of a username the narrowest list has room for, and whether two may read the same once cut short.
 const SURE_TO_SHOW = 20;

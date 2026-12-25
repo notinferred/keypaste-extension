@@ -117,6 +117,20 @@ test('Not now drops the login unsaved, and Never for this site keeps the site in
     expect(result.after).toEqual([]);
 });
 
+test('Only keypaste\'s own word marks a login as having no one-time code', async ({ page }) => {
+    const listed = await page.evaluate(async ({ TAB }) => {
+        Object.assign(keepass, { isConnected: true, isKeypasteAvailable: true, isDatabaseClosed: false, testAssociation: async () => true, getCryptoKeys: () => [], getCryptoKey: () => [ 'id', 'key' ] });
+        keepass.ask = async () => ({ message: { site: 'example.com', entries: [ 'true', 'false', undefined, 'no' ].map((hasCode, i) => ({ login: `l${i}`, name: 'App', uuid: `u${i}`, password: '', hasCode })) } });
+        const marks = [];
+        for (const features of [ [ 'codes' ], [ 'fill' ] ]) {
+            keepass.features = features;
+            marks.push((await keepass.listLogins(TAB, [ TAB.url ])).entries.map(({ codeless }) => codeless));
+        }
+        return marks;
+    }, { TAB });
+    expect(listed).toEqual([ [ undefined, true, undefined, undefined ], [ undefined, undefined, undefined, undefined ] ]);
+});
+
 test('A sign-up whose generated password keypaste keeps as a draft is offered Save, which makes the draft the login', async ({ page }) => {
     const offered = await page.evaluate(async ({ TAB, SENDER }) => {
         keepass.writeLogin = async () => ({ state: 'done', written: 'drafted', uuid: 'draft-1' });
@@ -126,6 +140,61 @@ test('A sign-up whose generated password keypaste keeps as a draft is offered Sa
         return (await page.takeSaveOffer(TAB, [], SENDER)).offer;
     }, { TAB, SENDER });
     expect(offered).toBe('save');
+});
+
+// What set-login is given for a sign-up answered so, with these features and logins on the site.
+const signUpSent = (page: Page, sent, answer: string, { features = [ 'saves', 'email' ], logins = [] as string[], kind = 'new' } = {}) => page.evaluate(async ({ sent, answer, features, logins, kind, TAB, SENDER }) => {
+    const [ written, logged ] = [ [], [] ];
+    window.logError = (...words) => logged.push(words.join(' '));
+    Object.assign(keepass, { features, isDatabaseClosed: false, writeLogin: async (_tab, args) => (written.push(args), { state: 'refused' }),
+        listLogins: async () => ({ state: 'unlocked', site: 'example.com', entries: logins.map((login, i) => ({ login, name: 'App', uuid: `uuid-${i}` })) }) });
+    page.lookups.clear();
+    await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind, ...sent } ], SENDER);
+    const offer = await page.takeSaveOffer(TAB, [], SENDER);
+    await page.answerSaveOffer(TAB, [ offer.id, answer ], SENDER);
+    return { fields: written.map(args => args[3]), told: JSON.stringify([ offer, logged ]) };
+}, { sent, answer, features, logins, kind, TAB, SENDER });
+
+test('A sign-up\'s email is sent beside its username, by each answer that can save a new login, and told to no page or log', async ({ page }) => {
+    for (const [ answer, options ] of [ [ 'save', {} ], [ 'automatic', {} ], [ 'choose', { logins: [ 'kim', 'dana' ] } ] ] as const) {
+        const { fields, told } = await signUpSent(page, { email: ' dana@site.test ' }, answer, options);
+        expect(fields).toEqual([ { login: 'dana', password: 'typed-1', answer, email: 'dana@site.test' } ]);
+        expect(told).not.toContain('dana@site.test');
+    }
+});
+
+test('A sign-up saved while keypaste is locked sends its email once the unlock says that keypaste keeps it', async ({ page }) => {
+    const sent = await page.evaluate(async ({ TAB, SENDER }) => {
+        const written = [];
+        keepass.writeLogin = async (_tab, args) => (written.push(args[3]), { state: 'refused' });
+        keepass.listLogins = async () => keepass.isDatabaseClosed ? { state: 'locked' } : { state: 'unlocked', site: 'example.com', entries: [] };
+        page.unlockForTab = async () => (Object.assign(keepass, { features: [ 'saves', 'email' ], isDatabaseClosed: false }), 'unlocked');
+        for (const answer of [ 'save', 'choose' ]) {
+            Object.assign(keepass, { features: [], isDatabaseClosed: true });
+            await page.rememberSubmittedLogin(TAB, [ { username: 'dana', email: 'dana@site.test', password: 'typed-1', kind: 'new' } ], SENDER);
+            await page.answerSaveOffer(TAB, [ page.heldLogin(TAB.id).id, answer ], SENDER);
+        }
+        return written.map(({ answer, email }) => [ answer, email ]);
+    }, { TAB, SENDER });
+    expect(sent).toEqual([ [ 'save', 'dana@site.test' ], [ 'choose', 'dana@site.test' ] ]);
+});
+
+test('An email is left out of an update, for a keypaste that doesn\'t keep it, and where it is the username', async ({ page }) => {
+    const email = 'dana@site.test';
+    const update = await signUpSent(page, { email }, 'update', { logins: [ 'dana' ] });
+    expect(update.fields).toEqual([ { login: 'dana', password: 'typed-1', answer: 'update', uuid: 'uuid-0' } ]);
+    for (const [ sent, options ] of [ [ { email }, { features: [ 'saves' ] } ], [ { email }, { features: [] } ], [ {}, {} ], [ { email, username: 'Dana@Site.test' }, {} ] ] as const) {
+        const { fields } = await signUpSent(page, sent, 'save', options);
+        expect(fields.map(({ login, answer, ...rest }) => [ answer, Object.keys(rest) ])).toEqual([ [ 'save', [ 'password' ] ] ]);
+    }
+});
+
+test('An email keypaste would not take is left out, and the login is saved without it', async ({ page }) => {
+    const longest = `${'a'.repeat(310)}@site.test`;
+    expect((await signUpSent(page, { email: longest }, 'save')).fields[0].email).toBe(longest);
+    for (const email of [ `a${longest}`, 'dana', '@site.test', 'dana@site', 'dana@.test', 'dana@site.', 'da na@site.test', 'dana@a@site.test', 'dana\u0007@site.test', 'da{na@site.test', 'mailto:dana@site.test' ]) {
+        expect((await signUpSent(page, { email }, 'save')).fields, email.slice(0, 40)).toEqual([ { login: 'dana', password: 'typed-1', answer: 'save' } ]);
+    }
 });
 
 test('The Update bar names the matching login\'s username as keypaste listed it', async ({ page }) => {
