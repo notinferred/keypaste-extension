@@ -384,6 +384,10 @@ keepass.startKeypaste = async function() {
     } catch (err) {
         logError(`startKeypaste failed: ${err}`);
         return { state: 'refused' };
+    } finally {
+        // Every answer marks the browser as associated, which one to a browser with no pairing can't show.
+        keepass.associated.value = false;
+        keepass.associated.hash = null;
     }
 };
 
