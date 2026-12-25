@@ -1488,3 +1488,30 @@ test('An update whose unlock is refused is held, and can be pressed again', asyn
     expect(await pressLocked(page, { kind: 'change', held: [ 'dana' ], answer: 'update', unlocks: false })).toMatchObject({ state: 'locked', written: [], held: true });
     expect(await page.evaluate(() => page.submittedLogins.values().next().value.offer)).toBe('update');
 });
+
+test('After an unlock the press caused, the site\'s logins are looked up again though the tab has used up its lookups, and only then', async ({ page }) => {
+    const press = (locks: boolean, unlocks: boolean) => page.evaluate(async ({ TAB, SENDER, locks, unlocks }) => {
+        const written = [];
+        const key = `${TAB.id} ${new URL(TAB.url).origin}`;
+        page.lookups.clear();
+        page.forgetSiteNames();
+        keepass.isDatabaseClosed = false;
+        keepass.isKeypasteRunning = true;
+        let logins = [];
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: logins });
+        keepass.writeLogin = async (_tab, args) => (written.push(args[3].answer), { state: 'done', written: 'saved', uuid: 'uuid-9' });
+        page.unlockForTab = async () => (keepass.isDatabaseClosed = !unlocks) ? 'locked' : 'unlocked';
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', submitUrl: '' } ], SENDER);
+        const { id } = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+        while (page.mayLookUp(TAB.id, TAB.url));
+        const spent = page.lookups.get(key).length;
+        // keypaste got the username elsewhere meanwhile.
+        logins = [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ];
+        keepass.isDatabaseClosed = locks;
+        const { state } = await page.answerSaveOffer(TAB, [ id, 'save' ], SENDER);
+        return { state, written, looks: [ spent, page.lookups.get(key).length ] };
+    }, { TAB, SENDER, locks, unlocks });
+    expect(await press(true, true)).toEqual({ state: 'ask', written: [], looks: [ 3, 1 ] });
+    expect(await press(true, false)).toEqual({ state: 'locked', written: [], looks: [ 3, 3 ] });
+    expect((await press(false, true)).looks).toEqual([ 3, 3 ]);
+});

@@ -912,8 +912,9 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
 // they answered, and nothing when it may be written.
 page.checkAnswer = async function(tab, submitted, answer, sender) {
     const { uuid } = submitted;
-    const isLookedUp = submitted.names?.state === 'unlocked' && !keepass.isDatabaseClosed;
-    if (!keepass.isDatabaseClosed && (answer !== 'save' || (isLookedUp && submitted.offer === 'save'))) {
+    const wasClosed = keepass.isDatabaseClosed;
+    const isLookedUp = submitted.names?.state === 'unlocked' && !wasClosed;
+    if (!wasClosed && (answer !== 'save' || (isLookedUp && submitted.offer === 'save'))) {
         return undefined;
     }
 
@@ -924,6 +925,10 @@ page.checkAnswer = async function(tab, submitted, answer, sender) {
             return withRunning({ state });
         }
         page.forgetSiteNames();
+        // Names from before the unlock must not decide a save. Only an unlock the press caused allows the look again, never the page.
+        if (wasClosed) {
+            page.lookups.delete(`${tab.id} ${originOf(submitted.url)}`);
+        }
     }
 
     // Which login to update is chosen in keypaste's own window.
