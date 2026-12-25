@@ -29,8 +29,8 @@ class SaveBar {
         this.shadowRoot = undefined;
         this.sight = undefined;
         this.hideTimer = undefined;
-        // Whether the bar shows a login that is not saved.
-        this.offering = false;
+        // The offer of a login not saved yet that the bar shows, or what its button began, as text; empty with none.
+        this.offered = '';
         // The page being watched for the site's answer; another watch takes its place.
         this.watching = undefined;
     }
@@ -97,7 +97,7 @@ class SaveBar {
     show({ text, detail = '', name = '', address = '', vault = '', icon = 'symbol', buttons = [], status = false }) {
         this.ensureContainer();
         clearTimeout(this.hideTimer);
-        this.offering = false;
+        this.offered = '';
 
         this.container.classList.toggle('kp-on-dark', kpxcUI.isOnDarkBackground(document.body));
         const words = kpxcUI.createElement('div', 'kpxc-bar__words', { role: status ? 'status' : 'alert' });
@@ -152,7 +152,7 @@ class SaveBar {
 
     hide() {
         clearTimeout(this.hideTimer);
-        this.offering = false;
+        this.offered = '';
         this.sight?.stop();
         if (!this.container) {
             return;
@@ -200,8 +200,11 @@ class SaveBar {
         if (offer?.saved) {
             this.showWritten({ state: 'done', ...offer.saved }, offer.saved);
         } else if (offer) {
-            this.offerSave(offer);
-        } else if (this.offering) {
+            // Drawn anew, a bar takes no press until it has been seen again, so one that shows this offer already is left alone.
+            if (again || JSON.stringify(offer) !== this.offered) {
+                this.offerSave(offer);
+            }
+        } else if (this.offered) {
             this.hide();
         }
     }
@@ -284,7 +287,7 @@ class SaveBar {
     // Shows a login that is not saved, until it is answered or the background drops it, which the bar then says.
     showUnsaved(offer, bar) {
         this.show(bar);
-        this.offering = true;
+        this.offered = JSON.stringify(offer);
         this.hideTimer = setTimeout(() => this.showExpired(offer), Math.max(0, offer.until - Date.now()));
     }
 

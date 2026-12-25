@@ -17,14 +17,19 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.browser }} tests, part ${{ matrix.part }} of 2
+    name: ${{ matrix.browser }} tests, part ${{ matrix.part }} of ${{ matrix.parts }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox]
-        part: [1, 2]
+        # Firefox takes nearly twice as long as Chromium.
+        include:
+          - { browser: chromium, part: 1, parts: 2 }
+          - { browser: chromium, part: 2, parts: 2 }
+          - { browser: firefox, part: 1, parts: 3 }
+          - { browser: firefox, part: 2, parts: 3 }
+          - { browser: firefox, part: 3, parts: 3 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -55,7 +60,7 @@ jobs:
       - name: Run the tests
         run: |
           npx playwright install --with-deps ${{ matrix.browser }}
-          npx playwright test --retries=0 --project=${{ matrix.browser }} --shard=${{ matrix.part }}/2
+          npx playwright test --retries=0 --project=${{ matrix.browser }} --shard=${{ matrix.part }}/${{ matrix.parts }}
 
       # A failure that comes now and then may not come again, so its recording is kept.
       - name: Keep the recordings of failed tests
