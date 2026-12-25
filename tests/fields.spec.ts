@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, iconSettled, loadSite, message, pressOnceSeen, sentWith, settle, wordsIn } from './extension-stub';
+import { afterAnswers, clickIconOnceSeen, iconSettled, loadSite, message, pressOnceSeen, sentWith, settle, wordsIn } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const BOX = 'style="width:32px;height:40px;margin:0 4px"';
@@ -143,10 +143,58 @@ test('A click on a key icon the page just moved, or has faded, opens the list an
 
     await page.keyboard.press('Escape');
     await page.evaluate(() => document.getElementById('fade').remove());
-    await iconSettled(page);
-    await page.locator('.kpxc-username-icon').click();
+    await clickIconOnceSeen(page);
     await expect(page.locator('#password')).toHaveValue('s3cret');
     expect((await sentWith(page, 'continue_login')).length).toBe(1);
+});
+
+// Stops the page's drawing for longer than keypaste knows what was painted, just before the click is delivered.
+const stopThenClick = async (page: Page) => {
+    const box = (await page.locator('.kpxc-username-icon').boundingBox())!;
+    await page.evaluate(() => void setTimeout(() => {
+        const end = performance.now() + 400;
+        while (performance.now() < end);
+    }));
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+};
+
+test('The key icon refuses a click after the browser stopped drawing for over a quarter second, and takes the next', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, CONTINUES);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
+    await stopThenClick(page);
+    await expect.poll(() => listOpened(page)).toBe(1);
+    const [ refused ] = await page.evaluate(() => window.judged);
+    expect(refused.counted).toBe(false);
+    expect(refused.longestGap).toBeGreaterThan(250);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    let clicks = 0;
+    await clickIconOnceSeen(page, () => (clicks++ === 0 ? stopThenClick(page) : page.locator('.kpxc-username-icon').click()));
+    await expect(page.locator('#password')).toHaveValue('s3cret');
+    expect(clicks).toBeGreaterThan(1);
+});
+
+test('A click the key icon refuses is made once where the browser never stopped, so its test fails', async ({ page }) => {
+    await loadSite(page, PASSWORD_ONLY, CONTINUES);
+    await page.evaluate(() => {
+        kpxc.updateDatabaseState();
+        const { counts } = Sight.prototype;
+        // Refuses as it does a click too early, which counts then notes.
+        Sight.prototype.counts = function(e) {
+            this.settling.settled = false;
+            return counts.call(this, e);
+        };
+    });
+    // A machine that does stop makes the click again, so it is judged only when it did not.
+    await expect(async () => {
+        await page.keyboard.press('Escape');
+        let clicks = 0;
+        await clickIconOnceSeen(page, () => (clicks++, page.locator('.kpxc-username-icon').click()));
+        expect([ await page.evaluate(() => window.longestStop <= 200), clicks ]).toEqual([ true, 1 ]);
+    }).toPass({ timeout: 15000 });
+    await expect(page.locator('#password')).toHaveValue('');
 });
 
 test('A see-through decoy the page draws over the key icon stops the click continuing a fill, where the browser can tell', async ({ page, browserName }) => {
@@ -849,31 +897,38 @@ for (const own of [ 'button', 'background' ]) {
 }
 
 test('Unlock in the list waits in place, then shows the logins, which must be seen before a pick counts', async ({ page }) => {
-    await loadSite(page, SIGN_IN, { ...PICKS, list_logins: { state: 'locked', site: 'site.test' } });
-    await page.evaluate(() => kpxc.updateDatabaseState());
-    await page.locator('#username').click();
-    await settle(page);
-    await page.evaluate(() => {
-        const send = browser.runtime.sendMessage;
-        window.unlocked = new Promise(resolve => (window.unlock = resolve));
-        browser.runtime.sendMessage = m => (m.action === 'list_logins' ? send(m).then(() => window.unlocked) : send(m));
-    });
-    await page.getByRole('button', { name: message('loginListUnlock'), exact: true }).click();
-    const list = page.locator('.kpxcAutocomplete-container--visible');
-    await expect(list).toContainText(message('unlockingInKeypaste'));
-    expect((await sentWith(page, 'list_logins')).at(-1)!.at(-1)).toEqual({ askTrust: true, unlock: true });
+    let seenFor = Infinity;
+    // Enter must land before the logins have been there half a second, which a machine that stops can miss: then it says nothing.
+    for (let tries = 0; tries < 5 && seenFor >= 500; tries++) {
+        await loadSite(page, SIGN_IN, { ...PICKS, list_logins: { state: 'locked', site: 'site.test' } });
+        await page.evaluate(() => kpxc.updateDatabaseState());
+        await page.locator('#username').click();
+        await settle(page);
+        await page.evaluate(() => {
+            const send = browser.runtime.sendMessage;
+            window.unlocked = new Promise(resolve => (window.unlock = resolve));
+            browser.runtime.sendMessage = m => (m.action === 'list_logins' ? send(m).then(() => window.unlocked) : send(m));
+            window.addEventListener('keydown', () => (window.enteredAt ??= performance.now()), true);
+        });
+        await page.getByRole('button', { name: message('loginListUnlock'), exact: true }).click();
+        const list = page.locator('.kpxcAutocomplete-container--visible');
+        await expect(list).toContainText(message('unlockingInKeypaste'));
+        expect((await sentWith(page, 'list_logins')).at(-1)!.at(-1)).toEqual({ askTrust: true, unlock: true });
 
-    // Enter lands as the answer arrives, before the person could read the list it brought.
-    await page.evaluate(async logins => {
-        window.unlock(logins);
-        await new Promise(resolve => setTimeout(resolve, 0));
-    }, LOGINS);
-    await expect.poll(() => wordsIn(list)).toContain('dana');
-    await page.locator('#username').press('Enter');
-    await afterAnswers(page);
+        // Enter lands as the answer arrives, before the person could read the list it brought.
+        await page.evaluate(async logins => {
+            window.answeredAt = performance.now();
+            window.unlock(logins);
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }, LOGINS);
+        await expect.poll(() => wordsIn(list)).toContain('dana');
+        await page.locator('#username').press('Enter');
+        await afterAnswers(page);
+        seenFor = await page.evaluate(() => window.enteredAt - window.answeredAt);
+    }
+    expect(seenFor).toBeLessThan(500);
     expect(await sentWith(page, 'fill_login')).toEqual([]);
-    await settle(page);
-    await page.locator('#username').press('Enter');
+    await pressOnceSeen(page, () => page.locator('#username').press('Enter'));
     await expect(page.locator('#username')).toHaveValue('dana');
 });
 
