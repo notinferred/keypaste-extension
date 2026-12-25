@@ -267,7 +267,87 @@ test('Unlocking for a sign-up whose username keypaste turns out to have asks bef
     expect(await written(r)).toEqual([]);
 });
 
-test('A sign-up while keypaste is not running is held, and Try again offers it once keypaste runs', async ({ context }) => {
+// A keypaste that opens, and is unlocked, for the request the person's press sends.
+const opens = (r: Run, features: string[] = []) => r.bg.evaluate(features => (page.unlockForTab = kpxcEvent.messageHandlers.unlock_keypaste = async () => {
+    window.opened = (window.opened ?? 0) + 1;
+    Object.assign(keepass, { features, isKeypasteRunning: true, isDatabaseClosed: false, testAssociation: async () => true });
+    page.forgetSiteNames();
+    return 'unlocked';
+}), features);
+const opened = (r: Run) => r.bg.evaluate(() => window.opened ?? 0);
+
+test('A sign-up while keypaste is closed offers to open it, and saves the login once it is unlocked', async ({ context }) => {
+    const r = await run(context, SIGN_UP, {}, { state: 'not-running', logins: [ 'someone' ] });
+    await says(r, 'barNotSavedYet');
+    await says(r, 'barOpenToSave');
+    expect(await bar(r).locator('button').allTextContents()).toEqual([ message('loginListOpenKeypaste'), message('barNotNow') ]);
+    await opens(r);
+    expect(await opened(r)).toBe(0);
+    await r.answer(message('loginListOpenKeypaste'));
+    await says(r, 'barSaved');
+    expect(await opened(r)).toBe(1);
+    expect(await written(r)).toEqual([ `save dana|made-up-1 on ${HOME}/` ]);
+});
+
+test('Opening keypaste for a sign-up whose username it has asks before it replaces anything', async ({ context }) => {
+    const r = await run(context, SIGN_UP, {}, { state: 'not-running', logins: [ 'dana' ] });
+    await says(r, 'barOpenToSave');
+    await opens(r);
+    await r.answer(message('loginListOpenKeypaste'));
+    await says(r, 'barUpdateTitle');
+    expect(await written(r)).toEqual([]);
+});
+
+test('A keypaste the question to save could not open is left to the person, with Try again', async ({ context }) => {
+    const r = await run(context, SIGN_UP, {}, { state: 'not-running' });
+    await says(r, 'barOpenToSave');
+    await r.bg.evaluate(() => (kpxcEvent.messageHandlers.unlock_keypaste = async () => 'locked'));
+    await r.answer(message('loginListOpenKeypaste'));
+    await says(r, 'barNotRunning');
+    expect(await bar(r).locator('button').allTextContents()).toEqual([ message('loginListTryAgain'), message('barNotNow') ]);
+    expect(await r.held()).toBe(true);
+    expect(await written(r)).toEqual([]);
+});
+
+test('A sign-in offered before keypaste closed is asked about once it opens with that username', async ({ context }) => {
+    const r = await run(context, FORM, { [`${HOME}/welcome`]: { body: '<h1>Orders</h1>' } });
+    await says(r, 'barSaveTitle');
+    await r.bg.evaluate(() => {
+        Object.assign(keepass, { isKeypasteRunning: false, isDatabaseClosed: true, testAssociation: async () => false });
+        keepass.ask = async () => ({ message: { site: 'site.test', entries: [ { login: 'dana', name: 'Site', uuid: 'u0', password: '' } ] } });
+        page.forgetSiteNames();
+    });
+    await r.open(`${HOME}/welcome`);
+    await says(r, 'barOpenToSave');
+    await opens(r, [ 'saves' ]);
+    await r.answer(message('loginListOpenKeypaste'));
+    await says(r, 'barUpdateTitle');
+    expect(await written(r)).toEqual([]);
+});
+
+for (const [ logins, then ] of [ [ [], 'saves it' ], [ [ 'dana' ], 'asks first, as keypaste has its username' ] ] as const) {
+    test(`Save in the toolbar's popup for a login offered while keypaste was closed opens it and ${then}`, async ({ context }) => {
+        const r = await run(context, SIGN_UP, {}, { state: 'not-running', logins: [ ...logins ] });
+        await says(r, 'barOpenToSave');
+        await opens(r);
+        const { state, waiting } = await r.bg.evaluate(async () => {
+            const popup = { url: browser.runtime.getURL('popups/popup.html') };
+            browser.tabs.get = async (id) => ({ id, url: 'https://site.test/welcome' });
+            const { waiting } = await page.popupSaves({}, [ 7 ], popup);
+            const { state } = await page.answerFromPopup({}, [ 7, waiting.id, 'save' ], popup);
+            return { state, waiting: (await page.popupSaves({}, [ 7 ], popup)).waiting?.offer };
+        });
+        expect([ state, waiting ]).toEqual(logins.length > 0 ? [ 'ask', 'update' ] : [ 'done', undefined ]);
+        expect(await written(r)).toEqual(logins.length > 0 ? [] : [ `save dana|made-up-1 on ${HOME}/` ]);
+        if (logins.length > 0) {
+            await says(r, 'barUpdateTitle');
+        } else {
+            await expect(bar(r)).toHaveCount(0);
+        }
+    });
+}
+
+test('A sign-up while keypaste can\'t be reached is held, and Try again offers it once keypaste runs', async ({ context }) => {
     const r = await run(context, SIGN_UP, {}, { state: 'disconnected' });
     await says(r, 'barNotSavedYet');
     await says(r, 'barNotRunning');

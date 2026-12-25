@@ -297,7 +297,10 @@ class SaveBar {
         const username = offer.username || tr('credentialsNoUsername');
         const site = offer.typedOn ? tr('barTypedOn', [ offer.typedOn ]) : offer.site;
 
-        if (offer.state === 'disconnected') {
+        if (offer.state === 'not-running') {
+            this.showUnsaved(offer, { text: tr('barNotSavedYet'), detail: tr('barOpenToSave'), icon: 'alert-triangle',
+                buttons: [ { text: tr('loginListOpenKeypaste'), act: () => this.unlock(offer), weight: 'primary' }, notNow ] });
+        } else if (offer.state === 'disconnected') {
             this.showUnsaved(offer, { text: tr('barNotSavedYet'), detail: tr('barNotRunning'), icon: 'alert-triangle',
                 buttons: [ { text: tr('loginListTryAgain'), act: () => this.tryAgain(offer), weight: 'primary' }, notNow ] });
         } else if (offer.offer === 'update') {
@@ -331,6 +334,8 @@ class SaveBar {
         const result = await sendMessage('answer_save_offer', [ offer.id, act ]) ?? { state: 'refused' };
         if (result.state === 'done') {
             this.showWritten(result, offer);
+        } else if (result.state === 'ask') {
+            this.offerSave(result.offer);
         } else {
             this.showNotSaved(offer, act, result.state);
         }
@@ -340,7 +345,7 @@ class SaveBar {
     showNotSaved(offer, act, state) {
         if (Date.now() >= offer.until) {
             this.showExpired(offer);
-        } else if (state === 'locked' || state === 'disconnected') {
+        } else if ([ 'locked', 'not-running', 'disconnected' ].includes(state)) {
             this.offerSave({ ...offer, state });
         } else if (state === 'unpaired') {
             this.showUnsaved(offer, { text: tr('barNotSavedYet'), detail: tr('loginListNotPaired'), icon: 'alert-triangle',
@@ -361,15 +366,18 @@ class SaveBar {
         await this.offerSubmitted({ stayed: true, again: true });
     }
 
-    // Unlocking to save a login saves it, unless keypaste then turns out to have one of that username.
+    // Opening or unlocking keypaste to save a login saves it, unless keypaste then turns out to have one of that username. One that could
+    // not be opened is left to the person to open.
     async unlock(offer) {
-        this.showUnsaved(offer, { text: tr('unlockingInKeypaste'), icon: 'lock', status: true });
+        this.showUnsaved(offer, { text: tr(offer.state === 'not-running' ? 'openingKeypaste' : 'unlockingInKeypaste'), icon: 'lock', status: true });
         await sendMessage('unlock_keypaste');
         const now = await sendMessage('take_save_offer', [ { stayed: true, again: true } ]);
         if (now?.id === offer.id && now.offer === 'save' && now.state === 'unlocked') {
             await this.answer(now, 'save');
         } else if (now) {
-            this.offerSave(now);
+            this.offerSave(now.state === 'not-running' ? { ...now, state: 'disconnected' } : now);
+        } else if (Date.now() < offer.until) {
+            this.report('barNotTaken', false);
         } else {
             this.showExpired(offer);
         }

@@ -10,7 +10,7 @@ const code = contentScripts().map(script => fs.readFileSync(`src/${script}`, 'ut
 const messages = JSON.parse(fs.readFileSync('src/_locales/en/messages.json', 'utf8'));
 
 export type Site = { body: string, delay?: number };
-export type Keypaste = { state?: 'unlocked' | 'locked' | 'disconnected', logins?: string[], lookupMs?: number, features?: string[] };
+export type Keypaste = { state?: 'unlocked' | 'locked' | 'not-running' | 'disconnected', logins?: string[], lookupMs?: number, features?: string[] };
 
 export const F = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 export const signIn = (action = '/welcome', button = '<button id="go">Sign in</button>') =>
@@ -41,6 +41,7 @@ const loadBackground = async (bg: Page, keypaste: Keypaste) => {
         window.written = [];
         keepass.isKeypasteAvailable = state !== 'disconnected';
         keepass.isConnected = state !== 'disconnected';
+        keepass.isKeypasteRunning = state !== 'not-running';
         keepass.isDatabaseClosed = state !== 'unlocked';
         keepass.testAssociation = async () => state === 'unlocked';
         keepass.getCryptoKey = () => [ 'id', 'key' ];

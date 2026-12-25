@@ -119,15 +119,11 @@ const freshRequestOf = async function(tab, sender) {
     return await requestOf(tab, sender);
 };
 
-// What a page is told of a keypaste that gave nothing: that it isn't running, which its host says as it does that it is locked, or that it
-// is there and doesn't answer.
-const withReach = function(answer) {
-    if (answer.state === 'locked' && !keepass.isKeypasteRunning) {
-        return { ...answer, state: 'not-running' };
-    }
+// Tells a keypaste that isn't running, which its host says as it does that it is locked, from a locked one.
+const withRunning = (answer) => answer.state === 'locked' && !keepass.isKeypasteRunning ? { ...answer, state: 'not-running' } : answer;
 
-    return answer.state === 'disconnected' && keepassClient.nativePort ? { ...answer, state: 'not-answering' } : answer;
-};
+// What a page is told of a keypaste that gave nothing: that it isn't running, or that it is there and doesn't answer.
+const withReach = (answer) => answer.state === 'disconnected' && keepassClient.nativePort ? { ...answer, state: 'not-answering' } : withRunning(answer);
 
 // The names of the page's logins, the site taken from the browser's tab and never from the page.
 page.listLogins = async function(tab, args = [], sender) {
@@ -582,6 +578,7 @@ page.takeSaveOffer = async function(tab, args = [], sender) {
     }
 
     submitted.stayed ||= stayed;
+    submitted.pressed ||= again;
     if (submitted.unsent && !moved && !submitted.waiting) {
         return { unsent: true, until: submitted.at + SUBMITTED_LOGIN_MS };
     }
@@ -727,13 +724,10 @@ page.namesFor = async function(tab, submitted) {
     }
 
     const siteNames = page.siteNames;
-    let answer = await keepass.listLogins(tab, [ submitted.url, submitted.submitUrl ]);
+    const answer = withRunning(await keepass.listLogins(tab, [ submitted.url, submitted.submitUrl ]));
     if (answer.state !== 'unlocked') {
         // No vault was looked in, so it does not count, and the person can try again as often as they need.
         page.lookups.get(`${tab.id} ${origin}`)?.pop();
-    }
-    if (answer.state === 'locked' && !keepass.isKeypasteRunning) {
-        answer = { ...answer, state: 'disconnected' };
     }
     if (answer.state === 'unlocked' && page.siteNames === siteNames && page.submittedLogins.get(tab.id) === submitted) {
         const kept = { origin: origin, answer: answer };
@@ -809,11 +803,12 @@ page.forgetOnOtherSite = function(tabId, url) {
 // A sign-in typed for a login that a locked or closed keypaste may have: held with nothing said, in case keypaste is unlocked in time.
 const QUIET = 'quiet';
 
-// Which bar a submitted login gets from the names of the site's logins; a sign-in for a login keypaste has is left alone.
+// Which bar a submitted login gets from the names of the site's logins; a sign-in for a login keypaste has is left alone, unless the
+// person pressed to save it, who is then asked.
 const saveOfferFor = function(submitted, answer) {
     const isSignIn = submitted.kind === 'login' && !submitted.asked;
     if (answer.state !== 'unlocked') {
-        if (![ 'locked', 'disconnected' ].includes(answer.state)) {
+        if (![ 'locked', 'not-running', 'disconnected' ].includes(answer.state)) {
             return null;
         }
         if (isSignIn && submitted.offer !== 'save') {
@@ -826,10 +821,13 @@ const saveOfferFor = function(submitted, answer) {
     const sameUsername = (entry) => Boolean(submitted.username) && entry.login.toLowerCase() === submitted.username.toLowerCase();
     if (isSignIn) {
         const isUnknown = submitted.username ? !entries.some(sameUsername) : submitted.mayBe.length > 0 && !entries.some(({ login }) => submitted.mayBe.includes(login.toLowerCase()));
-        return entries.length === 0 || isUnknown ? { offer: 'save', count: 0 } : null;
-    }
-
-    if (entries.length === 0 || (submitted.kind !== 'change' && !entries.some(sameUsername))) {
+        if (entries.length === 0 || isUnknown) {
+            return { offer: 'save', count: 0 };
+        }
+        if (!submitted.pressed) {
+            return null;
+        }
+    } else if (entries.length === 0 || (submitted.kind !== 'change' && !entries.some(sameUsername))) {
         return { offer: 'save', count: 0 };
     }
 
@@ -843,7 +841,8 @@ const saveOfferFor = function(submitted, answer) {
 /**
  * The person's answer in the bar or the popup: save, update or choose write through keypaste, not-now drops the login, not-yet leaves it
  * to the popup, never adds the site to the never list. automatic is the page's word that it shows a clear sign of success, for a login
- * that needs no answer. A login keypaste did not write is held for the rest of its two minutes, so the person can try again.
+ * that needs no answer. A login keypaste did not write is held for the rest of its two minutes, so the person can try again; state ask
+ * says that keypaste has its username, with the offer to put to the person instead.
  */
 page.answerSaveOffer = async function(tab, args = [], sender) {
     const [ id, answer ] = args;
@@ -880,8 +879,10 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
         fields.uuid = submitted.uuid;
     }
 
-    submitted.writing = (async () => automatic && !await page.maySaveByItself(submitted) ? { state: 'refused' }
-        : page.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]))();
+    submitted.writing = (async () => {
+        const stopped = automatic ? !await page.maySaveByItself(submitted) && { state: 'refused' } : answer === 'save' && await page.checkUsername(tab, submitted, sender);
+        return stopped || withRunning(await page.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]));
+    })();
     const result = await submitted.writing;
     submitted.writing = undefined;
     if (result.state !== 'done') {
@@ -900,6 +901,28 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
     }
 
     return result;
+};
+
+// For a new login offered while keypaste could not say whether it has its username: opens or unlocks keypaste and looks. Gives what stops
+// the save, with the offer to ask the person about where keypaste has that username, and nothing when it may be saved.
+page.checkUsername = async function(tab, submitted, sender) {
+    if (submitted.names?.state === 'unlocked') {
+        return undefined;
+    }
+
+    submitted.pressed = true;
+    await page.unlockForTab({ id: tab.id });
+    const offer = await page.offerHeld(tab, submitted);
+    if (offer?.state !== 'unlocked') {
+        return { state: offer?.state ?? 'refused' };
+    }
+
+    if (offer.offer === 'save') {
+        return undefined;
+    }
+
+    // From another address than it was typed on, the login may replace none, so there is nothing to ask.
+    return page.hasMoved(submitted, tab, sender) ? { state: 'refused' } : { state: 'ask', offer };
 };
 
 // Keeps what keypaste wrote while Undo may take it back, and drops what it no longer may.
@@ -978,7 +1001,7 @@ page.answerFromPopup = async function(_tab, [ tabId, id, answer ] = [], sender) 
     }
 
     const result = await page.answerSaveOffer({ id: tabId, url }, [ id, answer ]);
-    if (result.state === 'done') {
+    if ([ 'done', 'ask' ].includes(result.state)) {
         page.showOffer(tabId);
     }
     return result;

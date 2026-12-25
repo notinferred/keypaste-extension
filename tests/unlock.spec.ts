@@ -69,6 +69,7 @@ const background = async (bg: Page, site: Page | null, { locked = true, running 
             }
             if (r.paired === null) { return err(8); }
             if (!attach()) { if (knock) { r.knocks++; } return err(1); }
+            if (m.action === 'set-login') { r.wrote = [ inner.answer, inner.login, inner.password, inner.url ]; return seal({ written: 'saved', uuid: 'n1' }); }
             return seal({ count: 1, entries: [ { login: 'dana', name: 'Site', uuid: 'a'.repeat(32), password: '', vault: '' } ], lockedVaults: [], site: 'site.test', warning: '', id: inner.id });
         };
         window.relayTake = m => { r.queue = r.queue.then(() => answer(m)).then(a => new Promise(res => setTimeout(() => { out(a); res(undefined); }, 5))); };
@@ -156,6 +157,27 @@ test('Open keypaste in the list opens a closed keypaste, which shows the logins 
     await bg.evaluate(() => unlockApp());
     await expect.poll(() => wordsIn(list(page))).toContain('dana');
     await expect(page.locator('#username')).toHaveValue('');
+});
+
+test('Open keypaste on the question to save opens a closed keypaste for this pairing, and once it is unlocked looks for the username before it saves', async ({ context, page }) => {
+    const bg = await context.newPage();
+    await background(bg, page, { running: false });
+    await site(page, bg);
+    await bg.evaluate(() => ask({ action: 'remember_submitted_login', args: [ { username: 'robin', password: 'made-up', kind: 'new', submitUrl: '' } ] }));
+    const bar = page.locator('.kpxc-bar--visible');
+    await expect(bar).toContainText(message('barOpenToSave'));
+    expect((await state(bg)).held).toEqual([]);
+
+    await settle(page);
+    await page.getByRole('button', { name: message('loginListOpenKeypaste'), exact: true }).click();
+    await expect.poll(async () => (await state(bg)).held).toEqual([ { id: 'Chrome', url: URL_ } ]);
+    await expect(bar).toContainText(message('openingKeypaste'));
+    await bg.evaluate(() => unlockApp());
+    await expect(bar).toContainText(message('barSaved'));
+    expect(await bg.evaluate(() => relay.wrote)).toEqual([ 'save', 'robin', 'made-up', URL_ ]);
+    const { log } = await state(bg);
+    expect(log.indexOf('get-logins')).toBeGreaterThan(log.indexOf('get-logins unlock'));
+    expect(log.findIndex(line => line.startsWith('set-login'))).toBeGreaterThan(log.lastIndexOf('get-logins'));
 });
 
 test('A keypaste that opened and was not unlocked is not said to be closed', async ({ context, page }) => {

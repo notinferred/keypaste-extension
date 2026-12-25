@@ -75,6 +75,9 @@
     "barNotRunning": {
         "message": "keypaste isn't running. Open it within two minutes, then try again."
     },
+    "barOpenToSave": {
+        "message": "keypaste isn't running. Open it within two minutes to save the login."
+    },
     "barNotSaved": {
         "message": "Not saved"
     },

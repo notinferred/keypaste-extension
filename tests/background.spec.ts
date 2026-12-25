@@ -1356,3 +1356,23 @@ test('The popup alone is told of the site\'s waiting and saved logins, with no p
     expect(result.undone).toBe('done');
     expect(result.gone).toBeUndefined();
 });
+
+test('A login pressed to be saved is asked about where keypaste has its username, and refused from another address of the site', async ({ page }) => {
+    const pressed = (url: string) => page.evaluate(async ({ TAB, SENDER, url }) => {
+        const written = [];
+        page.submittedLogins.clear();
+        page.forgetSiteNames();
+        browser.tabs.get = async () => ({ id: TAB.id, url });
+        keepass.isKeypasteRunning = false;
+        keepass.writeLogin = async (_tab, args) => (written.push(args), { state: 'done', written: 'saved', uuid: 'uuid-2' });
+        keepass.listLogins = async (_tab, args) => args[3]?.unlock || window.opened
+            ? (window.opened = true, { state: 'unlocked', site: 'example.com', entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ] }) : { state: 'locked' };
+        window.opened = false;
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', submitUrl: '' } ], SENDER);
+        const offer = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+        const answer = await page.answerSaveOffer({ ...TAB, url }, [ offer.id, 'save' ], { url, frameId: 0 });
+        return { offered: offer.state, answer: answer.state, asks: answer.offer?.offer, written: written.length, held: page.submittedLogins.has(TAB.id) };
+    }, { TAB, SENDER, url });
+    expect(await pressed(TAB.url)).toEqual({ offered: 'not-running', answer: 'ask', asks: 'update', written: 0, held: true });
+    expect(await pressed('https://www.example.com/')).toEqual({ offered: 'not-running', answer: 'refused', asks: undefined, written: 0, held: true });
+});
