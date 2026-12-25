@@ -776,6 +776,30 @@ test('The toolbar marks a tab whose login waits to be saved or was saved unseen,
     expect(await page.evaluate(() => window.badges)).toEqual([ [ 1, '3' ], [ 2, '!' ], [ 3, '!' ] ]);
 });
 
+test('A settings page left open shows a pairing made elsewhere without a reload, and takes no page\'s word for one', async ({ page }) => {
+    await openOptions(page, { get_pairing: null });
+    await expect(page.locator('#connect-button')).toBeVisible();
+    const ended = (sender: Record<string, unknown>) => page.evaluate(sender => window.runtimeListeners.forEach(listener => listener({ action: 'pairing_ended' }, sender)), sender);
+    const asked = () => page.evaluate(() => window.sent.filter(action => action === 'get_pairing').length);
+    await page.evaluate(pairing => (window.answers.get_pairing = pairing), PAIRING);
+    await ended({ id: 'test', tab: { id: 3 }, url: 'https://evil.test/' });
+    expect(await asked()).toBe(1);
+    await ended({ id: 'test' });
+    await expect(page.locator('#pairing-name')).toHaveText(PAIRING.id);
+    await expect(page.locator('#connect-button')).toBeHidden();
+    await expect(page.getByRole('status')).toHaveText(message('statePaired'));
+    expect(await asked()).toBe(2);
+});
+
+test('A pairing that ends elsewhere leaves the settings page\'s own under way', async ({ page }) => {
+    await openOptions(page, { get_pairing: null, begin_pairing: { code: '472 913' }, associate: 'pending' });
+    await page.locator('#connect-button').click();
+    await expect(page.locator('#pairing-code')).toHaveText('472 913');
+    await page.evaluate(() => window.runtimeListeners.forEach(listener => listener({ action: 'pairing_ended' }, { id: 'test' })));
+    await expect(page.locator('#pairing-code')).toBeVisible();
+    expect(await page.evaluate(() => window.sent.filter(action => action === 'get_pairing').length)).toBe(1);
+});
+
 test('A pairing\'s name is shown as text, never read as markup', async ({ page }) => {
     await openOptions(page, { get_pairing: { ...PAIRING, id: '<img src=x>' } });
     await expect(page.locator('#pairing-name')).toHaveText('<img src=x>');
