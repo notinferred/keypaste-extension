@@ -616,6 +616,16 @@ Unencrypted message:
 }
 ```
 
+`start` has the relay start a keypaste that isn't running, for a browser that holds no pairing yet, whose requests can name none. It carries nothing else, and no `triggerUnlock`:
+```json
+{
+    "action": "open-keypaste",
+    "what": "start"
+}
+```
+
+The answer carries only `success`: keypaste was started, is starting or already runs. The relay answers without waiting for it to open, though on macOS it may take up to 10 seconds to hand the request to the system, and starts it at most once every 30 seconds. A refusal is error `6` with no reason, the same for every cause, and a relay from before `start` refuses it too, so the extension treats any refusal, a disconnect and no answer within 12 seconds alike. No feature announces it, since the features come only with a pairing. The extension sends it only on the person's own press on Open keypaste in the toolbar popup or on its setup page, and only while the relay says that keypaste isn't running and the browser holds no pairing. A website's page, its content script and the settings page can't have it sent, and are answered nothing that tells whether keypaste is there.
+
 ### keep-draft, discard-draft and undo-login (keypaste)
 `keep-draft` has keypaste keep a draft login for the tab's site with the password `generate-password` answered, named by its `generated` id, and the form's `login`, once the person filled it. `discard-draft` removes the site's draft, which the person cancelled. `undo-login` takes back the save or update `uuid` names, for 30 seconds after it, or 30 minutes with feature `saves`. Each carries the tab's `url` and is answered as `set-login` is, with `written` (`drafted`, `discarded`, `undone` or `none`).
 

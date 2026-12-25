@@ -139,6 +139,14 @@ const forOwnPages = (handler) => async function(tab, args, sender) {
     return isOwnPage(sender) ? handler(tab, args, sender) : undefined;
 };
 
+// The pages whose button may start keypaste before this browser is paired.
+const STARTS_KEYPASTE = [ 'popups/popup.html', 'welcome/welcome.html' ];
+
+// Any other sender gets nothing back, whatever keypaste's state, so a website learns nothing of it.
+kpxcEvent.onStartKeypaste = async function(_tab, _args, sender) {
+    return STARTS_KEYPASTE.some(path => sender?.url === browser.runtime.getURL(path)) ? keepass.startKeypaste() : undefined;
+};
+
 kpxcEvent.pageClearLogins = async function(tab, alreadyCalled) {
     if (!alreadyCalled && tab?.id) {
         page.clearLogins(tab.id);
@@ -216,5 +224,6 @@ kpxcEvent.messageHandlers = {
     'popup_listed_for': page.popupListedFor,
     'popup_logins': page.popupLogins,
     'reconnect': kpxcEvent.onReconnect,
+    'start_keypaste': kpxcEvent.onStartKeypaste,
     'show_default_browseraction': browserAction.showDefault
 };

@@ -36,6 +36,8 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             createResult: "readonly",
             continuesOn: "readonly",
             isKeptEmail: "readonly",
+            OPENING_LOOK_MS: "readonly",
+            OPENING_MS: "readonly",
             createStylesheet: "readonly",
             createSymbol: "readonly",
             CredentialAutocomplete: "readonly",

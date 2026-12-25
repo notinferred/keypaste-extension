@@ -56,6 +56,7 @@ const background = async (bg: Page, site: Page | null, { locked = true, running 
                 r.paired = { id: inner.id };
                 return seal({ hash: 'H', id: inner.id, features: [ 'fill', 'continued', 'frames' ] });
             }
+            if (inner.what === 'start' && r.start) { return seal({}); }
             if (r.paired === null && knock && inner.id && inner.key) {
                 if (!attach()) {
                     if (!/^https?:/.test(inner.url)) { r.log.push('hold refused: not a web page'); return err(1); }
@@ -327,3 +328,47 @@ test('Clearing a tab left behind closes the logins an unlock brought', async ({ 
     await bg.evaluate(() => tabs.tabList.forEach((_tab, id) => page.clearCredentials(Number(id), true)));
     await expect(list(page)).toHaveCount(0);
 });
+
+test('A browser that holds no pairing has keypaste started by its own message, which unlock_keypaste never does for it', async ({ context }) => {
+    for (const tabUrl of [ URL_, 'chrome://newtab/' ]) {
+        const bg = await context.newPage();
+        await background(bg, null, { running: false, tabUrl });
+        const [ unlocked, started ] = await bg.evaluate(async () => {
+            keepass.keyRing = {};
+            const popup = { tab: { id: 7 }, url: browser.runtime.getURL('popups/popup.html') };
+            const asked = async (action, args = undefined) => {
+                relay.log = [];
+                await kpxcEvent.onMessage({ action, args }, { ...popup });
+                return relay.log;
+            };
+            return [ await asked('unlock_keypaste', [ 7 ]), await asked('start_keypaste') ];
+        });
+        expect(unlocked.filter(sent => sent.startsWith('open-keypaste') || sent.startsWith('get-logins'))).toEqual([]);
+        expect(started).toEqual([ 'open-keypaste' ]);
+        expect(await bg.evaluate(() => relay.running)).toBe(false);
+        await bg.close();
+    }
+});
+
+for (const replaced of [ false, true ]) {
+    test(`A start leaves a browser that holds no pairing not associated once keypaste is unlocked, over ${replaced ? 'a connection made since' : 'the same connection'}`, async ({ context }) => {
+        const bg = await context.newPage();
+        await background(bg, null, { running: false });
+        const result = await bg.evaluate(async replaced => {
+            keepass.keyRing = {};
+            relay.start = true;
+            const popup = { tab: { id: 7 }, url: browser.runtime.getURL('popups/popup.html') };
+            const answer = await kpxcEvent.onMessage({ action: 'start_keypaste' }, { ...popup });
+            const port = keepassClient.nativePort;
+            if (replaced) {
+                await keepass.reconnect();
+            }
+            // A new host has no word of a lock to take back, so it says nothing of the unlock.
+            relay.locked = false;
+            relay.told = !replaced;
+            const { associated, paired, databaseClosed } = await kpxcEvent.onMessage({ action: 'get_status' }, { ...popup });
+            return { answer, isReplaced: port !== keepassClient.nativePort, associated: Boolean(associated), paired, databaseClosed };
+        }, replaced);
+        expect(result).toEqual({ answer: { state: 'done' }, isReplaced: replaced, associated: false, paired: false, databaseClosed: false });
+    });
+}

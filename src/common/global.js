@@ -233,6 +233,11 @@ const continuesOn = function(host, site) {
     return lowered === site || lowered.endsWith(`.${site}`);
 };
 
+// How long a page says keypaste is opening before it leaves that to the person: as long as keypaste's host gives it to start.
+const OPENING_MS = 45000;
+// How often it looks meanwhile.
+const OPENING_LOOK_MS = 2000;
+
 // The longest email address keypaste keeps.
 const LONGEST_EMAIL = 320;
 

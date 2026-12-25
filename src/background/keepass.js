@@ -54,10 +54,10 @@ browser.storage.local.get({ 'keyRing': {} }).then((item) => {
 //--------------------------------------------------------------------------
 
 // Sends one request and keeps its error code, which tells keypaste being locked from a refusal.
-keepass.ask = async function(kpAction, tab, messageData, triggerUnlock = false) {
+keepass.ask = async function(kpAction, tab, messageData, triggerUnlock = false, timeoutMs = 0) {
     const nonce = keepassClient.getNonce();
     const request = keepassClient.buildRequest(kpAction, keepassClient.encrypt(messageData, nonce), nonce, keepass.clientID, triggerUnlock);
-    const response = await keepassClient.sendNativeMessage(request, false);
+    const response = await keepassClient.sendNativeMessage(request, timeoutMs > 0, timeoutMs || undefined);
     const message = keepassClient.handleResponse(response, keepassClient.incrementedNonce(nonce), tab);
     return { message, errorCode: response?.errorCode, error: response?.error };
 };
@@ -370,6 +370,27 @@ keepass.openKeypaste = async function(tab, args = []) {
     }
 };
 
+// Has keypaste's host start a closed keypaste for a browser that holds no pairing yet. An older host refuses it, and every
+// failure is answered alike. A paired browser's requests open keypaste themselves.
+keepass.startKeypaste = async function() {
+    const isPaired = Object.keys(keepass.keyRing ?? {}).length > 0;
+    if (isPaired || !keepass.isConnected || !keepass.isKeypasteAvailable || keepass.isKeypasteRunning) {
+        return { state: 'refused' };
+    }
+
+    try {
+        const { message } = await keepass.ask(kpActions.OPEN_KEYPASTE, null, { action: kpActions.OPEN_KEYPASTE, what: 'start' }, false, START_TIMEOUT_MS);
+        return { state: message ? 'done' : 'refused' };
+    } catch (err) {
+        logError(`startKeypaste failed: ${err}`);
+        return { state: 'refused' };
+    } finally {
+        // Every answer marks the browser as associated, which one to a browser with no pairing can't show.
+        keepass.associated.value = false;
+        keepass.associated.hash = null;
+    }
+};
+
 // keypaste's six digits for an identification key: the first four bytes of its SHA-256, big-endian, modulo a million.
 keepass.pairingCode = async function(publicKey) {
     const hash = new DataView(await crypto.subtle.digest('SHA-256', publicKey));
@@ -597,6 +618,8 @@ keepass.testAssociation = async function(tab, args = []) {
 
 // How long keypaste has to answer a new connection.
 const KEY_EXCHANGE_TIMEOUT_MS = 1500;
+// How long keypaste's host has to say that it starts keypaste: on macOS it may wait 10 seconds for the system to take the request.
+const START_TIMEOUT_MS = 12000;
 // How long a list the person asked for waits on a keypaste that is slow to answer.
 const LIST_TIMEOUT_MS = 3000;
 

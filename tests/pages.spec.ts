@@ -414,6 +414,53 @@ test('Open keypaste in the popup asks for a closed keypaste once, then leaves op
     expect(await page.evaluate(() => window.sent.filter(sent => sent === 'unlock_keypaste').length)).toBe(1);
 });
 
+const CLOSED = STATUS({ ...UNPAIRED, databaseClosed: true, keypasteRunning: false });
+
+test('Open keypaste in the popup of a browser not paired starts it at one real press, and offers to pair once it runs', async ({ page }) => {
+    await page.clock.install();
+    await openPopup(page, { get_status: CLOSED, start_keypaste: { state: 'done' } });
+    await expect(strip(page)).toHaveText(message('popupNotRunning'));
+    await action(page).evaluate((button: HTMLElement) => button.click());
+    await page.clock.runFor(5000);
+    expect(await sentWith(page, 'start_keypaste')).toEqual([]);
+
+    await action(page).click();
+    await expect(strip(page)).toHaveText(message('openingKeypaste'));
+    await expect(action(page)).toBeHidden();
+    await page.clock.runFor(20000);
+    await expect(strip(page)).toHaveText(message('openingKeypaste'));
+    expect(await sentWith(page, 'start_keypaste')).toEqual([ [] ]);
+    expect(await sentWith(page, 'unlock_keypaste')).toEqual([]);
+
+    await page.evaluate(status => (window.answers.get_status = status), STATUS({ ...UNPAIRED, databaseClosed: true }));
+    await page.clock.runFor(2000);
+    await expect(action(page)).toHaveText(message('popupConnectButton'));
+    await page.clock.runFor(60000);
+    await expect(strip(page)).toHaveText(message('loginListNotPaired'));
+});
+
+test('A keypaste the popup could not start, or that is not running after 45 seconds, is left to the person, with Try again', async ({ page }) => {
+    await page.clock.install();
+    for (const [ answer, wait ] of [ [ { state: 'refused' }, 0 ], [ undefined, 0 ], [ { state: 'done' }, 45000 ], [ 'pending', 45000 ] ] as const) {
+        await openPopup(page, { get_status: CLOSED, start_keypaste: answer });
+        await action(page).click();
+        if (wait) {
+            await page.clock.runFor(wait - 1000);
+            await expect(strip(page)).toHaveText(message('openingKeypaste'));
+            await page.clock.runFor(1000);
+        }
+        await expect(page.locator('#detail')).toHaveText(message('loginListNotRunning'));
+        await expect(strip(page)).toHaveText(message('popupNotRunning'));
+        expect(await page.locator('#strip-text, #detail').evaluateAll(parts => parts.filter(part => part.scrollWidth > part.clientWidth).length)).toBe(0);
+        await expect(action(page)).toHaveText(message('loginListTryAgain'));
+        await expect(action(page)).toBeFocused();
+        await page.evaluate(() => (window.answers.start_keypaste = { state: 'done' }));
+        await action(page).click();
+        await expect(strip(page)).toHaveText(message('openingKeypaste'));
+        expect((await sentWith(page, 'start_keypaste')).length).toBe(2);
+    }
+});
+
 test('An unlock keypaste refused or ended says so, and one the popup cancelled says nothing', async ({ page }) => {
     for (const [ state, problem ] of [ [ 'locked', message('popupNotUnlocked') ], [ 'refused', message('popupNotUnlocked') ], [ 'disconnected', '' ] ]) {
         await openPopup(page, { get_status: STATUS({ associated: false, databaseClosed: true }), unlock_keypaste: state });
@@ -811,9 +858,62 @@ test('A paired browser stays paired on the setup page while keypaste is locked o
     expect(await stepsIn(page, 'done')).toEqual([ 'step-check' ]);
 });
 
+const SETUP_CLOSED = { ...SETUP_UNREACHED, keypasteAvailable: true, keypasteRunning: false };
+const openButton = (page: Page) => page.locator('#open-button');
+
+test('The setup page offers Open keypaste only where it can open one, and sends nothing before a real press', async ({ page }) => {
+    await openWelcome(page, { get_setup_status: SETUP_CLOSED, start_keypaste: { state: 'done' } });
+    await expect(page.locator('#open-state')).toHaveText(message('popupNotRunning'));
+    await expect(openButton(page)).toHaveText(message('loginListOpenKeypaste'));
+    await expect(page.locator('#open-detail')).toBeHidden();
+    await openButton(page).evaluate((button: HTMLElement) => button.click());
+    await page.clock.runFor(10000);
+    for (const status of [ SETUP_UNREACHED, { ...SETUP_CLOSED, paired: true }, { ...SETUP_CLOSED, error: message('errorMessageTimeout') } ]) {
+        await nextLook(page, status);
+        await expect(openButton(page)).toBeHidden();
+        await expect(page.locator('#open-detail')).toBeVisible();
+    }
+    expect(await sentWith(page, 'start_keypaste')).toEqual([]);
+});
+
+test('Open keypaste on the setup page says it opens, once a press, and ticks the step once keypaste runs', async ({ page }) => {
+    await openWelcome(page, { get_setup_status: SETUP_CLOSED, start_keypaste: { state: 'done' } });
+    await openButton(page).click();
+    await expect(page.locator('#open-state')).toHaveText(message('openingKeypaste'));
+    await expect(page.getByRole('status')).toHaveText(message('openingKeypaste'));
+    await expect(openButton(page)).toBeHidden();
+    await expect(page.locator('#open-title')).toBeFocused();
+    await page.clock.runFor(20000);
+    expect(await sentWith(page, 'start_keypaste')).toEqual([ [] ]);
+    await nextLook(page, SETUP_UNPAIRED);
+    expect(await stepsIn(page, 'done')).toEqual([ 'step-open', 'step-allow' ]);
+    await page.clock.runFor(60000);
+    await expect(page.locator('#pair-button')).toBeVisible();
+});
+
+test('A keypaste the setup page could not start, or that is not running after 45 seconds, is left to the person, with Try again', async ({ page }) => {
+    await page.clock.install();
+    for (const [ answer, wait ] of [ [ { state: 'refused' }, 0 ], [ undefined, 0 ], [ { state: 'done' }, 45000 ], [ 'pending', 45000 ] ] as const) {
+        await openWelcome(page, { get_setup_status: SETUP_CLOSED, start_keypaste: answer });
+        await openButton(page).click();
+        if (wait) {
+            await page.clock.runFor(wait - 1000);
+            await expect(page.locator('#open-state')).toHaveText(message('openingKeypaste'));
+            await page.clock.runFor(1000);
+        }
+        await expect(page.locator('#open-state')).toHaveText(message('loginListNotRunning'));
+        await expect(openButton(page)).toHaveText(message('loginListTryAgain'));
+        await expect(openButton(page)).toBeFocused();
+        await openButton(page).click();
+        await expect(page.locator('#open-state')).toHaveText(message(answer && answer !== 'pending' && answer.state === 'refused' || !answer ? 'loginListNotRunning' : 'openingKeypaste'));
+        expect((await sentWith(page, 'start_keypaste')).length).toBe(2);
+    }
+});
+
 // Each state of both pages, for what holds in all of them.
 const OWN_PAGES: [ string, string, Record<string, unknown> ][] = [
     [ 'setup, out of reach', 'welcome/welcome.html', { get_setup_status: SETUP_UNREACHED } ],
+    [ 'setup, closed', 'welcome/welcome.html', { get_setup_status: SETUP_CLOSED } ],
     [ 'setup, pairing', 'welcome/welcome.html', { get_setup_status: SETUP_UNPAIRED, begin_pairing: { code: '472 913' }, associate: 'pending' } ],
     [ 'setup, ready', 'welcome/welcome.html', { get_setup_status: SETUP_PAIRED } ],
     [ 'settings, paired', 'options/options.html', { get_pairing: { ...PAIRING, id: 'a-very-long-name-with-no-space-in-it-that-a-person-gave-0123456' }, get_never_sites: [ { site: 'a-rather-long-subdomain-name.example.com', added: PAIRING.created } ] } ],

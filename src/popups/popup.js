@@ -23,6 +23,9 @@ const popup = {
     cancelling: false,
     filling: false,
     unlocking: false,
+    // The press that is opening keypaste for a browser not paired yet, and whether the last one opened nothing.
+    opening: null,
+    notOpened: false,
     waitingSince: 0,
     // Counts what was shown and asked, so an answer that comes after something newer is dropped.
     turn: 0,
@@ -73,18 +76,35 @@ const showWaiting = function(state) {
 
 const showPairing = ({ code }) => showWaiting({ title: tr('popupPairTitle'), detail: tr('popupConfirmCode'), code });
 
+// Shows keypaste closed, to a browser that holds no pairing.
+const showClosed = function() {
+    const { opening, notOpened } = popup;
+    const text = tr(opening ? 'openingKeypaste' : 'popupNotRunning');
+    // Said once, not again at each look.
+    if (!opening || $('#strip-text').textContent !== text) {
+        show({ detail: tr(notOpened ? 'loginListNotRunning' : 'popupLoginsOnceRunning'), text, action: opening ? undefined : [ tr(notOpened ? 'loginListTryAgain' : 'loginListOpenKeypaste'), startKeypaste ] });
+    }
+};
+
 // Shows a status, with the problem of the pairing or unlock that led to it.
 const showStatus = async function(status, problem = '') {
     const tryAgain = [ tr('popupReloadButton'), reconnect ];
     const pair = (detail, label) => show({ title: tr('popupPairTitle'), detail, problem,
         text: tr('loginListNotPaired'), action: [ label, connect ] });
+    const isUnreached = !status.keypasteAvailable || status.error === tr('errorMessageTimeout');
+    if (!isUnreached && status.keypasteRunning === false && status.paired === false) {
+        showClosed();
+        return;
+    }
 
+    popup.opening = null;
+    popup.notOpened = false;
     if (status.unlockWaiting) {
         showWaiting({ detail: tr('popupUnlockingDetail') });
     } else if (status.pairing) {
         // Begun on another page, or before this popup was opened again.
         showPairing(status.pairing);
-    } else if (!status.keypasteAvailable || status.error === tr('errorMessageTimeout')) {
+    } else if (isUnreached) {
         show({ detail: tr('popupGettingStartedText'), text: tr('errorNotConnected'), action: tryAgain });
     } else if (status.keypasteRunning === false) {
         // One keypaste could not open is opened by hand.
@@ -418,6 +438,37 @@ const unlock = async function() {
     // keypaste gives no reason: the person closed its unlock, or it still holds an earlier request, one cancelled here among them. Over a
     // page that is no website it was only asked to show its unlock.
     await refreshStatus(popup.site && [ 'locked', 'refused' ].includes(state) ? tr('popupNotUnlocked') : '');
+};
+
+// Has keypaste started where this browser holds no pairing for a request to name, then looks until it runs.
+const startKeypaste = async function(e) {
+    if (!e.isTrusted || popup.opening) {
+        return;
+    }
+
+    const opening = popup.opening = {};
+    popup.notOpened = false;
+    const giveUp = () => {
+        if (popup.opening === opening) {
+            popup.opening = null;
+            popup.notOpened = true;
+            showClosed();
+            $('#strip-action').focus();
+        }
+    };
+    showClosed();
+    setTimeout(giveUp, OPENING_MS);
+    const started = await ask('start_keypaste').catch(() => undefined);
+    await refreshStatus();
+    if (started?.state !== 'done') {
+        giveUp();
+    }
+    while (popup.opening === opening) {
+        await new Promise(resolve => setTimeout(resolve, OPENING_LOOK_MS));
+        if (popup.opening === opening) {
+            await refreshStatus();
+        }
+    }
 };
 
 // Shows the code keypaste shows too while it asks the person, then what pairing came to.

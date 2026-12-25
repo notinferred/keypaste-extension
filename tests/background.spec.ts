@@ -925,6 +925,54 @@ test('What the popup opens keypaste for is for the tab it opened over, and a pag
     expect(tabs).toEqual([ [ 7, [ 'unlock', 'Acme' ] ], [ 3, [ 'unlock', 'Acme' ] ] ]);
 });
 
+// What comes of start_keypaste from each sender, over a host that answers so: the answers, what the host was sent, and what any tab was told.
+const starting = (page: Page, senders: { url: string }[], { state = {}, answer = 'started', action = 'start_keypaste', args = [] as string[] } = {}) => page.evaluate(async ({ senders, state, answer, action, args }) => {
+    const [ sent, told ] = [ [], [] ];
+    Object.assign(keepass, { keyRing: {}, isConnected: true, isKeypasteAvailable: true, isKeypasteRunning: false, isDatabaseClosed: true, ...state });
+    keepassClient.encrypt = message => message;
+    keepassClient.sendNativeMessage = async (request, isTimed, ms) => {
+        sent.push({ message: request.message, triggerUnlock: request.triggerUnlock, waits: isTimed && ms });
+        if (answer === 'gone') {
+            throw new Error('gone');
+        }
+        return answer === 'started' ? { sealed: true } : { errorCode: '6', error: answer };
+    };
+    keepassClient.handleResponse = response => response.sealed ? { success: 'true' } : undefined;
+    browser.tabs.sendMessage = async (...message) => told.push(message);
+    await tabs.createTabEntry(7);
+    const before = JSON.stringify(tabs.getTabFromId(7));
+    const answers = [];
+    for (const sender of senders) {
+        answers.push(await kpxcEvent.onMessage({ action, args }, { tab: { id: 7 }, ...sender }) ?? null);
+    }
+    return { answers, sent, told: [ ...told, ...(JSON.stringify(tabs.getTabFromId(7)) === before ? [] : [ 'tab changed' ]) ] };
+}, { senders, state, answer, action, args });
+const STARTERS = [ { url: 'chrome-extension://keypaste/popups/popup.html' }, { url: 'chrome-extension://keypaste/welcome/welcome.html' } ];
+const OTHERS = [ SENDER, { url: 'https://evil.test/popups/popup.html' }, { url: 'chrome-extension://keypaste/options/options.html' }, { url: 'chrome-extension://keypaste/welcome/welcome.html.evil' }, { url: undefined } ];
+
+test('Only the popup and the setup page have a closed keypaste started, with a message that names nothing', async ({ page }) => {
+    const start = { message: { action: 'open-keypaste', what: 'start' }, triggerUnlock: undefined, waits: 12000 };
+    expect(await starting(page, STARTERS)).toEqual({ answers: [ { state: 'done' }, { state: 'done' } ], sent: [ start, start ], told: [] });
+    for (const answer of [ 'started', 'Incorrect action', 'gone' ]) {
+        expect(await starting(page, OTHERS, { answer }), answer).toEqual({ answers: OTHERS.map(() => null), sent: [], told: [] });
+    }
+    const asked = await starting(page, [ ...OTHERS, ...STARTERS ], { action: 'open_keypaste', args: [ 'start' ] });
+    expect(asked).toEqual({ answers: Array(7).fill({ state: 'refused', reason: '' }), sent: [], told: [] });
+});
+
+test('A start the host refuses or never answers comes to the same, and tells no tab', async ({ page }) => {
+    for (const answer of [ 'Incorrect action', 'Action cancelled or denied', 'gone' ]) {
+        const { answers, sent, told } = await starting(page, STARTERS, { answer });
+        expect([ answers, sent.length, told ], answer).toEqual([ [ { state: 'refused' }, { state: 'refused' } ], 2, [] ]);
+    }
+});
+
+test('No start is sent by a paired browser, to a host out of reach or for a keypaste that runs', async ({ page }) => {
+    for (const state of [ { keyRing: { H: { id: 'Chrome', key: 'k' } } }, { isConnected: false }, { isKeypasteAvailable: false }, { isKeypasteRunning: true } ]) {
+        expect(await starting(page, STARTERS, { state })).toEqual({ answers: [ { state: 'refused' }, { state: 'refused' } ], sent: [], told: [] });
+    }
+});
+
 test('Cancel while pairing waits on an unlock pairs nothing, even if keypaste unlocks at that moment', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, POPUP }) => {
         const sent = [];
