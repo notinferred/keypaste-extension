@@ -163,6 +163,22 @@ test('A sign-up\'s email is sent beside its username, by each answer that can sa
     }
 });
 
+test('A sign-up saved while keypaste is locked sends its email once the unlock says that keypaste keeps it', async ({ page }) => {
+    const sent = await page.evaluate(async ({ TAB, SENDER }) => {
+        const written = [];
+        keepass.writeLogin = async (_tab, args) => (written.push(args[3]), { state: 'refused' });
+        keepass.listLogins = async () => keepass.isDatabaseClosed ? { state: 'locked' } : { state: 'unlocked', site: 'example.com', entries: [] };
+        page.unlockForTab = async () => (Object.assign(keepass, { features: [ 'saves', 'email' ], isDatabaseClosed: false }), 'unlocked');
+        for (const answer of [ 'save', 'choose' ]) {
+            Object.assign(keepass, { features: [], isDatabaseClosed: true });
+            await page.rememberSubmittedLogin(TAB, [ { username: 'dana', email: 'dana@site.test', password: 'typed-1', kind: 'new' } ], SENDER);
+            await page.answerSaveOffer(TAB, [ page.heldLogin(TAB.id).id, answer ], SENDER);
+        }
+        return written.map(({ answer, email }) => [ answer, email ]);
+    }, { TAB, SENDER });
+    expect(sent).toEqual([ [ 'save', 'dana@site.test' ], [ 'choose', 'dana@site.test' ] ]);
+});
+
 test('An email is left out of an update, for a keypaste that doesn\'t keep it, and where it is the username', async ({ page }) => {
     const email = 'dana@site.test';
     const update = await signUpSent(page, { email }, 'update', { logins: [ 'dana' ] });

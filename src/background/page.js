@@ -887,15 +887,17 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
     }
 
     const fields = { login: submitted.username, password: submitted.password, answer: answer };
-    const email = submitted.email.trim();
     if (answer === 'update') {
         fields.uuid = submitted.uuid;
-    } else if (keepass.features.includes(Feature.EMAIL) && isKeptEmail(email) && email.toLowerCase() !== submitted.username.toLowerCase()) {
-        fields.email = email;
     }
 
     submitted.writing = (async () => {
         const stopped = automatic ? !await page.maySaveByItself(submitted) && { state: 'refused' } : await page.checkAnswer(tab, submitted, answer, sender);
+        // A locked keypaste says what it can do only once it is unlocked.
+        const email = submitted.email.trim();
+        if (answer !== 'update' && keepass.features.includes(Feature.EMAIL) && isKeptEmail(email) && email.toLowerCase() !== submitted.username.toLowerCase()) {
+            fields.email = email;
+        }
         return stopped || withRunning(await page.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]));
     })();
     const result = await submitted.writing;

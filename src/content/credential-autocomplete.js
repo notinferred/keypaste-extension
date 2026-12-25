@@ -391,7 +391,9 @@ class CodeAutocomplete extends CredentialAutocomplete {
     }
 
     emptyNote() {
-        return kpxc.features.includes(Feature.CODES) ? tr('noCodeYet') : super.emptyNote();
+        // The page can still lack keypaste's features just after an unlock, but not the mark on a login left out.
+        const leftOut = this.answer.entries?.some(({ codeless }) => codeless);
+        return leftOut || kpxc.features.includes(Feature.CODES) ? tr('noCodeYet') : super.emptyNote();
     }
 
     async combinationFor(field) {

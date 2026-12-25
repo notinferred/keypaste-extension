@@ -593,6 +593,7 @@ test('A code field lists the logins that have a code or may have one, and says s
         [ [ [ 'dana', true ], [ 'sam' ] ], [ 'codes' ], [ 'sam' ], '' ],
         [ [ [ 'dana' ], [ 'sam' ] ], [ 'fill' ], [ 'dana', 'sam' ], '' ],
         [ [ [ 'dana', true ] ], [ 'codes' ], [], 'noCodeYet' ],
+        [ [ [ 'dana', true ] ], [], [], 'noCodeYet' ],
         [ [], [ 'codes' ], [], 'noCodeYet' ],
         [ [], [ 'fill' ], [], 'noLoginYet' ],
     ] as const) {
