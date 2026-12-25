@@ -209,6 +209,47 @@ test('Enter picks nothing while the page covers the list, and picks the chosen l
     expect((await sentWith(page, 'fill_login')).length).toBe(1);
 });
 
+test('A press keypaste refuses is made once where the page never stopped, so its test fails', async ({ page }) => {
+    await loadSite(page, SIGN_IN, PICKS);
+    await page.evaluate(() => {
+        kpxc.updateDatabaseState();
+        window.presses = 0;
+        Sight.prototype.counts = function(e) {
+            window.presses += e.type === 'keydown' ? 1 : 0;
+            this.check({ restart: true });
+            return false;
+        };
+    });
+    await page.locator('#username').click();
+    // A machine that does stop makes the press again, so it is judged only when it did not.
+    await expect(async () => {
+        await page.evaluate(() => (window.presses = 0));
+        await pressOnceSeen(page, () => page.locator('#username').press('Enter'));
+        expect(await page.evaluate(() => [ window.longestStop <= 200, window.presses ])).toEqual([ true, 1 ]);
+    }).toPass({ timeout: 15000 });
+    await expect(page.locator('#username')).toHaveValue('');
+});
+
+test('Enter picks nothing under a cover the page opens in its own shadow root, whose opening keypaste cannot hear', async ({ page }) => {
+    await loadSite(page, SIGN_IN, PICKS);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await page.locator('#username').click();
+    await settle(page);
+    await coverList(page, { inShadow: true });
+    expect(await page.evaluate(() => document.elementFromPoint(100, 120)?.id)).toBe('cover');
+    // Long enough for the list to have been seen again, if it could be.
+    for (let presses = 0; presses < 3; presses++) {
+        await page.locator('#username').press('Enter');
+        await page.waitForTimeout(400);
+    }
+    expect(await sentWith(page, 'fill_login')).toEqual([]);
+    await expect(page.locator('#username')).toHaveValue('');
+
+    await page.evaluate(() => document.getElementById('cover').remove());
+    await pressOnceSeen(page, () => page.locator('#username').press('Enter'));
+    await expect(page.locator('#username')).toHaveValue('dana');
+});
+
 // Review of the fix above (2026-12-10): a page hid the icon with a class on an ancestor while a decoy stood in its place, and
 // revealed it just before the click.
 test('A key icon the page revealed just before the click continues nothing', async ({ page }) => {
