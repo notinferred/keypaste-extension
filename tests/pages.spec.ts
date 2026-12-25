@@ -525,6 +525,17 @@ test('Focus and the highlighted login stay visible with forced colours', async (
     await page.keyboard.press('Tab');
     await expect(page.locator('#lock-button')).toBeFocused();
     await expect(page.locator('#lock-button')).toHaveCSS('outline-style', 'solid');
+
+    // The one that names a locked vault and the strip's own action among them.
+    for (const answers of [ { popup_logins: { ...TWO, lockedVaults: [ 'Acme' ] } }, { get_status: STATUS({ databaseClosed: true, associated: false }) } ]) {
+        await openPopup(page, { get_status: STATUS(), ...answers });
+        const controls = page.locator('button:visible, a:visible');
+        await expect.poll(() => controls.count()).toBeGreaterThan(0);
+        for (const control of await controls.all()) {
+            await control.press('Shift');
+            await expect.soft(control, await control.evaluate(element => element.outerHTML)).toHaveCSS('outline-style', 'solid');
+        }
+    }
 });
 
 const PAIRING = { id: 'Chrome on laptop', created: Date.parse('2026-11-02T10:14:00'), lastUsed: Date.now() };
@@ -1082,7 +1093,10 @@ test('The toolbar\'s ink follows the scheme a page reports and is kept for the n
             browser: { action: { setIcon: ({ path }) => icons.push(path[16]), setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
                 storage: { local: { get: async (d) => ({ ...d, ...stored }), set: async (items) => Object.assign(stored, items) } } } });
     });
-    await page.evaluate(() => Object.assign(window, { page: { isWaiting: () => false, hasUnseenSave: () => false } }));
+    await page.evaluate(() => {
+        Object.assign(window, { page: { isWaiting: () => false, hasUnseenSave: () => false } });
+        keepass.updateToolbar = () => browserAction.showDefault();
+    });
     await page.addScriptTag({ path: 'src/background/browserAction.js' });
     const shown = await page.evaluate(async () => {
         await browserAction.restoreInk();

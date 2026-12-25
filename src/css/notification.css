@@ -227,3 +227,10 @@
         box-shadow: 0 0 0 2px #0B111C, 0 0 0 4px #8FB8FF;
     }
 }
+
+/* Forced colours drop grounds and shadows, so what they marked is outlined. */
+@media (forced-colors: active) {
+    .kpxc-notification-dismiss:focus-visible {
+        outline: 2px solid Highlight;
+    }
+}

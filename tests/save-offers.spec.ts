@@ -443,7 +443,7 @@ test('A login waiting for its answer stays when keypaste disconnects, and the na
     const r = await run(context, signIn());
     expect(r.bar).toBe(SAVE);
     expect(await r.bg.evaluate(() => {
-        Object.assign(keepass, { updatePopup: () => {}, updateDatabaseHashToContent: () => {} });
+        Object.assign(keepass, { updateToolbar: () => {}, updateDatabaseHashToContent: () => {} });
         browser.runtime.lastError = null;
         keepassClient.nativePort = {};
         onDisconnected(keepassClient.nativePort);

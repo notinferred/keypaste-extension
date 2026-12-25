@@ -9,7 +9,7 @@ const ASKED = [ { id: 'Chrome on laptop', created: 1 } ];
  * The whole background over a keypaste that speaks the sealed protocol. window.ask sends a message as a sender would, window.seen
  * holds each request keypaste got, window.hold names an action it answers only at window.release(), window.mute one it never answers, window.slowness how many ms an answer takes, and storage writes land late, in order.
  */
-const startBackground = async (page: Page, { locked = false, paired = true } = {}) => {
+const startBackground = async (page: Page, { locked = false, paired = true, toolbar = false } = {}) => {
     await page.route('https://background.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Background</title>' }));
     await page.goto('https://background.test/');
     await page.addScriptTag({ path: 'src/common/global.js' });
@@ -91,7 +91,24 @@ const startBackground = async (page: Page, { locked = false, paired = true } = {
             }
         };
     }, { paired, locked });
-    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js', 'init.js' ]) {
+    if (toolbar) {
+        // The real toolbar: window.icons holds each icon it was given, window.toolbar each tab's now and window.counts its text.
+        await page.evaluate(() => {
+            delete window.browserAction;
+            Object.assign(window, { icons: [], toolbar: {}, counts: {}, gone: [] });
+            const set = (tabId: number, apply: () => void) => (window.gone.includes(tabId) ? Promise.reject(new Error(`No tab with id: ${tabId}`)) : Promise.resolve(apply()));
+            Object.assign(browser, { action: {
+                setIcon: ({ path, tabId }) => set(tabId, () => (window.icons.push(path[16]), window.toolbar[tabId] = path[16].replace('/icons/toolbar-dark', ''))),
+                setBadgeText: ({ text, tabId }) => set(tabId, () => (window.counts[tabId] = text)),
+                setBadgeBackgroundColor: ({ tabId }) => set(tabId, () => {}),
+            } });
+            // The tab in front of each of two windows, the first being the current one, and one behind it.
+            window.fronts = [ 7, 8 ];
+            browser.tabs.query = async ({ active, currentWindow }) => (active ? window.fronts.slice(0, currentWindow ? 1 : 2) : [ ...window.fronts, 9 ]).map(id => ({ id }));
+            window.stored.toolbarInk = 'dark';
+        });
+    }
+    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', ...(toolbar ? [ 'browserAction.js' ] : []), 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js', 'init.js' ]) {
         await page.addScriptTag({ path: `src/background/${script}` });
     }
     await page.waitForFunction((locked) => keepass.serverPublicKey && (locked ? window.seen.length > 0 : keepass.databaseHash) && !keepassClient.isWaiting(), locked);
@@ -398,4 +415,118 @@ test('While keypaste asks about a pairing its code is in the status of the exten
     }, { OWN, SITE });
     expect(result.others).not.toContain('hung');
     expect(result).toMatchObject({ own: [ true, true, true ], leaked: false, told: [ { action: 'pairing_ended' } ], after: false });
+});
+
+for (const [ state, icon, options ] of [
+    [ 'open and paired', 'toolbar-dark-16.png', {} ],
+    [ 'open and not paired', 'toolbar-dark-unpaired-16.png', { paired: false } ],
+    [ 'locked', 'toolbar-dark-locked-16.png', { locked: true } ],
+] as const) {
+    test(`The toolbar shows keypaste ${state} once a page asks, and out of reach once its host has exited`, async ({ page }) => {
+        await startBackground(page, { ...options, toolbar: true });
+        const iconOnceAsked = () => page.evaluate(async (SITE) => {
+            await window.ask('get_status', SITE, []);
+            return window.icons.at(-1);
+        }, SITE);
+        await expect.poll(iconOnceAsked).toBe(`/icons/${icon}`);
+        await page.evaluate(() => {
+            browser.runtime.connectNative = () => { throw new Error('No such host'); };
+            window.port.exit();
+        });
+        await expect.poll(iconOnceAsked).toBe('/icons/toolbar-dark-disconnected-16.png');
+    });
+}
+
+const PLAIN = '-16.png';
+const LOCKED = '-locked-16.png';
+const UNPAIRED = '-unpaired-16.png';
+const DISCONNECTED = '-disconnected-16.png';
+const toolbar = (page: Page) => page.evaluate(() => window.toolbar);
+
+for (const [ state, icon, options ] of [ [ 'open and paired', PLAIN, {} ], [ 'open and not paired', UNPAIRED, { paired: false } ], [ 'locked', LOCKED, { locked: true } ] ] as const) {
+    test(`With no page to ask, the toolbar of each window's tab shows keypaste ${state} as the browser starts, and each change after`, async ({ page }) => {
+        await startBackground(page, { ...options, toolbar: true });
+        await expect.poll(() => toolbar(page)).toEqual({ 7: icon, 8: icon });
+        const asked = await page.evaluate(() => window.seen.length);
+        await page.evaluate(() => keepass.updateToolbar());
+        await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+        // Drawing it asks keypaste nothing.
+        expect(await page.evaluate(() => window.seen.length)).toBe(asked);
+
+        const tell = (locked: boolean) => page.evaluate((locked) => {
+            window.locked = locked;
+            keepassClient.onNativeMessage({ action: locked ? 'database-locked' : 'database-unlocked' });
+        }, locked);
+        const open = icon === LOCKED ? PLAIN : icon;
+        await tell(false);
+        await expect.poll(() => toolbar(page)).toEqual({ 7: open, 8: open });
+        await tell(true);
+        await expect.poll(() => toolbar(page)).toEqual({ 7: LOCKED, 8: LOCKED });
+        await page.evaluate(() => {
+            browser.runtime.connectNative = () => { throw new Error('No such host'); };
+            window.port.exit();
+        });
+        await expect.poll(() => toolbar(page)).toEqual({ 7: DISCONNECTED, 8: DISCONNECTED });
+    });
+}
+
+test('A lock takes each tab\'s count of logins off the toolbar, and a tab closed meanwhile stops no other', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await startBackground(page, { toolbar: true });
+    await page.evaluate(async () => {
+        for (const id of [ 7, 8, 9 ]) {
+            await tabs.createTabEntry(id);
+            await kpxcEvent.onLoginCount({ id }, [ id ]);
+        }
+    });
+    expect(await page.evaluate(() => window.counts)).toEqual({ 7: '7', 8: '8', 9: '9' });
+    await page.evaluate(() => {
+        window.gone = [ 7 ];
+        window.locked = true;
+        keepassClient.onNativeMessage({ action: 'database-locked' });
+    });
+    await expect.poll(() => page.evaluate(() => [ window.toolbar[8], window.counts[8] ])).toEqual([ LOCKED, '' ]);
+    // The tab behind shows its own state once it comes to the front.
+    await page.evaluate(() => {
+        browser.tabs.get = async id => ({ id, status: 'complete' });
+        return tabs.onActivated({ tabId: 9 });
+    });
+    await expect.poll(() => page.evaluate(() => [ window.toolbar[9], window.counts[9] ])).toEqual([ LOCKED, '' ]);
+    expect(errors).toEqual([]);
+});
+
+test('Pairing takes the unpaired mark off the tab of each window', async ({ page }) => {
+    await startBackground(page, { paired: false, toolbar: true });
+    await expect.poll(() => toolbar(page)).toEqual({ 7: UNPAIRED, 8: UNPAIRED });
+    await page.evaluate(async (OWN) => {
+        const { code } = await window.ask('begin_pairing', OWN);
+        await window.ask('associate', OWN, [ code ]);
+    }, OWN);
+    await expect.poll(() => toolbar(page)).toEqual({ 7: PLAIN, 8: PLAIN });
+});
+
+test('Try again shows on the tab of each window that keypaste is back', async ({ page }) => {
+    await startBackground(page, { toolbar: true });
+    await expect.poll(() => toolbar(page)).toEqual({ 7: PLAIN, 8: PLAIN });
+    await page.evaluate(() => {
+        const { connectNative } = browser.runtime;
+        window.bringBack = () => (browser.runtime.connectNative = connectNative);
+        browser.runtime.connectNative = () => { throw new Error('No such host'); };
+        window.port.exit();
+    });
+    await expect.poll(() => toolbar(page)).toEqual({ 7: DISCONNECTED, 8: DISCONNECTED });
+    await page.evaluate((SITE) => {
+        window.bringBack();
+        return window.ask('reconnect', SITE);
+    }, SITE);
+    await expect.poll(() => toolbar(page)).toEqual({ 7: PLAIN, 8: PLAIN });
+});
+
+test('A change between the browser\'s light and dark scheme redraws the tab of each window', async ({ page }) => {
+    await startBackground(page, { toolbar: true });
+    await expect.poll(() => toolbar(page)).toEqual({ 7: PLAIN, 8: PLAIN });
+    await page.evaluate((SITE) => window.ask('color_scheme', SITE, [ true ]), SITE);
+    const light = `/icons/toolbar-light${PLAIN}`;
+    await expect.poll(() => toolbar(page)).toEqual({ 7: light, 8: light });
 });

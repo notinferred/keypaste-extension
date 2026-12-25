@@ -530,6 +530,22 @@
         outline-offset: -2px;
     }
 
+    .kpxcAutocomplete-button:focus-visible,
+    .kpxcAutocomplete-button.kpxcAutocomplete--chosen {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+    }
+
+    .kpxcPopup-value__text:focus-visible,
+    .kpxcPopup-icon:focus-visible,
+    .kpxcPopup-link:focus-visible,
+    .kpxcPopup-chip:focus-visible,
+    .kpxcPopup-number:focus-visible,
+    .kpxcPopup-slider:focus-visible,
+    .kpxcPopup-check input:focus-visible {
+        outline-color: Highlight;
+    }
+
     .kpxcAutocomplete-button,
     .kpxcPopup-chip {
         border: 1px solid ButtonText;

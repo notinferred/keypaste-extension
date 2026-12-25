@@ -196,7 +196,7 @@ keepass.askUnlocking = async function(kpAction, tab, messageData, { unlock = tru
         if (waitsOnUnlock) {
             keepass.setUnlockWaits(keepass.unlockWaits - 1);
             await keepass.testAssociation(tab, [ true ]);
-            keepass.updatePopup();
+            keepass.updateToolbar();
             keepass.updateDatabaseHashToContent();
         }
     }
@@ -468,7 +468,7 @@ keepass.associate = async function(tab, [ code ] = [], sender) {
             keepass.associated.value = true;
             keepass.associated.hash = response.hash || 0;
 
-            browserAction.showDefault(tab);
+            keepass.updateToolbar();
             return AssociatedAction.NEW_ASSOCIATION;
         }
 
@@ -1051,9 +1051,14 @@ keepass.handleError = function(tab, errorCode, errorMessage = '') {
     tabs.updateTabValues(tab?.id, { errorMessage: errorMessage });
 };
 
-keepass.updatePopup = function() {
-    if (page && tabs.tabList.length > 0) {
-        browserAction.showDefault();
+// Shows keypaste's state on the toolbar of each window's tab in front; a tab behind it shows it once it comes to the front.
+keepass.updateToolbar = async function() {
+    try {
+        for (const tab of await browser.tabs.query({ active: true })) {
+            browserAction.showDefault(tab).catch(logError);
+        }
+    } catch (err) {
+        logError(`updateToolbar failed: ${err}`);
     }
 };
 
@@ -1066,7 +1071,7 @@ keepass.updateDatabase = async function({ locked } = {}) {
 
     await keepass.testAssociation(null, [ true ]);
 
-    keepass.updatePopup();
+    keepass.updateToolbar();
     keepass.updateDatabaseHashToContent();
     page.offerQuiet();
 };
