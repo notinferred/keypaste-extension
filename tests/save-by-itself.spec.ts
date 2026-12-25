@@ -707,17 +707,24 @@ for (const [ what, [ above, name, below = '' ] ] of Object.entries(ASKED_NAMES))
     });
 }
 
-test('A typed address of a kind sites give for themselves is asked about by itself where the page has it', async ({ context }) => {
-    const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE('<p>info@site.test</p><p>Invited by sam@site.test</p>') } });
-    await r.tab.locator('#email').fill('info@site.test');
-    await r.tab.locator('#next').click();
-    await r.tab.waitForURL('**/password*');
-    await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
-    await r.tab.locator('#pass').fill('made-up-1');
-    await r.tab.locator('#go').click();
-    await says(r, 'barSaveTitle');
-    await names(r, 'info@site.test');
-});
+// A page that only offers accounts does not say which one the password is for, so none is named where there are two.
+for (const [ where, above, name ] of [
+    [ 'in its words', '<p>info@site.test</p><p>Invited by sam@site.test</p>', 'info@site.test' ],
+    [ 'in a button', '<button type="button">info@site.test</button><button type="button">help@site.test</button>', 'info@site.test' ],
+    [ 'in a button beside another account', '<button type="button">sam@site.test</button><button type="button">info@site.test</button>', '' ],
+]) {
+    test(`A typed address of a kind sites give for themselves is not taken for the site's own ${where}`, async ({ context }) => {
+        const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) } });
+        await r.tab.locator('#email').fill('info@site.test');
+        await r.tab.locator('#next').click();
+        await r.tab.waitForURL('**/password*');
+        await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+        await r.tab.locator('#pass').fill('made-up-1');
+        await r.tab.locator('#go').click();
+        await says(r, 'barSaveTitle');
+        await names(r, name || message('credentialsNoUsername'));
+    });
+}
 
 test('Accounts a page offers are asked about beside another login of the site, and not when keypaste has one of them', async ({ context }) => {
     for (const [ logins, asks ] of [ [ [ 'old@site.test' ], true ], [ [ 'sam@site.test' ], false ] ] as const) {

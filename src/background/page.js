@@ -414,13 +414,15 @@ const isStepNamed = (sent, step) => step !== undefined && sent.foundName === ste
 const SITE_ADDRESS = /^(support|help(desk)?|info|contact|service|sales|privacy|hello|no-?reply|admin|office|team|security|feedback|press|jobs|billing|legal|abuse)@/;
 
 // The accounts a password may be for, by the addresses its page shows above it: the one typed in the step before where the page's words
-// have it, and otherwise what they or its buttons name. Empty when they name none, which leaves the one typed.
+// have it, and otherwise what they or its buttons name. Empty when they name none, which leaves the one typed. The one typed is an account
+// though it reads like a site's own address.
 const namesAskedAbout = function({ said = [], offered = [] } = {}, step) {
-    if (said.includes(step.username.toLowerCase())) {
+    const typed = step.username.toLowerCase();
+    if (said.includes(typed)) {
         return [];
     }
 
-    const [ people, choices ] = [ said, offered ].map(addresses => addresses.filter(address => !SITE_ADDRESS.test(address)));
+    const [ people, choices ] = [ said, offered ].map(addresses => addresses.filter(address => address === typed || !SITE_ADDRESS.test(address)));
     return people.length > 0 ? people : choices;
 };
 
