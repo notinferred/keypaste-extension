@@ -783,7 +783,8 @@ for (const [ what, [ first, second ] ] of Object.entries(OTHER_NAMES)) {
 
 // The account chosen on the page after another was typed: in a heading, a button, several, or none.
 const ASKED_NAMES = {
-    'heads the password with another': [ '<h2>sam@site.test</h2><a href="/">Use dana@site.test</a>', 'sam@site.test' ],
+    'heads the password with another': [ '<h2>sam@site.test</h2><a href="/">Use another account</a>', 'sam@site.test' ],
+    'heads the password with another and offers the one typed': [ '<h2>sam@site.test</h2><a href="/">Use dana@site.test</a>', '' ],
     'names another only in a button': [ '<button type="button">sam@site.test</button>', 'sam@site.test' ],
     'offers several': [ '<button type="button">sam@site.test</button><button type="button">dana@site.test</button>', '' ],
     'names none but its help below': [ '', 'dana@site.test', '<p>Help: sam@site.test</p>' ],
@@ -810,6 +811,7 @@ for (const [ where, above, name ] of [
     [ 'in its words', '<p>info@site.test</p><p>Invited by sam@site.test</p>', 'info@site.test' ],
     [ 'in a button', '<button type="button">info@site.test</button><button type="button">help@site.test</button>', 'info@site.test' ],
     [ 'in a button beside another account', '<button type="button">sam@site.test</button><button type="button">info@site.test</button>', '' ],
+    [ 'in a button below another account\'s name', '<p>Invited by sam@site.test</p><button type="button">info@site.test</button>', '' ],
 ]) {
     test(`A typed address of a kind sites give for themselves is not taken for the site's own ${where}`, async ({ context }) => {
         const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) } });

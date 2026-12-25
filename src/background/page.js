@@ -410,8 +410,8 @@ const isStepNamed = (sent, step) => step !== undefined && sent.foundName === ste
 const SITE_ADDRESS = /^(support|help(desk)?|info|contact|service|sales|privacy|hello|no-?reply|admin|office|team|security|feedback|press|jobs|billing|legal|abuse)@/;
 
 // The accounts a password may be for, by the addresses its page shows above it: the one typed in the step before where the page's words
-// have it, and otherwise what they or its buttons name. Empty when they name none, which leaves the one typed. The one typed is an account
-// though it reads like a site's own address.
+// have it, and otherwise what they or its buttons name, always with the one typed where a button has it. Empty when they name none, which
+// leaves the one typed. The one typed is an account though it reads like a site's own address.
 const namesAskedAbout = function({ said = [], offered = [] } = {}, step) {
     const typed = step.username.toLowerCase();
     if (said.includes(typed)) {
@@ -419,7 +419,8 @@ const namesAskedAbout = function({ said = [], offered = [] } = {}, step) {
     }
 
     const [ people, choices ] = [ said, offered ].map(addresses => addresses.filter(address => address === typed || !SITE_ADDRESS.test(address)));
-    return people.length > 0 ? people : choices;
+    const names = people.length > 0 ? people : choices;
+    return offered.includes(typed) && !names.includes(typed) ? [ ...names, typed ] : names;
 };
 
 /**
@@ -883,7 +884,7 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
     }
 
     submitted.writing = (async () => {
-        const stopped = automatic ? !await page.maySaveByItself(submitted) && { state: 'refused' } : answer === 'save' && await page.checkUsername(tab, submitted, sender);
+        const stopped = automatic ? !await page.maySaveByItself(submitted) && { state: 'refused' } : await page.checkAnswer(tab, submitted, answer, sender);
         return stopped || withRunning(await page.writeLogin(tab, [ kpActions.SET_LOGIN, submitted.url, submitted.submitUrl, fields ]));
     })();
     const result = await submitted.writing;
@@ -906,24 +907,36 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
     return result;
 };
 
-// Looks whether a login pressed to be saved is still new, opening or unlocking a keypaste that could not say so when it was offered. Gives
-// what stops the save, with the offer to ask the person about where keypaste has that username, and nothing when it may be saved.
-page.checkUsername = async function(tab, submitted, sender) {
-    const isLookedUp = submitted.names?.state === 'unlocked';
-    if (isLookedUp && submitted.offer === 'save') {
+// Makes sure of an answer before it is written: opens or unlocks a closed keypaste first, since the person may say no while the unlock waits,
+// and looks again at what keypaste holds. Gives what stops the write, with the offer to put to the person where it is no longer the one
+// they answered, and nothing when it may be written.
+page.checkAnswer = async function(tab, submitted, answer, sender) {
+    const { uuid } = submitted;
+    const isLookedUp = submitted.names?.state === 'unlocked' && !keepass.isDatabaseClosed;
+    if (!keepass.isDatabaseClosed && (answer !== 'save' || (isLookedUp && submitted.offer === 'save'))) {
         return undefined;
     }
 
     submitted.pressed = true;
     if (!isLookedUp) {
-        await page.unlockForTab({ id: tab.id });
+        const state = await page.unlockForTab({ id: tab.id });
+        if (state !== 'unlocked') {
+            return withRunning({ state });
+        }
+        page.forgetSiteNames();
     }
+
+    // Which login to update is chosen in keypaste's own window.
+    if (answer === 'choose') {
+        return page.heldLogin(tab.id) === submitted ? undefined : { state: 'refused' };
+    }
+
     const offer = await page.offerHeld(tab, submitted);
     if (offer?.state !== 'unlocked') {
         return { state: offer?.state ?? 'refused' };
     }
 
-    if (offer.offer === 'save') {
+    if (offer.offer === answer && (answer === 'save' || submitted.uuid === uuid)) {
         return undefined;
     }
 
