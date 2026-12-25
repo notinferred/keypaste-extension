@@ -244,6 +244,21 @@ const LONGEST_EMAIL = 320;
 // Whether keypaste keeps this as a login's email: it refuses a save whose email it does not take.
 const isKeptEmail = (text) => text.length <= LONGEST_EMAIL && /^[^\s@:{}\p{Cc}]+@[^\s@:{}\p{Cc}]+$/u.test(text) && /@[^.].*\.(.*[^.])$/.test(text);
 
+// Refused in a username or password: a kp:// address, and these words in braces anywhere in it.
+const REFUSED_WORDS = /^kp:\/\/|\{(title|username|password|url|notes|uuid|totp|timeotp|db_dir|dt_[a-z_]+)\}/i;
+const REFUSED_OPENING = /\{(s|ref|url|t-conv|t-replace-rx):/i;
+// Refused as it was typed, wherever it stands and whether or not its braces close: what KeePass 2 carries out from a field.
+const REFUSED_COMMAND = /\{(cmd:|clipboard\}|clipboard-set:|c:|newpassword[:}]|hmacotp\}|pickchars[:}]|pickpasswordchars|pickfield\})/i;
+
+// Whether keypaste refuses to save this as a username or password. One written as \{…\} is judged by what is between, in plain braces,
+// and one that holds such a text inside braces is refused.
+const isRefusedValue = function(value) {
+    const given = value.startsWith('\\{') && value.endsWith('\\}') ? `{${value.slice(2, -2)}}` : value;
+    // Each opening and its end are looked for apart, since one pattern would take minutes over a long value that never closes.
+    const closes = (opening, end) => opening >= 0 && given.lastIndexOf(end) > opening;
+    return REFUSED_COMMAND.test(value) || REFUSED_WORDS.test(given) || closes(given.search(REFUSED_OPENING), '}') || closes(given.indexOf('{\\{'), '\\}}');
+};
+
 // How many letters of a username the narrowest list has room for, and whether two may read the same once cut short.
 const SURE_TO_SHOW = 20;
 const beginAlike = (name, other) => name.slice(0, SURE_TO_SHOW) === other.slice(0, SURE_TO_SHOW);
@@ -259,6 +274,7 @@ if (typeof module === 'object') {
         elementsOverlap,
         fillFor,
         frameRequest,
+        isRefusedValue,
         matchesWithNodeName,
         siteMatch,
     };

@@ -306,7 +306,10 @@ class SaveBar {
         const username = offer.username || tr('credentialsNoUsername');
         const site = offer.typedOn ? tr('barTypedOn', [ offer.typedOn ]) : offer.site;
 
-        if (offer.state === 'not-running') {
+        if (offer.refused) {
+            this.showUnsaved(offer, { text: tr('barNotSaved'), detail: tr('barRefused'), name: username, address: site, icon: 'alert-triangle',
+                buttons: [ { ...this.dismiss(), act: answer('not-now') } ] });
+        } else if (offer.state === 'not-running') {
             this.showUnsaved(offer, { text: tr('barNotSavedYet'), detail: tr('barOpenToSave'), icon: 'alert-triangle',
                 buttons: [ { text: tr('loginListOpenKeypaste'), act: () => this.unlock(offer), weight: 'primary' }, notNow ] });
         } else if (offer.state === 'disconnected') {

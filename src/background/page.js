@@ -472,6 +472,8 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         // The top page, which looks for the site moving on, does not see what becomes of a form in a frame.
         stayed: (sender?.frameId ?? 0) !== 0,
     };
+    // One keypaste refuses to save is told of, and never sent.
+    submitted.refused = [ submitted.username, submitted.password ].some(isRefusedValue);
     page.dropSubmitted(tab.id);
     page.submittedLogins.set(tab.id, submitted);
 
@@ -647,7 +649,7 @@ page.offerHeld = async function(tab, submitted) {
 // Whether keypaste may save a login with no answer: a new one with a username the person gave, sent by them, that no page still asked for,
 // with keypaste unlocked since and the setting on.
 page.maySaveByItself = async function(submitted) {
-    return submitted.offer === 'save' && submitted.kind !== 'change' && submitted.username !== '' && submitted.nameGiven
+    return !submitted.refused && submitted.offer === 'save' && submitted.kind !== 'change' && submitted.username !== '' && submitted.nameGiven
         && !submitted.stayed && !submitted.awaitsCode && !submitted.unsent && !submitted.asked
         && !keepass.isDatabaseClosed && keepass.features.includes(Feature.SAVES) && await page.savesByItself();
 };
@@ -706,6 +708,7 @@ page.offerFor = async function(tab, submitted) {
         until: submitted.at + SUBMITTED_LOGIN_MS,
         state: answer.state,
         ...(submitted.unsent ? { asks: 'finished' } : {}),
+        ...(submitted.refused ? { refused: true } : {}),
         ...(submitted.asked ? { length: submitted.password.length } : {}),
         site: answer.site || new URL(submitted.url).hostname,
         kind: submitted.kind,
@@ -757,8 +760,13 @@ page.forgetSiteNames = function() {
     }
 };
 
-// Has keypaste write, forgetting the names it gave before and any it gave while it wrote.
+// Has keypaste write, forgetting the names it gave before and any it gave while it wrote. A username or password it refuses is not sent.
 page.writeLogin = async function(tab, args) {
+    const { login = '', password = '' } = args[3] ?? {};
+    if ([ login, password ].some(isRefusedValue)) {
+        return { state: 'refused' };
+    }
+
     page.forgetSiteNames();
     const result = await keepass.writeLogin(tab, args);
     page.forgetSiteNames();
@@ -884,6 +892,11 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
     if (!writes || (answer === 'update' && submitted.offer !== 'update')) {
         page.dropSubmitted(tab.id);
         return { state: 'done', written: 'none' };
+    }
+
+    // Said before keypaste is unlocked for it.
+    if (submitted.refused) {
+        return { state: 'refused' };
     }
 
     const fields = { login: submitted.username, password: submitted.password, answer: answer };
@@ -1022,7 +1035,7 @@ page.popupSaves = async function(_tab, [ tabId, shown ] = [], sender) {
     const tab = { id: tabId, url };
     const submitted = page.heldLogin(tabId);
     const offer = submitted?.waiting && page.isSameSite(url, submitted.url) ? await page.offerHeld(tab, submitted) : null;
-    const waiting = offer && (offer.offer === 'save' || !page.hasMoved(submitted, tab)) ? { id: offer.id, username: offer.username, offer: offer.offer } : null;
+    const waiting = offer && (offer.offer === 'save' || !page.hasMoved(submitted, tab)) ? { id: offer.id, username: offer.username, offer: offer.offer, ...(offer.refused ? { refused: true } : {}) } : null;
     const write = keepass.features.includes(Feature.SAVES)
         ? [ ...page.lastWrites.values() ].filter(last => Date.now() - last.at <= UNDO_MS)
             .findLast(last => page.isSameSite(url, last.url) || isUnseen(last) || last.uuid === shown) : undefined;

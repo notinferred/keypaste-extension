@@ -197,6 +197,44 @@ test('An email keypaste would not take is left out, and the login is saved witho
     }
 });
 
+test('A username or password keypaste refuses to save is never sent to it, by any answer or as a draft, nor logged', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const [ asked, logged, states ] = [ [], [], [] ];
+        window.logError = (...words) => logged.push(words.join(' '));
+        Object.assign(keepass, { features: [ 'saves' ], isDatabaseClosed: false, writeLogin: async (_tab, args) => (asked.push(args), { state: 'done', written: 'saved', uuid: 'uuid-1' }),
+            listLogins: async () => ({ state: 'unlocked', site: 'example.com', entries: window.entries }) });
+        page.unlockForTab = async () => (asked.push('unlock'), 'unlocked');
+        const offers = [];
+        for (const [ username, password ] of [ [ '{USERNAME}', 'typed-1' ], [ 'dana', '\\{PASSWORD\\}' ] ]) {
+            for (const [ answer, kind, entries ] of [ [ 'save', 'new', [] ], [ 'automatic', 'login', [] ], [ 'choose', 'change', [ { login: 'kim', uuid: 'a' }, { login: 'sam', uuid: 'b' } ] ],
+                [ 'update', 'new', [ { login: username, uuid: 'a' } ] ] ]) {
+                window.entries = entries;
+                page.lookups.clear();
+                await page.rememberSubmittedLogin(TAB, [ { username, password, kind } ], SENDER);
+                const offer = await page.takeSaveOffer(TAB, [], SENDER);
+                offers.push([ offer.offer, offer.refused, offer.automatic, JSON.stringify(offer).includes(password) ]);
+                keepass.isDatabaseClosed = answer === 'save';
+                states.push((await page.answerSaveOffer(TAB, [ offer.id, answer ], SENDER)).state);
+                keepass.isDatabaseClosed = false;
+            }
+        }
+        states.push((await page.keepDraft(TAB, [ '{USERNAME}', 'history-1' ], SENDER)).state);
+        // The last gate, whoever writes.
+        states.push((await page.writeLogin(TAB, [ 'set-login', TAB.url, '', { login: 'dana', password: 'kp://acme/prod/KEY' } ])).state);
+        const refusals = asked.length;
+
+        // One that only looks like it is sent as it was typed.
+        window.entries = [];
+        page.lookups.clear();
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: '\\{x\\}', kind: 'new' } ], SENDER);
+        const { id, refused } = await page.takeSaveOffer(TAB, [], SENDER);
+        await page.answerSaveOffer(TAB, [ id, 'save' ], SENDER);
+        return { offers, states, refusals, logged, refused, sent: asked.map(args => args[3]?.password), drafts: page.drafts.size };
+    }, { TAB, SENDER });
+    const offers = [ 'save', 'save', 'choose', 'update' ].map(offer => [ offer, true, undefined, false ]);
+    expect(result).toEqual({ offers: [ ...offers, ...offers ], states: Array(10).fill('refused'), refusals: 0, logged: [], refused: undefined, sent: [ '\\{x\\}' ], drafts: 0 });
+});
+
 test('The Update bar names the matching login\'s username as keypaste listed it', async ({ page }) => {
     const offer = await page.evaluate(async ({ TAB, SENDER }) => {
         keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [ { login: 'Dana', name: 'App', uuid: 'uuid-1' } ] });

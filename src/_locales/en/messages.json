@@ -103,6 +103,9 @@
     "barPasswordNotTyped": {
         "message": "You didn't type the password in this form. Type it, then save again."
     },
+    "barRefused": {
+        "message": "keypaste doesn't save this username or password from a page, because it could be read as a link to another value or as a command. If you typed it yourself, add it in keypaste."
+    },
     "barRemoved": {
         "message": "Login removed from keypaste"
     },

@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
 import {
     continuesOn,
     elementsOverlap,
     fillFor,
     frameRequest,
+    isRefusedValue,
     matchesWithNodeName,
     siteMatch
 } from '../src/common/global.js';
@@ -152,4 +154,19 @@ test('Test continuesOn()', async () => {
     expect(continuesOn('google.com.evil.test', 'google.com')).toBe(false);
     expect(continuesOn('google.com', '')).toBe(false);
     expect(continuesOn('', 'google.com')).toBe(false);
+});
+
+// keypaste tests its own check with the same values. The extension's may refuse more than keypaste's, never less.
+const VALUES = JSON.parse(fs.readFileSync('tests/refused-values.json', 'utf8'));
+
+test('A username or password that is a kp:// address, or holds a placeholder, a reference or a command, is refused, and any other is not', () => {
+    const { refused, allowed, refusedByTheExtensionAlone } = VALUES;
+    expect([ ...refused, ...refusedByTheExtensionAlone ].filter(value => !isRefusedValue(value))).toEqual([]);
+    expect(allowed.filter(isRefusedValue)).toEqual([]);
+});
+
+test('A long value is judged at once', () => {
+    const started = performance.now();
+    expect([ '{s:', '{dt_a', '{ref:', '\\{', '{\\{', '{cmd', '{pickchars' ].map(part => isRefusedValue(part.repeat(300000)))).toEqual(Array(7).fill(false));
+    expect(performance.now() - started).toBeLessThan(2000);
 });
