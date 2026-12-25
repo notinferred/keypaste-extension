@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, iconSettled, loadSite, message, sentWith, settle, wordsIn } from './extension-stub';
+import { afterAnswers, iconSettled, loadSite, message, pressOnceSeen, sentWith, settle, wordsIn } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const BOX = 'style="width:32px;height:40px;margin:0 4px"';
@@ -204,8 +204,7 @@ test('Enter picks nothing while the page covers the list, and picks the chosen l
     await expect(page.locator('#username')).toHaveValue('');
 
     await page.evaluate(() => document.getElementById('cover').remove());
-    await settle(page);
-    await page.locator('#username').press('Enter');
+    await pressOnceSeen(page, () => page.locator('#username').press('Enter'));
     await expect(page.locator('#username')).toHaveValue('dana');
     expect((await sentWith(page, 'fill_login')).length).toBe(1);
 });
