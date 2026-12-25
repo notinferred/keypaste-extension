@@ -251,10 +251,18 @@ test('Where the page has no clipboard, Open keypaste closes the password popup, 
     await press(page, APPLY);
     const popup = page.locator(POPUP);
     await press(page, message('loginListOpenKeypaste'));
-    await expect(popup).toContainText(message('keypasteSays', [ MARKUP ]));
+    // The one line that says where the password is stays.
+    await expect(popup).toContainText(`${message('generatorInHistory')} ${message('keypasteSays', [ MARKUP ])}`);
     await expect(popup.locator('img')).toHaveCount(0);
 
-    await page.evaluate(() => (window.answers.open_keypaste = { state: 'done' }));
+    await page.evaluate(() => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = m => m.action === 'open_keypaste' && !window.answers.back ? Promise.reject(new Error('gone')) : send(m);
+    });
+    await press(page, message('loginListOpenKeypaste'));
+    await expect(popup).toContainText(`${message('generatorInHistory')} ${message('loginListRefused')}`);
+
+    await page.evaluate(() => Object.assign(window.answers, { back: true, open_keypaste: { state: 'done' } }));
     await press(page, message('loginListOpenKeypaste'));
     await expect(popup).toHaveCount(0);
 });

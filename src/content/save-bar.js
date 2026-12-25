@@ -169,6 +169,12 @@ class SaveBar {
         return Boolean(this.container?.classList.contains('kpxc-bar--visible'));
     }
 
+    // Gives a check that the bar still shows what it shows now: an answer that comes after it was dismissed or replaced changes nothing.
+    whileShowing() {
+        const { firstChild } = this.container;
+        return () => this.isShown() && this.container.firstChild === firstChild;
+    }
+
     // Hides the bar once the person has had it before them this long, however long the page is in the background first.
     hideAfter(ms) {
         clearTimeout(this.hideTimer);
@@ -361,8 +367,9 @@ class SaveBar {
 
     // Brings keypaste forward for the person to see what stopped it, or says why it did not come, the login still held.
     async openKeypaste(offer, act, state) {
-        const opened = await sendMessage('open_keypaste', [ 'open' ]);
-        if (opened?.state !== 'done') {
+        const isShowing = this.whileShowing();
+        const opened = await sendMessage('open_keypaste', [ 'open' ]).catch(() => undefined);
+        if (opened?.state !== 'done' && isShowing()) {
             this.showNotSaved(offer, act, state, notOpenedWords(opened));
         }
     }
@@ -425,12 +432,15 @@ class SaveBar {
     }
 
     async edit(uuid) {
-        const opened = await sendMessage('open_keypaste', [ 'login', uuid ]);
+        const isShowing = this.whileShowing();
+        const opened = await sendMessage('open_keypaste', [ 'login', uuid ]).catch(() => undefined);
         if (opened?.state === 'done') {
-            this.hide();
+            if (isShowing()) {
+                this.hide();
+            }
             sendMessage('notice_dismissed', [ uuid ]);
-        } else {
-            this.show({ text: tr('barNotOpened'), detail: notOpenedWords(opened, ''), icon: 'alert-triangle', status: true, buttons: [ this.dismiss() ] });
+        } else if (isShowing()) {
+            this.show({ text: tr('barNotOpened'), detail: opened ? notOpenedWords(opened, '') : notOpenedWords(), icon: 'alert-triangle', status: true, buttons: [ this.dismiss() ] });
             this.hideAfter(REPORT_SHOWN_MS);
         }
     }

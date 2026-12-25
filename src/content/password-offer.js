@@ -588,7 +588,8 @@ class PasswordOffer extends Autocomplete {
             await this.open(this.input, { chosen: this.chosen });
         } else if (act === 'open') {
             const { input } = this;
-            const opened = await sendMessage('open_keypaste', [ 'open' ]);
+            const { state } = this.offer;
+            const opened = await sendMessage('open_keypaste', [ 'open' ]).catch(() => undefined);
             if (this.input !== input) {
                 return;
             }
@@ -596,7 +597,8 @@ class PasswordOffer extends Autocomplete {
                 this.closeList();
                 return;
             }
-            this.told = notOpenedWords(opened);
+            // Where the password is, or is to be made, stays said beside the reason.
+            this.told = `${tr(state === 'no-way-out' ? 'generatorNoWayOut' : 'generatorInHistory')} ${notOpenedWords(opened)}`;
             this.draw();
             this.updatePosition();
         } else if (act === 'close') {
