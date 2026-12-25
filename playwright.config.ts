@@ -15,8 +15,8 @@ export default defineConfig({
     reporter: 'list',
     use: {
         actionTimeout: 0,
-        // CI runs each test once, so its first failure is the one to record.
-        trace: process.env.CI ? 'retain-on-failure' : 'on-first-retry',
+        // CI runs each test once, so its first failure is the one to record, without the copies of the page, whose making closes keypaste's list.
+        trace: process.env.CI ? { mode: 'retain-on-failure', snapshots: false } : 'on-first-retry',
     },
     projects: [
         {
