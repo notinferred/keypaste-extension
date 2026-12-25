@@ -29,6 +29,14 @@ const showPairing = async function() {
     }
 };
 
+const showPairedElsewhere = async function() {
+    const wasPaired = Boolean(shownPairing);
+    await showPairing();
+    if (shownPairing && !wasPaired) {
+        announce(tr('statePaired'));
+    }
+};
+
 // The sites where the person chose Never for this site in keypaste's bar, each with when and Remove, which offers saving there again.
 const showNeverSites = async function() {
     const sites = await browser.runtime.sendMessage({ action: 'get_never_sites' }) ?? [];
@@ -137,6 +145,13 @@ const unpair = async function() {
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden && !pairingUnderway) {
             showPairing();
+        }
+    });
+
+    // A pairing made in the popup or another window leaves this page in view, so the background's word of it has the page look again.
+    browser.runtime.onMessage.addListener((message, sender) => {
+        if (isFromBackground(sender) && message?.action === 'pairing_ended' && !pairingUnderway) {
+            showPairedElsewhere();
         }
     });
 

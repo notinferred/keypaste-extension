@@ -1032,6 +1032,21 @@ test('Cancel ends the pairing under way whichever page began it, and a second pa
     expect(result).toEqual({ waits: 1, answers: [ 0, 0 ], after: 0, asked: [], keyRing: {} });
 });
 
+test('The word that a pairing ended comes once the pairing can be read', async ({ page }) => {
+    await pairingAsks(page, false);
+    const read = await page.evaluate(async ({ POPUP, OPTIONS }) => {
+        const read = [];
+        browser.runtime.sendMessage = async ({ action }) => action === 'pairing_ended' && read.push(from('get_pairing', OPTIONS));
+        const { code } = await from('begin_pairing', POPUP);
+        const pairing = from('associate', POPUP, [ code ]);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        window.answers.splice(0).forEach(answer => answer({ id: 'Chrome', hash: 'H' }));
+        await pairing;
+        return Promise.all(read);
+    }, { POPUP, OPTIONS });
+    expect(read).toEqual([ expect.objectContaining({ id: 'Chrome' }) ]);
+});
+
 test('A pairing asks only with the code its own page shows, two popups at once among them', async ({ page }) => {
     await pairingAsks(page, false);
     const result = await page.evaluate(async ({ POPUP, OPTIONS }) => {
