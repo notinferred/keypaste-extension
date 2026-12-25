@@ -169,6 +169,12 @@ class SaveBar {
         return Boolean(this.container?.classList.contains('kpxc-bar--visible'));
     }
 
+    // Gives a check that the bar still shows what it shows now: an answer that comes after it was dismissed or replaced changes nothing.
+    whileShowing() {
+        const { firstChild } = this.container;
+        return () => this.isShown() && this.container.firstChild === firstChild;
+    }
+
     // Hides the bar once the person has had it before them this long, however long the page is in the background first.
     hideAfter(ms) {
         clearTimeout(this.hideTimer);
@@ -342,7 +348,7 @@ class SaveBar {
     }
 
     // What stopped keypaste from saving, and what the person can do while the login is still held.
-    showNotSaved(offer, act, state) {
+    showNotSaved(offer, act, state, detail = tr('barNotTaken')) {
         if (Date.now() >= offer.until) {
             this.showExpired(offer);
         } else if ([ 'locked', 'not-running', 'disconnected' ].includes(state)) {
@@ -351,11 +357,20 @@ class SaveBar {
             this.showUnsaved(offer, { text: tr('barNotSavedYet'), detail: tr('loginListNotPaired'), icon: 'alert-triangle',
                 buttons: [ { text: tr('loginListPair'), act: () => sendMessage('open_options'), weight: 'primary' }, this.dismiss() ] });
         } else {
-            this.showUnsaved(offer, { text: tr('barNotSaved'), detail: tr('barNotTaken'), icon: 'alert-triangle', buttons: [
+            this.showUnsaved(offer, { text: tr('barNotSaved'), detail: detail, icon: 'alert-triangle', buttons: [
                 { text: tr('loginListTryAgain'), act: () => this.answer(offer, act), weight: 'primary' },
-                { text: tr('loginListOpenKeypaste'), act: () => sendMessage('open_keypaste', [ 'open' ]) },
+                { text: tr('loginListOpenKeypaste'), act: () => this.openKeypaste(offer, act, state) },
                 this.dismiss(),
             ] });
+        }
+    }
+
+    // Brings keypaste forward for the person to see what stopped it, or says why it did not come, the login still held.
+    async openKeypaste(offer, act, state) {
+        const isShowing = this.whileShowing();
+        const opened = await sendMessage('open_keypaste', [ 'open' ]).catch(() => undefined);
+        if (opened?.state !== 'done' && isShowing()) {
+            this.showNotSaved(offer, act, state, notOpenedWords(opened));
         }
     }
 
@@ -417,11 +432,16 @@ class SaveBar {
     }
 
     async edit(uuid) {
-        if (await sendMessage('open_keypaste', [ 'login', uuid ])) {
-            this.hide();
+        const isShowing = this.whileShowing();
+        const opened = await sendMessage('open_keypaste', [ 'login', uuid ]).catch(() => undefined);
+        if (opened?.state === 'done') {
+            if (isShowing()) {
+                this.hide();
+            }
             sendMessage('notice_dismissed', [ uuid ]);
-        } else {
-            this.report('barNotOpened', false);
+        } else if (isShowing()) {
+            this.show({ text: tr('barNotOpened'), detail: opened ? notOpenedWords(opened, '') : notOpenedWords(), icon: 'alert-triangle', status: true, buttons: [ this.dismiss() ] });
+            this.hideAfter(REPORT_SHOWN_MS);
         }
     }
 

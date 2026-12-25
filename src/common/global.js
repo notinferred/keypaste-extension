@@ -105,6 +105,21 @@ function tr(key, params) {
     return browser.i18n.getMessage(key, params);
 }
 
+// Why keypaste did not open, to be shown as text only: keypaste's own reason, what keeps it from answering, or, with neither, otherwise.
+const notOpenedWords = function(result, otherwise = tr('loginListRefused')) {
+    if (result?.reason) {
+        return tr('keypasteSays', [ result.reason ]);
+    }
+
+    return {
+        locked: tr('loginListKeypasteLocked'),
+        'not-running': tr('loginListNotRunning'),
+        disconnected: tr('errorNotConnected'),
+        'not-answering': tr('loginListNotAnswering'),
+        unpaired: tr('loginListNotPaired'),
+    }[result?.state] ?? otherwise;
+};
+
 const debugLogMessage = function(message, extra) {
     console.debug(`[Debug ${getFileAndLine()}] ${EXTENSION_NAME} - ${message}`);
 

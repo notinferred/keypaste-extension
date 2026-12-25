@@ -228,7 +228,7 @@ class Autocomplete {
         const status = kpxcUI.createElement('div', 'kpxcAutocomplete-status');
         const icon = createIcon(row.icon);
         icon.classList.toggle('kpxcAutocomplete-status__warn', row.icon === 'alert-triangle');
-        status.append(icon, row.vault ? createPrivateText('kpxcAutocomplete-status__label', row.text) : kpxcUI.createElement('span', 'kpxcAutocomplete-status__label', {}, row.text));
+        status.append(icon, row.vault || row.isPrivate ? createPrivateText('kpxcAutocomplete-status__label', row.text) : kpxcUI.createElement('span', 'kpxcAutocomplete-status__label', {}, row.text));
         if (row.button) {
             const button = kpxcUI.createElement('button', 'kpxcAutocomplete-button', { type: 'button' }, row.button);
             status.append(this.answering(button, button, row));

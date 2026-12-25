@@ -224,7 +224,7 @@ test('Logins of one vault leave its name to the strip', async ({ page }) => {
 });
 
 test('With logins in several vaults the popup names each one\'s and offers to unlock a locked one, and a warning comes before the logins', async ({ page }) => {
-    await openPopup(page, { get_status: STATUS({ iframeDetected: true }), open_keypaste: true,
+    await openPopup(page, { get_status: STATUS({ iframeDetected: true }), open_keypaste: { state: 'done' },
         popup_logins: { ...LOGINS([ 'GitHub', 'dana', 'Personal' ], [ 'Shop', 'sam', 'Family' ]), lockedVaults: [ 'Acme' ], warning: 'This page\'s connection is not secure.' } });
     await expect(page.locator('.login-vault')).toHaveText([ 'Personal', 'Family' ]);
     await expect(strip(page)).toHaveText(message('popupUnlocked'));
@@ -451,12 +451,24 @@ test('A keypaste that only asks before it saves is not called out of date', asyn
 });
 
 test('A keypaste that lacks a feature the extension uses is out of date, which the strip says beside Lock and Settings', async ({ page }) => {
-    await openPopup(page, { get_status: STATUS({ features: [ 'fill' ] }), open_keypaste: true });
+    await openPopup(page, { get_status: STATUS({ features: [ 'fill' ] }), open_keypaste: { state: 'done' } });
     await expect(strip(page)).toHaveText(message('popupOutOfDate'));
     await expect(page.locator('#lock-button')).toBeVisible();
     await expect(rows(page)).toHaveCount(2);
     await action(page).click();
     expect(await page.evaluate(() => window.sentMessages.find(m => m.action === 'open_keypaste').args)).toEqual([ 'open', '', 1 ]);
+});
+
+test('Why keypaste did not open is said in the popup in its own words, as text, or in the extension\'s, and the popup stays', async ({ page }) => {
+    const reason = 'an unlock was cancelled a moment ago; ask again later <img src=x>';
+    await openPopup(page, { get_status: STATUS({ features: [ 'fill' ] }), open_keypaste: { state: 'refused', reason } });
+    for (const [ answer, said ] of [ [ undefined, message('keypasteSays', [ reason ]) ], [ { state: 'locked', reason: '' }, message('loginListKeypasteLocked') ], [ null, message('loginListRefused') ] ]) {
+        await page.evaluate(answer => answer !== undefined && (window.answers.open_keypaste = answer), answer);
+        await action(page).click();
+        await expect(page.locator('#problem')).toHaveText(said as string);
+    }
+    await expect(page.locator('#problem img')).toHaveCount(0);
+    expect(await page.evaluate(() => window.closed_)).toBeUndefined();
 });
 
 test('At 200% zoom nothing is clipped: the popup scrolls and its strip stays in view', async ({ page }) => {
@@ -660,7 +672,7 @@ const SAVES = { waiting: { id: 'offer-1', username: 'sam@example.com', offer: 's
 const sentArgs = (page: Page, action: string) => page.evaluate(action => window.sentMessages.filter(m => m.action === action).map(m => m.args), action);
 
 test('The popup shows a login that waits to be saved and one just saved, each with what the person can do', async ({ page }) => {
-    await openPopup(page, { get_status: STATUS(), popup_saves: SAVES, answer_from_popup: { state: 'done' }, undo_login: { state: 'done' }, open_keypaste: false });
+    await openPopup(page, { get_status: STATUS(), popup_saves: SAVES, answer_from_popup: { state: 'done' }, undo_login: { state: 'done' }, open_keypaste: { state: 'refused', reason: '' } });
     const [ waiting, saved ] = [ page.locator('.save').nth(0), page.locator('.save').nth(1) ];
     await expect(waiting).toContainText(message('popupNotSaved'));
     await expect(waiting).toContainText('sam@example.com');

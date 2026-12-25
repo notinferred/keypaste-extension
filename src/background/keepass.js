@@ -59,7 +59,7 @@ keepass.ask = async function(kpAction, tab, messageData, triggerUnlock = false) 
     const request = keepassClient.buildRequest(kpAction, keepassClient.encrypt(messageData, nonce), nonce, keepass.clientID, triggerUnlock);
     const response = await keepassClient.sendNativeMessage(request, false);
     const message = keepassClient.handleResponse(response, keepassClient.incrementedNonce(nonce), tab);
-    return { message, errorCode: response?.errorCode };
+    return { message, errorCode: response?.errorCode, error: response?.error };
 };
 
 // The names of a page's logins: keypaste sends each with an empty password, which never reaches the page. Without askTrust, a
@@ -221,6 +221,21 @@ const refusalOf = function(errorCode) {
     return errorCode === String(kpErrors.ASSOCIATION_FAILED) ? 'unpaired' : 'refused';
 };
 
+// The words every refusal without a reason carries, which tell a person nothing.
+const NO_REASON = 'Action cancelled or denied';
+
+const REASON_LENGTH = 200;
+
+// keypaste's own words for a refusal, on one line and with nothing that could hide or reorder what stands around them; empty when it gave none.
+const reasonOf = function(errorCode, error) {
+    if (Number(errorCode) !== kpErrors.ACTION_CANCELLED_OR_DENIED || typeof error !== 'string' || error === NO_REASON) {
+        return '';
+    }
+
+    const words = [ ...error.replace(/[\p{C}\s]+/gu, ' ').trim() ];
+    return words.length > REASON_LENGTH ? `${words.slice(0, REASON_LENGTH - 1).join('')}…` : words.join('');
+};
+
 // A new password for a page's field, made by keypaste to the field's own rules: passwordrules, minlength, maxlength and pattern. One made to
 // the person's settings (feature generator) is adjustable: keypaste only holds it until useGenerated says it is applied or copied. A locked
 // keypaste asks the person to unlock it only with unlock, their press on Unlock.
@@ -341,16 +356,17 @@ keepass.getTotp = async function(tab, args = []) {
 };
 
 // Brings keypaste forward for what the person pressed: open, unlock with the locked vault's name, or login with the page and uuid of one just
-// saved or filled.
+// saved or filled. Says what came of it, with keypaste's own reason for a refusal where it gave one.
 keepass.openKeypaste = async function(tab, args = []) {
     const [ what, vault = '', login ] = args;
-    if (what === 'login') {
-        const { message } = await keepass.ask(kpActions.OPEN_KEYPASTE, tab, { action: kpActions.OPEN_KEYPASTE, what: what, url: login.url, uuid: login.uuid });
-        return Boolean(message);
+    const request = what === 'login' ? { url: login.url, uuid: login.uuid } : { vault: vault, url: '' };
+    try {
+        const { message, errorCode, error } = await keepass.ask(kpActions.OPEN_KEYPASTE, tab, { action: kpActions.OPEN_KEYPASTE, what: what, ...request });
+        return message ? { state: 'done' } : { state: refusalOf(errorCode), reason: reasonOf(errorCode, error) };
+    } catch (err) {
+        logError(`openKeypaste failed: ${err}`);
+        return { state: 'disconnected', reason: '' };
     }
-
-    const { message } = await keepass.ask(kpActions.OPEN_KEYPASTE, tab, { action: kpActions.OPEN_KEYPASTE, what: what, vault: vault, url: '' });
-    return Boolean(message);
 };
 
 // keypaste's six digits for an identification key: the first four bytes of its SHA-256, big-endian, modulo a million.

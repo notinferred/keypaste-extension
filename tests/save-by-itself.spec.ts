@@ -383,6 +383,59 @@ test('A sign-up while keypaste can\'t be reached is held, and Try again offers i
     await says(r, 'barSaved');
 });
 
+// Edit after a save, and Open keypaste beside a login that could not be saved: each answered only once answerNow runs.
+const ASKS_TO_OPEN = {
+    Edit: async (context: BrowserContext) => {
+        const r = await run(context, FORM);
+        await says(r, 'barSaved');
+        return { r, button: 'barEdit', says: 'barNotOpened' };
+    },
+    'Open keypaste': async (context: BrowserContext) => {
+        const r = await begin(context, FORM);
+        await r.bg.evaluate(() => (keepass.writeLogin = async () => ({ state: 'refused' })));
+        await send(r);
+        await says(r, 'barSaveTitle');
+        await r.answer(message('barSave'));
+        await says(r, 'barNotTaken');
+        return { r, button: 'loginListOpenKeypaste', says: 'barNotSaved' };
+    },
+};
+for (const [ what, reach ] of Object.entries(ASKS_TO_OPEN)) {
+    for (const then of [ 'was dismissed', 'shows another login' ]) {
+        test(`A refusal that comes late to ${what} leaves alone a bar that ${then}`, async ({ context }) => {
+            const { r, button } = await reach(context);
+            await r.bg.evaluate(() => (keepass.openKeypaste = () => new Promise(resolve => (window.answerNow = () => resolve({ state: 'refused', reason: 'too late' })))));
+            await r.answer(message(button));
+            await r.bg.waitForFunction(() => Boolean(window.answerNow));
+            if (then === 'was dismissed') {
+                await r.answer(message('notificationDismiss'));
+                await expect(bar(r)).toHaveCount(0);
+            } else {
+                await r.tab.evaluate(() => kpxcSaveBar.offerSave({ id: 'newer', until: Date.now() + 60000, state: 'unlocked', offer: 'save', kind: 'new', site: 'site.test', username: 'robin', count: 0 }));
+            }
+            await r.bg.evaluate(() => window.answerNow());
+            await r.tab.waitForTimeout(500);
+            if (then === 'was dismissed') {
+                await expect(bar(r)).toHaveCount(0);
+            } else {
+                await says(r, 'barSaveTitle');
+                await names(r, 'robin');
+            }
+        });
+    }
+
+    test(`${what} says that keypaste didn't answer when the extension's background has gone`, async ({ context }) => {
+        const { r, button, says: title } = await reach(context);
+        await r.tab.evaluate(() => {
+            const send = browser.runtime.sendMessage;
+            browser.runtime.sendMessage = m => m.action === 'open_keypaste' ? Promise.reject(new Error('gone')) : send(m);
+        });
+        await r.answer(message(button));
+        await says(r, title);
+        await says(r, 'loginListRefused');
+    });
+}
+
 test('A login keypaste could not write is kept, said so, and Try again saves it', async ({ context }) => {
     const r = await begin(context, FORM);
     await r.bg.evaluate(() => {
@@ -393,6 +446,12 @@ test('A login keypaste could not write is kept, said so, and Try again saves it'
     await says(r, 'barSaveTitle');
     await r.answer(message('barSave'));
     await says(r, 'barNotTaken');
+    expect(await r.held()).toBe(true);
+    const reason = 'an unlock was cancelled a moment ago <img src=x>';
+    await r.bg.evaluate(reason => (keepass.openKeypaste = async () => ({ state: 'refused', reason })), reason);
+    await r.answer(message('loginListOpenKeypaste'));
+    await expect(bar(r)).toContainText(message('keypasteSays', [ reason ]));
+    await expect(bar(r).locator('img')).toHaveCount(0);
     expect(await r.held()).toBe(true);
     await r.bg.evaluate(() => (keepass.writeLogin = window.write));
     await r.answer(message('loginListTryAgain'));

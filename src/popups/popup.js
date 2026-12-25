@@ -221,10 +221,11 @@ const showSaves = async function(problem = '') {
         await refreshStatus();
     };
     const edit = async () => {
-        if (await ask('open_keypaste', [ 'login', saved.uuid ]).catch(() => false)) {
+        const opened = await ask('open_keypaste', [ 'login', saved.uuid ]).catch(() => undefined);
+        if (opened?.state === 'done') {
             window.close();
         } else {
-            await showSaves(tr('barNotOpened'));
+            await showSaves(notOpenedWords(opened, tr('barNotOpened')));
         }
     };
 
@@ -456,10 +457,11 @@ const cancelWaiting = async function() {
 };
 
 const openKeypaste = async function(what, vault = '') {
-    if (await ask('open_keypaste', [ what, vault, popup.tab?.id ])) {
+    const opened = await ask('open_keypaste', [ what, vault, popup.tab?.id ]).catch(() => undefined);
+    if (opened?.state === 'done') {
         window.close();
     } else {
-        $('#problem').textContent = tr('loginListRefused');
+        $('#problem').textContent = notOpenedWords(opened);
     }
 };
 

@@ -69,6 +69,10 @@
     "barNotNow": {
         "message": "Not now"
     },
+    "keypasteSays": {
+        "message": "keypaste says: $1",
+        "description": "$1 is the reason keypaste gave, in its own words, such as: an unlock for a browser was cancelled a moment ago; ask again later"
+    },
     "barNotOpened": {
         "message": "keypaste didn't open the login"
     },
