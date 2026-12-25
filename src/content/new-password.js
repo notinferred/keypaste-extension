@@ -340,11 +340,13 @@ const GROUP_WORDS = /\b(company|business|employer|agency|workspaces?|teams?|tena
 const isAddress = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
 // Whether the person reads that a field is for a group's name. An email field is their own whatever it is called, as "School email" is.
+// What a label adds in brackets says nothing of it, nor does a hint beside a label that asks for a username.
 const isGroupsField = function(input) {
     const labels = kpxcCodeFields.labelsOf(input);
     const takesEmail = input.getLowerCaseAttribute('type') === 'email' || autocompleteOf(input).split(/\s+/).includes('email') || isAddress(input.value)
         || labels.some(text => /\be-?mail/i.test(text));
-    return !takesEmail && labels.some(text => GROUP_WORDS.test(text));
+    const asked = labels.map(text => text.replace(/[(（].*/s, ''));
+    return !takesEmail && asked.some(text => GROUP_WORDS.test(text)) && !asked.some(text => LEADS_WITH_USERNAME.test(text) && !GROUP_WORDS.test(text));
 };
 
 // Whether a field says it takes the login's username: by its autocomplete or its label, never by the name the page's code alone gives it.
