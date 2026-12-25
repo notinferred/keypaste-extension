@@ -468,7 +468,7 @@ keepass.associate = async function(tab, [ code ] = [], sender) {
             keepass.associated.value = true;
             keepass.associated.hash = response.hash || 0;
 
-            browserAction.showDefault(tab);
+            keepass.updateToolbar();
             return AssociatedAction.NEW_ASSOCIATION;
         }
 

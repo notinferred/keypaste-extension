@@ -65,6 +65,7 @@ kpxcEvent.lookUpStatus = async function(tab, args) {
 
 kpxcEvent.onReconnect = async function(tab) {
     const configured = await keepass.reconnect(tab);
+    keepass.updateToolbar();
     if (configured) {
         browser.tabs.sendMessage(tab?.id, {
             action: 'redetect_fields'

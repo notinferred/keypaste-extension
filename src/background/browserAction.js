@@ -15,7 +15,7 @@ browserAction.useScheme = async function(_tab, [ dark ] = []) {
     if (browserAction.ink !== ink) {
         browserAction.ink = ink;
         await browser.storage.local.set({ toolbarInk: ink });
-        await browserAction.showDefault();
+        await keepass.updateToolbar();
     }
 };
 

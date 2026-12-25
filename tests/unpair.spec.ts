@@ -495,3 +495,38 @@ test('A lock takes each tab\'s count of logins off the toolbar, and a tab closed
     await expect.poll(() => page.evaluate(() => [ window.toolbar[9], window.counts[9] ])).toEqual([ LOCKED, '' ]);
     expect(errors).toEqual([]);
 });
+
+test('Pairing takes the unpaired mark off the tab of each window', async ({ page }) => {
+    await startBackground(page, { paired: false, toolbar: true });
+    await expect.poll(() => toolbar(page)).toEqual({ 7: UNPAIRED, 8: UNPAIRED });
+    await page.evaluate(async (OWN) => {
+        const { code } = await window.ask('begin_pairing', OWN);
+        await window.ask('associate', OWN, [ code ]);
+    }, OWN);
+    await expect.poll(() => toolbar(page)).toEqual({ 7: PLAIN, 8: PLAIN });
+});
+
+test('Try again shows on the tab of each window that keypaste is back', async ({ page }) => {
+    await startBackground(page, { toolbar: true });
+    await expect.poll(() => toolbar(page)).toEqual({ 7: PLAIN, 8: PLAIN });
+    await page.evaluate(() => {
+        const { connectNative } = browser.runtime;
+        window.bringBack = () => (browser.runtime.connectNative = connectNative);
+        browser.runtime.connectNative = () => { throw new Error('No such host'); };
+        window.port.exit();
+    });
+    await expect.poll(() => toolbar(page)).toEqual({ 7: DISCONNECTED, 8: DISCONNECTED });
+    await page.evaluate((SITE) => {
+        window.bringBack();
+        return window.ask('reconnect', SITE);
+    }, SITE);
+    await expect.poll(() => toolbar(page)).toEqual({ 7: PLAIN, 8: PLAIN });
+});
+
+test('A change between the browser\'s light and dark scheme redraws the tab of each window', async ({ page }) => {
+    await startBackground(page, { toolbar: true });
+    await expect.poll(() => toolbar(page)).toEqual({ 7: PLAIN, 8: PLAIN });
+    await page.evaluate((SITE) => window.ask('color_scheme', SITE, [ true ]), SITE);
+    const light = `/icons/toolbar-light${PLAIN}`;
+    await expect.poll(() => toolbar(page)).toEqual({ 7: light, 8: light });
+});

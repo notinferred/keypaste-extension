@@ -1093,7 +1093,10 @@ test('The toolbar\'s ink follows the scheme a page reports and is kept for the n
             browser: { action: { setIcon: ({ path }) => icons.push(path[16]), setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
                 storage: { local: { get: async (d) => ({ ...d, ...stored }), set: async (items) => Object.assign(stored, items) } } } });
     });
-    await page.evaluate(() => Object.assign(window, { page: { isWaiting: () => false, hasUnseenSave: () => false } }));
+    await page.evaluate(() => {
+        Object.assign(window, { page: { isWaiting: () => false, hasUnseenSave: () => false } });
+        keepass.updateToolbar = () => browserAction.showDefault();
+    });
     await page.addScriptTag({ path: 'src/background/browserAction.js' });
     const shown = await page.evaluate(async () => {
         await browserAction.restoreInk();
