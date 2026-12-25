@@ -1376,3 +1376,45 @@ test('A login pressed to be saved is asked about where keypaste has its username
     expect(await pressed(TAB.url)).toEqual({ offered: 'not-running', answer: 'ask', asks: 'update', written: 0, held: true });
     expect(await pressed('https://www.example.com/')).toEqual({ offered: 'not-running', answer: 'refused', asks: undefined, written: 0, held: true });
 });
+
+for (const answer of [ 'not-now', 'never' ]) {
+    test(`The answer ${answer} drops a login whose save waits for the unlock`, async ({ page }) => {
+        const result = await page.evaluate(async ({ TAB, SENDER, answer }) => {
+            const written = [];
+            keepass.writeLogin = async (_tab, args) => (written.push(args), { state: 'done', written: 'saved', uuid: 'uuid-2' });
+            keepass.listLogins = async () => window.unlocked ? { state: 'unlocked', site: 'example.com', entries: [] } : { state: 'locked' };
+            page.unlockForTab = () => new Promise(resolve => (window.unlockNow = resolve));
+            await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', submitUrl: '' } ], SENDER);
+            const { id } = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+            const saving = page.answerSaveOffer(TAB, [ id, 'save' ]);
+            const answered = await page.answerSaveOffer(TAB, [ id, answer ], SENDER);
+            window.unlocked = true;
+            window.unlockNow();
+            const { state } = await saving;
+            return { answered: answered.state, state, written, never: (await page.getNeverSites()).map(({ site }) => site) };
+        }, { TAB, SENDER, answer });
+        expect(result).toEqual({ answered: 'done', state: 'refused', written: [], never: answer === 'never' ? [ 'example.com' ] : [] });
+    });
+}
+
+test('Save pressed on an older offer is asked about where keypaste has meanwhile been found to have the username', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const written = [];
+        let unlocks = 0;
+        browser.tabs.get = async () => ({ id: TAB.id, url: TAB.url });
+        keepass.writeLogin = async (_tab, args) => (written.push(args), { state: 'done', written: 'saved', uuid: 'uuid-2' });
+        keepass.listLogins = async (_tab, args) => {
+            unlocks += args[3]?.unlock ? 1 : 0;
+            return window.unlocked ? { state: 'unlocked', site: 'example.com', entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ] } : { state: 'locked' };
+        };
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', submitUrl: '' } ], SENDER);
+        const old = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+        // Unlocked elsewhere, and the page asked again.
+        window.unlocked = true;
+        page.forgetSiteNames();
+        const now = await page.takeSaveOffer(TAB, [ { stayed: true, again: true } ], SENDER);
+        const answer = await page.answerSaveOffer(TAB, [ old.id, 'save' ]);
+        return { old: old.offer, now: now.offer, answer: answer.state, asks: answer.offer?.offer, written, unlocks, held: page.submittedLogins.has(TAB.id) };
+    }, { TAB, SENDER });
+    expect(result).toEqual({ old: 'save', now: 'update', answer: 'ask', asks: 'update', written: [], unlocks: 0, held: true });
+});

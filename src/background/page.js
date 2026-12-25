@@ -847,7 +847,8 @@ const saveOfferFor = function(submitted, answer) {
 page.answerSaveOffer = async function(tab, args = [], sender) {
     const [ id, answer ] = args;
     const submitted = page.heldLogin(tab?.id);
-    if (!submitted || submitted.id !== id || submitted.writing) {
+    // A write may wait on an unlock, and the person may still say no meanwhile.
+    if (!submitted || submitted.id !== id || (submitted.writing && ![ 'not-now', 'never' ].includes(answer))) {
         return { state: 'refused' };
     }
 
@@ -903,15 +904,18 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
     return result;
 };
 
-// For a new login offered while keypaste could not say whether it has its username: opens or unlocks keypaste and looks. Gives what stops
-// the save, with the offer to ask the person about where keypaste has that username, and nothing when it may be saved.
+// Looks whether a login pressed to be saved is still new, opening or unlocking a keypaste that could not say so when it was offered. Gives
+// what stops the save, with the offer to ask the person about where keypaste has that username, and nothing when it may be saved.
 page.checkUsername = async function(tab, submitted, sender) {
-    if (submitted.names?.state === 'unlocked') {
+    const isLookedUp = submitted.names?.state === 'unlocked';
+    if (isLookedUp && submitted.offer === 'save') {
         return undefined;
     }
 
     submitted.pressed = true;
-    await page.unlockForTab({ id: tab.id });
+    if (!isLookedUp) {
+        await page.unlockForTab({ id: tab.id });
+    }
     const offer = await page.offerHeld(tab, submitted);
     if (offer?.state !== 'unlocked') {
         return { state: offer?.state ?? 'refused' };

@@ -347,6 +347,24 @@ for (const [ logins, then ] of [ [ [], 'saves it' ], [ [ 'dana' ], 'asks first, 
     });
 }
 
+test('Not now on the page\'s bar drops the login while Save in the popup waits for the unlock', async ({ context }) => {
+    const r = await run(context, SIGN_UP, {}, { state: 'not-running' });
+    await says(r, 'barOpenToSave');
+    await opens(r);
+    await r.bg.evaluate(async () => {
+        const unlock = page.unlockForTab;
+        page.unlockForTab = () => new Promise(resolve => (window.unlockNow = () => resolve(unlock())));
+        const popup = { url: browser.runtime.getURL('popups/popup.html') };
+        browser.tabs.get = async (id) => ({ id, url: 'https://site.test/welcome' });
+        const { waiting } = await page.popupSaves({}, [ 7 ], popup);
+        window.saving = page.answerFromPopup({}, [ 7, waiting.id, 'save' ], popup);
+    });
+    await r.answer(message('barNotNow'));
+    await expect.poll(() => r.held()).toBe(false);
+    await r.bg.evaluate(async () => (window.unlockNow(), await window.saving));
+    expect(await written(r)).toEqual([]);
+});
+
 test('A sign-up while keypaste can\'t be reached is held, and Try again offers it once keypaste runs', async ({ context }) => {
     const r = await run(context, SIGN_UP, {}, { state: 'disconnected' });
     await says(r, 'barNotSavedYet');
