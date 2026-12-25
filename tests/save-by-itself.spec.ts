@@ -1,5 +1,5 @@
 import { test, expect, BrowserContext, Page } from '@playwright/test';
-import { loadSite, message, sentWith, settle } from './extension-stub';
+import { loadSite, message, pressWhole, sentWith, settle } from './extension-stub';
 import { F, Keypaste, signIn, Site, start } from './save-offers-harness';
 
 const HOME = 'https://site.test';
@@ -654,6 +654,17 @@ for (const [ state, logins, then ] of [ [ 'locked', [], 'barSaveTitle' ], [ 'dis
     });
 }
 
+test('A press the page was given whole is made once, and one it was given only the end of is made again', async ({ page }) => {
+    await loadSite(page, '<button id="next" type="button" onclick="window.clicks = (window.clicks ?? 0) + 1">Next</button>');
+    const button = page.locator('#next');
+    let presses = 0;
+    await pressWhole(page, { click: async () => (presses++, button.click()) });
+    expect([ presses, await page.evaluate(() => window.clicks) ]).toEqual([ 1, 1 ]);
+
+    await pressWhole(page, { click: async () => (presses++ === 1 ? page.mouse.up() : button.click()) });
+    expect([ presses, await page.evaluate(() => window.clicks) ]).toEqual([ 3, 2 ]);
+});
+
 const PASSWORD_PAGE = (shows = '') => `<form action="/welcome">${shows}${SECOND}</form>`;
 const OTHER_NAMES = {
     'does not name it': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE() ],
@@ -671,7 +682,7 @@ for (const [ what, [ first, second ] ] of Object.entries(OTHER_NAMES)) {
     test(`A password page that ${what} leaves the username of the step before to be asked about`, async ({ context }) => {
         const r = await begin(context, first, { [`${HOME}/password`]: { body: second } });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         if (second) {
             await r.tab.waitForURL('**/password*');
         }
