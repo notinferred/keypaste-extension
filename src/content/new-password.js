@@ -324,13 +324,70 @@ kpxcNewPassword.isNewPasswordField = function(field) {
     return form.kind !== 'login' && (field === form.newField || field === form.confirmField);
 };
 
-// The username a form sends with its password: the last visible field before the password that may take one; with none visible as
-// the form is sent, the last the person saw.
+// A label that asks for the login's username, where a login or a handle must be all it asks for, and the name a page's code gives such a field.
+const LABELLED_USERNAME = /\buser ?name\b|^\W*((your|choose|pick|enter|create|an?|the|new) )*(log ?in|handle)( (name|id))?\W*$/i;
+const NAMED_USERNAME = /\buser ?name\d*\b|\b(log ?in|(user ?)?handle)( ?name)?\d*\W*$/i;
+const LEADS_WITH_USERNAME = /^\W*(your |choose an? )?user ?name\b/i;
+// Words of a person's own name, and of another person's or another site's username.
+const PERSON_WORDS = /\b(display|full|first|last|middle|given|family|real|sur) ?(name)?\b|^\W*(your )?name\W*$/i;
+const NICKNAME = /\bnick ?name\b/i;
+const OTHERS_WORDS = /\b(github|gitlab|twitter|discord|instagram|telegram|facebook|linkedin|steam|skype|slack|reddit|tiktok|youtube|twitch|mastodon|refer\w*|invit\w*|friend\w*|sponsor\w*)\b/i;
+
+// The name a page's code gives a field. Rails names the field of a person's own name user[name] with the id user_name, so where a name has
+// brackets only what they hold last counts.
+const codeNamesOf = function(input) {
+    const inBrackets = /\[([^[\]]+)\]$/.exec(input.name)?.[1];
+    return kpxcCodeFields.namesOf(inBrackets ? { name: inBrackets } : input);
+};
+
+// Whether a field says it takes the login's username: by its autocomplete, its label or the name the page's code gives it.
+const saysUsername = function(input) {
+    const labels = kpxcCodeFields.labelsOf(input);
+    const names = codeNamesOf(input);
+    const anySays = (words) => [ ...labels, ...names ].some(text => words.test(text));
+    if (autocompleteOf(input).split(/\s+/).includes('username')) {
+        return true;
+    }
+
+    return !anySays(OTHERS_WORDS) && (labels.some(text => LEADS_WITH_USERNAME.test(text)) || !anySays(PERSON_WORDS))
+        && (labels.some(text => LABELLED_USERNAME.test(text)) || names.some(text => NAMED_USERNAME.test(text)));
+};
+
+// Whether a field says it takes a person's own name, which signs no one in.
+const saysPersonName = (input) => [ ...kpxcCodeFields.labelsOf(input), ...codeNamesOf(input) ].some(text => PERSON_WORDS.test(text) || NICKNAME.test(text));
+
+const isAddress = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+const isEmailField = (input) => input.getLowerCaseAttribute('type') === 'email' || autocompleteOf(input).split(/\s+/).includes('email');
+
+// The fields before a password that may take a name with it: those on screen, or as the form is sent and none is, those the person saw. nearest
+// is the last of them; filled, those with a value past any other login's password, with what the person has scrolled away since.
+const namesBefore = function(passwordField, sent) {
+    const before = !passwordField ? [] : kpxcForm.inputsOf(passwordField.form ?? document)
+        .filter(input => input.compareDocumentPosition(passwordField) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const candidates = before.filter(isNameField);
+    const shown = candidates.filter(kpxcForm.isShown);
+    const seen = sent ? candidates.filter(kpxcForm.wasSeen) : [];
+    const inUse = shown.length > 0 ? candidates.filter(input => shown.includes(input) || (seen.includes(input) && kpxcForm.isScrolledAway(input))) : seen;
+    const ownFrom = before.findLastIndex(isPasswordLike) + 1;
+    return { nearest: (shown.length > 0 ? shown : seen).at(-1), filled: inUse.filter(input => input.value && before.indexOf(input) >= ownFrom) };
+};
+
+/**
+ * The username a form sends with its password: the field that says it takes one, an email's own field only with no other such; else the name
+ * field nearest the password, or the email's where the nearest says it takes a person's own name.
+ */
 kpxcNewPassword.usernameFor = function(passwordField, { sent = false } = {}) {
-    const scope = passwordField?.form ?? document;
-    const candidates = !passwordField ? [] : kpxcForm.inputsOf(scope)
-        .filter(input => input.compareDocumentPosition(passwordField) & Node.DOCUMENT_POSITION_FOLLOWING && isNameField(input));
-    return candidates.filter(kpxcForm.isShown).at(-1) ?? (sent ? candidates.filter(kpxcForm.wasSeen).at(-1) : undefined);
+    const { nearest, filled } = namesBefore(passwordField, sent);
+    const saying = filled.filter(saysUsername);
+    const email = nearest && saysPersonName(nearest) ? filled.filter(isEmailField).at(-1) : undefined;
+    return saying.filter(input => !isEmailField(input)).at(-1) ?? saying.at(-1) ?? email ?? nearest;
+};
+
+// The one email address the person typed beside the username a sign-up sends, or none when that is one itself or they typed several.
+kpxcNewPassword.emailBeside = function(passwordField, username) {
+    const addresses = new Set(namesBefore(passwordField, true).filled
+        .filter(input => input !== username && kpxcForm.namesGiven.has(input) && kpxcForm.isNameKept(input) && isAddress(input.value)).map(input => input.value.trim()));
+    return addresses.size === 1 && !isAddress(username?.value ?? '') ? [ ...addresses ][0] : '';
 };
 
 // The rules a page states for a new password, which keypaste generates to: passwordrules, minlength, maxlength and pattern. What the

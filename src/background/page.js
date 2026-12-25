@@ -447,6 +447,7 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
     const typed = page.typedNames.get(tab.id);
     const step = typed && Date.now() - typed.at <= SUBMITTED_LOGIN_MS && page.isSameSite(url, typed.url) ? typed : undefined;
     const names = username || !step || isStepNamed(sent, step) ? [] : namesAskedAbout(sent.above, step);
+    const stepEmail = sent.kind === 'new' && username && step?.username.includes('@') && !username.includes('@') ? step.username : '';
     const submitted = {
         id: crypto.randomUUID(),
         url: url,
@@ -457,6 +458,8 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         // Whether the username is the person's: typed or filled by keypaste in sight, or in the step before and the one address the page
         // names, which foundName gives.
         nameGiven: sent.foundName === undefined || isStepNamed(sent, step) && [ '', sent.foundName ].includes(username.toLowerCase()),
+        // The email typed beside a sign-up's username, or in the step before. keypaste has no place for it yet, so it is only held.
+        email: String(sent.email ?? stepEmail),
         password: String(sent.password),
         kind: sent.kind,
         signs: Array.isArray(sent.signs) ? sent.signs.map(String) : [],
