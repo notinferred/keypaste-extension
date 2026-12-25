@@ -246,6 +246,30 @@ test('A click in a field after keypaste was unlocked in its own window opens the
     await expect.poll(() => wordsIn(list(page))).toContain('dana');
 });
 
+test('The list a first click after an unlock opened stays through the late news of that unlock, and a lock closes it', async ({ context, page }) => {
+    const bg = await context.newPage();
+    await background(bg, page);
+    await site(page, bg);
+    // The news reaches the page only after the click's own answer, as on a busy computer.
+    await bg.evaluate(() => {
+        const send = keepass.updateDatabaseHashToContent;
+        keepass.updateDatabaseHashToContent = async () => {
+            await new Promise(resolve => setTimeout(resolve, 400));
+            await send();
+            window.told = (window.told ?? 0) + 1;
+        };
+        unlockApp();
+    });
+    await page.locator('#username').click();
+    await expect.poll(() => wordsIn(list(page))).toContain('dana');
+    await expect.poll(() => bg.evaluate(() => window.told ?? 0)).toBeGreaterThan(0);
+    await page.waitForTimeout(200);
+    expect(await wordsIn(list(page))).toContain('dana');
+
+    await bg.evaluate(() => lockApp());
+    await expect(list(page)).toHaveCount(0);
+});
+
 for (const delay of [ 0, 10, 25, 60 ]) {
     test(`A lock ${delay} ms after the unlock's answer leaves no list open`, async ({ context, page }) => {
         const bg = await context.newPage();

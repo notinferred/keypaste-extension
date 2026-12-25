@@ -196,11 +196,15 @@ class CredentialAutocomplete extends Autocomplete {
         this.updatePosition();
     }
 
-    // Whether the list that asked for an unlock stays through news of keypaste: through the unlock's, and, while it still waits, through
-    // a check that could not tell. A lock closes it.
+    // Whether the open list stays through news of keypaste: through an unlock's when it asked for that unlock or already shows an unlocked
+    // keypaste's answer, since the news can come after it, and, while it still waits, through a check that could not tell. A lock closes it.
     outlives(news) {
-        return this.isOpen() && this.unlockAsked === true
-            && (news === DatabaseNews.UNLOCKED || news === DatabaseNews.UNKNOWN && [ 'unlocking', 'opening' ].includes(this.answer.state));
+        if (!this.isOpen()) {
+            return false;
+        }
+
+        return news === DatabaseNews.UNLOCKED ? this.unlockAsked === true || this.answer.state === 'unlocked'
+            : news === DatabaseNews.UNKNOWN && this.unlockAsked === true && [ 'unlocking', 'opening' ].includes(this.answer.state);
     }
 
     rows() {
