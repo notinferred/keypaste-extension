@@ -93,7 +93,7 @@ export const loadSite = async (page: Page, body: string, answers: Record<string,
     const browser = page.context().browser()?.browserType().name() === 'firefox' ? 'firefox' : 'chromium';
     // Those that load before the page's own scripts do so here too.
     const first = scriptsAt(true, browser).map(script => `<script src="${extension}${script}"></script>`).join('');
-    await page.route('https://site.test/**', route => route.fulfill({ contentType: 'text/html',
+    await page.route('https://site.test/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8',
         body: `<!doctype html><html><head>${first}<title>Site</title></head><body style="margin:0;padding:24px">${body}</body></html>` }));
     await stubExtension(page, { load_settings: SETTINGS, get_status: { keypasteAvailable: true }, is_connected: true, is_iframe_allowed: true,
         password_get_filled: false, ...answers }, {}, extension);

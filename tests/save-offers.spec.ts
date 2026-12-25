@@ -763,7 +763,7 @@ test('An ordinary sign-up with a second name typed in it is sent, on screen, scr
     const display = `<input id="display" name="display" ${F}>`;
     const email = `<input id="email" name="email" type="email" ${F}>`;
     const gap = '<div style="height:900px"></div>';
-    for (const [ html, username ] of [ [ `${display}${email}`, 'dana@site.test' ], [ `${email}${display}`, 'dana@site.test' ], [ `${display}${gap}${email}`, 'dana@site.test' ], [ `${display}${email}${gap}`, 'dana@site.test' ] ]) {
+    for (const [ html, username ] of [ [ `${display}${email}`, 'dana@site.test' ], [ `${email}${display}`, 'Dana' ], [ `${display}${gap}${email}`, 'dana@site.test' ], [ `${display}${email}${gap}`, 'dana@site.test' ] ]) {
         for (const disabling of [ false, true ]) {
             await loadSite(page, inForm(`${html}${JOIN_PASSWORDS}<button id="go">Create account</button>`));
             await fillAll(page, { display: 'Dana', email: 'dana@site.test', p2: 'made-up-1', p3: 'made-up-1' });
@@ -947,8 +947,9 @@ const NEW = `<input id="new" type="password" autocomplete="new-password" ${F}>`;
 const labelled = (label: string, attributes = '') => `<label>${label} <input id="other" ${attributes} ${F}></label>`;
 for (const [ what, field ] of Object.entries({
     'marked as the username': labelled('Nom public', 'autocomplete="username"'), 'labelled User name': labelled('User name'), 'labelled Choose a username': labelled('Choose a username (3 to 20 letters)'),
-    'labelled Login': labelled('Login'), 'labelled Handle': labelled('Your handle:'), 'named userName': labelled('Benutzername', 'name="userName"'), 'named signup_username': labelled('', 'name="signup_username"'),
-    'named user[login]': labelled('ログイン', 'name="user[login]"'), 'labelled Nickname but named username': labelled('Nickname', 'name="username"'),
+    'labelled Login': labelled('Login'), 'labelled Handle': labelled('Your handle:'), 'with the placeholder Username': labelled('', 'placeholder="Username"'), 'read out as Username': labelled('', 'aria-label="Username"'),
+    ...Object.fromEntries([ 'Benutzername', 'Nombre de usuario', 'Nom d’utilisateur', 'Identifiant *', 'Nome utente', 'Nome de usuário', 'Gebruikersnaam (verplicht)', 'Nazwa użytkownika', 'Användarnamn', 'Brugernavn', 'Brukernavn',
+        'Имя пользователя', 'Логин:', 'Kullanıcı adı', 'ユーザー名', 'ログイン', 'ユーザーID', '사용자 이름', '아이디', '用户名', '使用者名稱' ].map(label => [ `labelled ${label}`, labelled(label) ])),
 })) {
     test(`Above the email, a field ${what} is the username`, async ({ page }) => {
         await loadSite(page, signUp(`${field}${EMAIL}${NEW}`));
@@ -956,29 +957,72 @@ for (const [ what, field ] of Object.entries({
     });
 }
 
-for (const [ what, field ] of Object.entries({
-    'Display name': labelled('Display name'), 'Full name': labelled('Full name'), 'First name': labelled('First name', 'name="firstName"'), 'Last name': labelled('Last name', 'name="login_last_name"'),
-    'Nickname': labelled('Nickname'), 'Name, as Rails names it': labelled('Name', 'name="user[name]"').replace('id="other"', 'id="user_name"'), 'Nom, as Rails names it': labelled('Nom', 'name="user[name]"').replace('id="other"', 'id="user_name"'), 'Display name, though named username': labelled('Display name', 'name="username"'),
-})) {
-    for (const side of [ 'above', 'below' ]) {
-        test(`${side === 'above' ? 'Above' : 'Below'} the email, a field for ${what} does not take its place as the username`, async ({ page }) => {
-            await loadSite(page, signUp(side === 'above' ? `${field}${EMAIL}${NEW}` : `${EMAIL}${field}${NEW}`));
-            expect(await signUpWith(page, { [field.includes('id="user_name"') ? 'user_name' : 'other']: 'Dana', email: 'dana@site.test', new: 'made-up-1' })).toEqual([ { username: 'dana@site.test' } ]);
-        });
-    }
-}
-
-for (const [ what, field ] of Object.entries({
-    'another site\'s username': labelled('Twitter username', 'name="twitter_username"'), 'who invited them': labelled('Username of the friend who invited you', 'name="referrer"'),
-    'a login that is not all it asks for': labelled('We never show your login to anyone'), 'words of another language': labelled('Benutzername'),
-})) {
-    test(`A field that asks for ${what} says nothing of the username, so the one nearest the password stays it`, async ({ page }) => {
-        await loadSite(page, signUp(`${field}${EMAIL}${NEW}`));
-        expect(await signUpWith(page, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' })).toEqual([ { username: 'dana@site.test' } ]);
-        await loadSite(page, signUp(`${EMAIL}${field}${NEW}`));
-        expect((await signUpWith(page, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' })).map(login => login.username)).toEqual([ 'dana' ]);
+// Above the email none of these takes its place, whatever the page's code calls them. Below it, an address comes before what is labelled as a
+// person's own name, a group's name never counts, and the rest stay the username as the last name field.
+const CODED = 'name="username"';
+for (const [ what, attributes, below ] of [
+    ...[ 'Name', 'Full name', 'First name', 'Last name', 'Display name', 'Nickname', 'Name (optional)', 'Name (required)', 'Enter your name', 'What\'s your name?', 'Contact person', 'Nom', 'Nombre completo', 'Imię i nazwisko', 'お名前', 'Ihr Name', '' ]
+        .map(label => [ label, CODED, [ 'Name', 'Full name', 'First name', 'Last name', 'Display name', 'Nickname' ].includes(label) ? 'dana@site.test' : 'Dana' ]),
+    [ 'Name', 'name="user[name]"', 'dana@site.test' ],
+    ...[ 'Company username', 'Company name', 'Organization account name', 'Store name', 'Parent\'s username', 'Team handle' ].map(label => [ label, CODED, 'dana@site.test' ]),
+    [ 'Username', 'name="workspace_handle"', 'dana@site.test' ], [ 'Username', 'name="shop_handle" autocomplete="username"', 'dana@site.test' ], [ 'Handle', 'name="organization[login]"', 'dana@site.test' ],
+    [ 'Twitter username', 'name="twitter_username"', 'Dana' ], [ 'Username of the friend who invited you', 'name="referrer"', 'Dana' ], [ 'We never show your login to anyone', '', 'Dana' ],
+]) {
+    test(`A field labelled ${what || 'nothing'}, with ${attributes || 'no name'}, does not take the email's place as the username`, async ({ page }) => {
+        for (const [ html, expected ] of [ [ `${labelled(what, attributes)}${EMAIL}${NEW}`, 'dana@site.test' ], [ `${EMAIL}${labelled(what, attributes)}${NEW}`, below ] ]) {
+            await loadSite(page, signUp(html));
+            expect((await signUpWith(page, { other: 'Dana', email: 'dana@site.test', new: 'made-up-1' })).map(login => login.username)).toEqual([ expected ]);
+        }
     });
 }
+
+// Sign-ups with the labels and names their sites give the fields, in their order.
+const typedIn = (label: string, name: string, id: string) => `<label>${label} <input id="${id}" name="${name}" ${F}></label>`;
+for (const [ site, html, username ] of [
+    [ 'GitLab', `${typedIn('First name', 'new_user[first_name]', 'first')}${typedIn('Last name', 'new_user[last_name]', 'last')}${typedIn('Username', 'new_user[username]', 'other')}${EMAIL}`, 'dana' ],
+    [ 'Discord', `${EMAIL}${typedIn('Display Name', 'global_name', 'first')}${typedIn('Username', 'username', 'other')}`, 'dana' ],
+    [ 'Discourse', `${EMAIL}${typedIn('Username', 'new-account-username', 'other')}${typedIn('Name (optional)', 'new-account-name', 'first')}`, 'dana' ],
+    [ 'phpBB', `${typedIn('Username:', 'username', 'other')}${EMAIL}`, 'dana' ],
+    [ 'one whose email is a text field above a display name', `${typedIn('Email', 'email', 'mail')}${typedIn('Display name', 'display', 'first')}`, 'dana@site.test' ],
+]) {
+    test(`A sign-up as ${site} asks for it is sent with ${username}`, async ({ page }) => {
+        await loadSite(page, signUp(`${html}${NEW}`));
+        const typed = { first: 'Dana', last: 'Example', other: 'dana', email: 'dana@site.test', mail: 'dana@site.test' };
+        expect((await signUpWith(page, { ...Object.fromEntries(Object.entries(typed).filter(([ id ]) => html.includes(`id="${id}"`))), new: 'made-up-1' })).map(login => login.username)).toEqual([ username ]);
+    });
+}
+
+const CURRENT = `<input id="current" type="password" autocomplete="current-password" ${F}>`;
+const PREFILLED = EMAIL.replace('type=', 'value="dana@site.test" type=');
+test('In a sign-in and a password change a field labelled Username above the email does not take its place, and one marked as it does', async ({ page }) => {
+    const both = (attributes: string) => `${labelled('Username', attributes)}${EMAIL}`;
+    for (const [ passwords, values ] of [ [ CURRENT, { current: 'made-up-1' } ], [ `${CURRENT}${NEW}`, { current: 'made-up-0', new: 'made-up-1' } ] ]) {
+        await loadSite(page, inForm(`${both('name="username"')}${passwords}<button id="go">Continue</button>`));
+        expect((await signUpWith(page, { email: 'dana@site.test', ...values })).map(login => login.username)).toEqual([ 'dana@site.test' ]);
+    }
+    await loadSite(page, inForm(`${both('name="username"')}${CURRENT}<button id="go">Continue</button>`));
+    expect(await signUpWith(page, { other: 'acme', email: 'dana@site.test', current: 'made-up-1' })).toEqual([ { username: 'dana@site.test' } ]);
+    await loadSite(page, inForm(`${both('autocomplete="username"')}${CURRENT}<button id="go">Continue</button>`));
+    expect(await signUpWith(page, { other: 'dana', email: 'dana@site.test', current: 'made-up-1' })).toEqual([ { username: 'dana', email: 'dana@site.test' } ]);
+    await loadSite(page, inForm(`${labelled('Company', 'autocomplete="username" name="company"')}${EMAIL}${CURRENT}<button id="go">Continue</button>`));
+    expect(await signUpWith(page, { other: 'acme', email: 'dana@site.test', current: 'made-up-1' })).toEqual([ { username: 'dana@site.test' } ]);
+});
+
+test('A username the page filled in, or a script did as the person leaves the password, does not take the typed email\'s place', async ({ page }) => {
+    for (const script of [ '', '<script>document.getElementById("new").onblur = () => { document.getElementById("other").value = "suggested"; };</script>' ]) {
+        await loadSite(page, `${signUp(`${labelled('Username', script ? '' : 'autocomplete="username" value="trap"')}${EMAIL}${NEW}`)}${script}`);
+        expect(await signUpWith(page, { email: 'dana@site.test', new: 'made-up-1' })).toEqual([ { username: 'dana@site.test' } ]);
+    }
+});
+
+test('Outside a form, Enter in the email or in the username above it sends the sign-up with the username', async ({ page }) => {
+    for (const id of [ 'email', 'other' ]) {
+        await loadSite(page, `${labelled('Username')}${EMAIL}${NEW}`);
+        await fillAll(page, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' });
+        await page.locator(`#${id}`).press('Enter');
+        expect(await sentLogin(page)).toEqual([ { username: 'dana', email: 'dana@site.test' } ]);
+    }
+});
 
 test('A sign-up with an email alone, or a username left empty, is sent with the email', async ({ page }) => {
     for (const fields of [ EMAIL, `${labelled('Username (optional)')}${EMAIL}` ]) {
@@ -1066,3 +1110,69 @@ test('A sign-up that asks for the email on one page and the username on the next
     expect(r.bar).toBe(SAVE);
     expect(await r.bg.evaluate(() => (({ username, email }) => ({ username, email }))(page.submittedLogins.get(7)))).toEqual({ username: 'dana', email: 'dana@site.test' });
 });
+
+const STEP_TWO = `<h1>Your account</h1><form action="/welcome">${RUBYGEMS.email}${RUBYGEMS.password}<button id="go">Sign up</button></form>`;
+for (const [ what, first, expected ] of [
+    [ 'a sign-up asked for', `<h1>Create your account</h1><form action="/two">${RUBYGEMS.handle}<button id="go">Continue</button></form>`, { username: 'dana', email: 'dana@site.test', nameGiven: false } ],
+    [ 'a form that registers asked for', `<form action="/two" id="register">${RUBYGEMS.handle}<button id="go">Continue</button></form>`, { username: 'dana', email: 'dana@site.test', nameGiven: false } ],
+    [ 'a sign-in asked for', `<h1>Sign in, or create an account</h1><form action="/two">${RUBYGEMS.handle}<button id="go">Continue</button></form>`, { username: 'dana@site.test', email: '', nameGiven: true } ],
+    [ 'a page that says neither asked for', `<form action="/two">${RUBYGEMS.handle}<button id="go">Continue</button></form>`, { username: 'dana@site.test', email: '', nameGiven: true } ],
+    [ 'a sign-up asked for as a display name', `<h1>Create your account</h1><form action="/two">${labelled('Display name', 'name="user_display_name"').replace('id="other"', 'id="user_handle"')}<button id="go">Continue</button></form>`, { username: 'dana@site.test', email: '', nameGiven: true } ],
+] as const) {
+    test(`Beside an email and password, the username ${what} on the page before is ${expected.username === 'dana' ? 'the login\'s, and asked about' : 'not taken'}`, async ({ context }) => {
+        const r = await run(context, first, { keypaste: { features: [ 'saves' ] },
+            pages: { [`${HOME}/two`]: { body: STEP_TWO }, [`${HOME}/welcome`]: { body: '<h1>Welcome</h1><a href="/out">Sign out</a>' } }, act: async r => {
+                await r.tab.locator('#user_handle').fill('dana');
+                await r.tab.locator('#go').click();
+                await r.tab.waitForURL('**/two*');
+                await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+                await fillAll(r.tab, { user_email: 'dana@site.test', user_password: 'made-up-1' });
+                await r.bg.evaluate(() => {
+                    const remember = kpxcEvent.messageHandlers.remember_submitted_login;
+                    kpxcEvent.messageHandlers.remember_submitted_login = async (...args) => {
+                        const answer = await remember(...args);
+                        window.heldLogin = (({ username, email, nameGiven }) => ({ username, email, nameGiven }))(page.submittedLogins.get(7));
+                        return answer;
+                    };
+                });
+                await r.tab.locator('#go').click();
+            } });
+        expect(await r.bg.evaluate(() => window.heldLogin)).toEqual(expected);
+        if (!expected.nameGiven) {
+            expect(r.bar).toBe(SAVE);
+            expect(await r.bg.evaluate(() => window.written)).toEqual([]);
+        }
+        expect(JSON.stringify(await r.bg.evaluate(() => window.written)).includes('"dana@site.test"')).toBe(expected.nameGiven);
+    });
+}
+
+const SIGNED_IN = { body: '<h1>Your orders</h1><p>Nothing here yet.</p><a href="/out">Sign out</a>' };
+const ACCOUNT = (attributes: string) => `${labelled('Username', attributes)}${EMAIL}`;
+const FILLED = `${labelled('Username', 'name="user[handle]" value="dana"')}${PREFILLED}`;
+for (const [ what, html, values, logins, bar, written ] of [
+    [ 'A sign-up whose email keypaste has a login under offers to update that one', `${ACCOUNT('')}${NEW}`, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' }, [ 'dana@site.test' ], 'barUpdateTitle', [] ],
+    [ 'A sign-up whose username keypaste has, and not its email, offers to update that one', `${ACCOUNT('')}${NEW}`, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' }, [ 'dana' ], 'barUpdateTitle', [] ],
+    [ 'A sign-in by a marked username offers nothing where keypaste has a login under the email typed beside it', `${ACCOUNT('autocomplete="username"')}${CURRENT}`, { other: 'dana', email: 'dana@site.test', current: 'made-up-1' }, [ 'dana@site.test' ], null, [] ],
+    [ 'A sign-in with a company\'s username beside a known email offers nothing', `${labelled('Company username', 'name="company_username"')}${EMAIL}${CURRENT}`, { other: 'acme', email: 'dana@site.test', current: 'made-up-1' }, [ 'dana@site.test' ], null, [] ],
+    [ 'A profile confirmed by its password, for a known email, offers nothing', `${FILLED}${CURRENT}`, { current: 'made-up-1' }, [ 'dana@site.test' ], null, [] ],
+    [ 'A password change beside a known email offers to update it', `${FILLED}${CURRENT}${NEW}`, { current: 'made-up-0', new: 'made-up-1' }, [ 'dana@site.test' ], 'barUpdateTitle', [] ],
+    [ 'A sign-up to a workspace keypaste has the name of is saved under the email', `${labelled('Workspace', 'name="workspace_handle"')}${EMAIL}${NEW}`, { other: 'acme', email: 'dana@site.test', new: 'made-up-1' }, [ 'acme' ], 'barSaved', [ 'dana@site.test' ] ],
+    [ 'A sign-up with a person\'s name its code calls username is saved under the email', `${labelled('Nom', 'name="username"')}${EMAIL}${NEW}`, { other: 'Dana Example', email: 'dana@site.test', new: 'made-up-1' }, [], 'barSaved', [ 'dana@site.test' ] ],
+] as const) {
+    test(what, async ({ context }) => {
+        const r = await run(context, `<form action="/welcome">${html}<button id="go">Continue</button></form>`, { keypaste: { features: [ 'saves' ], logins: [ ...logins ] }, pages: { [`${HOME}/welcome`]: SIGNED_IN }, wait: 0,
+            act: async r => {
+                await fillAll(r.tab, values);
+                await r.tab.locator('#go').click();
+                await r.tab.waitForURL('**/welcome*');
+            } });
+        if (bar) {
+            await expect(r.tab.locator('.kpxc-bar--visible')).toContainText(message(bar), { timeout: 15000 });
+        } else {
+            // Past the two seconds a page must hold its answer.
+            await r.tab.waitForTimeout(3000);
+            await expect(r.tab.locator('.kpxc-bar--visible')).toHaveCount(0);
+        }
+        expect(await r.bg.evaluate(() => window.written.map(args => args[3].login))).toEqual(written);
+    });
+}
