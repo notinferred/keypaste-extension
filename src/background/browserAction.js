@@ -26,13 +26,11 @@ browserAction.restoreInk = async function() {
 
 // Shows a state's icon on the tab, with a mark while a login there waits to be saved or was saved unseen, or how many logins the page's last list held.
 browserAction.show = async function(tab, state) {
-    browserActionWrapper.setIcon({
-        path: browserAction.iconPaths(state),
-        tabId: tab.id
-    });
-
     const isWaiting = page.isWaiting(tab.id) || page.hasUnseenSave(tab.id);
-    browserAction.setBadgeText(tab.id, isWaiting ? '!' : tabs.getTabFromId(tab.id)?.loginCount || '', isWaiting ? '#E8C37A' : '#2A6AD8');
+    await Promise.all([
+        browserActionWrapper.setIcon({ path: browserAction.iconPaths(state), tabId: tab.id }),
+        browserAction.setBadgeText(tab.id, isWaiting ? '!' : tabs.getTabFromId(tab.id)?.loginCount || '', isWaiting ? '#E8C37A' : '#2A6AD8'),
+    ]).catch(err => logError(`Cannot draw the toolbar of tab ${tab.id}, which may have closed: ${err}`));
 };
 
 browserAction.showDefault = async function(tab) {
@@ -68,13 +66,12 @@ browserAction.showDefault = async function(tab) {
     await browserAction.show(tab, state);
 };
 
-browserAction.setBadgeText = function(tabId, badgeText, color) {
+browserAction.setBadgeText = async function(tabId, badgeText, color) {
     if (!tabId) {
         return;
     }
 
-    browserActionWrapper.setBadgeBackgroundColor({ color, tabId: tabId });
-    browserActionWrapper.setBadgeText({ text: String(badgeText), tabId: tabId });
+    await Promise.all([ browserActionWrapper.setBadgeBackgroundColor({ color, tabId: tabId }), browserActionWrapper.setBadgeText({ text: String(badgeText), tabId: tabId }) ]);
 };
 
 browserAction.iconPaths = function(state) {

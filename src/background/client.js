@@ -464,7 +464,7 @@ function onDisconnected(port) {
 
     page.clearAllLogins();
     page.forgetSiteNames();
-    keepass.updatePopup('cross');
+    keepass.updateToolbar();
     keepass.updateDatabaseHashToContent();
     logError(`Failed to connect: ${(browser.runtime.lastError === null ? 'Unknown error' : browser.runtime.lastError?.message)}`);
 }

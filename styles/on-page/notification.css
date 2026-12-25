@@ -95,3 +95,10 @@
     box-shadow: 0 0 0 2px var(--kp-ground), 0 0 0 4px var(--kp-focus);
     outline: none;
 }
+
+/* Forced colours drop grounds and shadows, so what they marked is outlined. */
+@media (forced-colors: active) {
+    .kpxc-notification-dismiss:focus-visible {
+        outline: 2px solid Highlight;
+    }
+}

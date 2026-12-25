@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { loadSite, settle } from './extension-stub';
+import { loadSite, message, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const LOGIN = `<input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}>`;
@@ -66,16 +66,77 @@ for (const theme of [ 'light', 'dark' ] as const) {
     }
 }
 
-test('With forced colours, the login Enter picks is outlined in the list and Unlock has an edge', async ({ page }) => {
+// What has the keyboard: the page's own element, or the one inside keypaste's shadow root.
+const outlineOfFocused = (page: Page) => page.evaluate(() => {
+    let element = document.activeElement;
+    while (element?.shadowRoot?.activeElement) {
+        element = element.shadowRoot.activeElement;
+    }
+    return outlineOf(element);
+});
+// Each of keypaste's elements with its outline in the system's own colour for what is chosen, and no other.
+const OUTLINED = { style: 'solid', width: '2px', isHighlight: true };
+const forced = async (page: Page) => {
     await page.emulateMedia({ forcedColors: 'active' });
+    await page.addInitScript(() => (window.outlineOf = (element: Element) => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.color = 'Highlight';
+        const highlight = getComputedStyle(probe).color;
+        probe.remove();
+        const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(element);
+        return { name: `${element.getAttribute('aria-label') || element.textContent} ${element.getAttribute('type') ?? ''}`.trim(), style: outlineStyle, width: outlineWidth, isHighlight: outlineColor === highlight };
+    }));
+};
+
+test('With forced colours, each login and button of the list is outlined as the arrow keys choose it', async ({ page }) => {
+    await forced(page);
     await load(page, 'light');
-    await SURFACES.list.open(page);
-    await expect(page.locator('.kpxcAutocomplete-item.kpxcAutocomplete--chosen')).toHaveCSS('outline-style', 'solid');
+    await page.locator('#user').click();
+    await settle(page);
     await expect(page.locator('.kpxcAutocomplete-button')).toHaveCSS('border-top-style', 'solid');
+    const names = [];
+    for (let i = 0; i < 3; i++) {
+        await page.keyboard.press('ArrowDown');
+        const { name, ...outline } = await page.locator('.kpxcAutocomplete--chosen').evaluate(element => window.outlineOf(element));
+        names.push(name);
+        expect.soft(outline, name).toEqual(OUTLINED);
+    }
+    expect(new Set(names).size).toBe(3);
+    expect(names).toContain(`${message('loginListUnlock')} button`);
+});
+
+// Goes round a surface with Tab until it is back where it began, and gives what had the keyboard.
+const tabRound = async (page: Page, most = 20) => {
+    const seen = [];
+    for (let i = 0; i < most; i++) {
+        const { name, ...outline } = await outlineOfFocused(page);
+        if (seen.length > 0 && name === seen[0]) {
+            break;
+        }
+        seen.push(name);
+        expect.soft(outline, name).toEqual(OUTLINED);
+        await page.keyboard.press('Tab');
+    }
+    return seen;
+};
+
+test('With forced colours, everything in the password popup is outlined while it has the keyboard', async ({ page }) => {
+    await forced(page);
+    const HELD = { state: 'done', password: 'vT4r-qe9X-mB2k-Lp7wZ', generated: 'held-1', adjustable: true, bits: 119, limits: '' };
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="email" type="email" ${FIELD}><input id="password" type="password" autocomplete="new-password" ${FIELD}></form>`, { generate_password: HELD });
+    await page.locator('#password').click();
+    await page.locator('.kpxcPopup-value').waitFor();
+    await page.keyboard.press('Tab');
+    expect((await tabRound(page)).length).toBeGreaterThanOrEqual(5);
+
+    for (const more of [ 'generatorChange', 'generatorMore' ]) {
+        await page.locator('.kpxcAutocomplete-container--popup').getByText(message(more), { exact: true }).press('Enter');
+        expect((await tabRound(page)).length).toBeGreaterThanOrEqual(7);
+    }
 });
 
 test('With forced colours, each of the save bar\'s buttons has an edge, and an outline while it has the keyboard', async ({ page }) => {
-    await page.emulateMedia({ forcedColors: 'active' });
+    await forced(page);
     await load(page, 'light');
     await SURFACES['save bar'].open(page);
     const buttons = await page.locator('.kpxc-bar--visible').getByRole('button').all();
@@ -83,6 +144,14 @@ test('With forced colours, each of the save bar\'s buttons has an edge, and an o
     for (const button of buttons) {
         await expect(button).toHaveCSS('border-top-style', 'solid');
         await button.press('Shift');
-        await expect(button).toHaveCSS('outline-style', 'solid');
+        expect.soft(await outlineOfFocused(page)).toMatchObject(OUTLINED);
     }
+});
+
+test('With forced colours, the notice\'s Dismiss is outlined while it has the keyboard', async ({ page }) => {
+    await forced(page);
+    await load(page, 'light');
+    await SURFACES.notice.open(page);
+    await page.locator('.kpxc-notification').getByRole('button').press('Shift');
+    expect(await outlineOfFocused(page)).toMatchObject(OUTLINED);
 });

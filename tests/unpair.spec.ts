@@ -92,12 +92,19 @@ const startBackground = async (page: Page, { locked = false, paired = true, tool
         };
     }, { paired, locked });
     if (toolbar) {
-        // The real toolbar over one tab the person looks at: window.icons holds each icon it was given.
+        // The real toolbar: window.icons holds each icon it was given, window.toolbar each tab's now and window.counts its text.
         await page.evaluate(() => {
             delete window.browserAction;
-            window.icons = [];
-            Object.assign(browser, { action: { setIcon: ({ path }) => window.icons.push(path[16]), setBadgeText: () => {}, setBadgeBackgroundColor: () => {} } });
-            browser.tabs.query = async () => [ { id: 7, url: 'https://site.test/' } ];
+            Object.assign(window, { icons: [], toolbar: {}, counts: {}, gone: [] });
+            const set = (tabId: number, apply: () => void) => (window.gone.includes(tabId) ? Promise.reject(new Error(`No tab with id: ${tabId}`)) : Promise.resolve(apply()));
+            Object.assign(browser, { action: {
+                setIcon: ({ path, tabId }) => set(tabId, () => (window.icons.push(path[16]), window.toolbar[tabId] = path[16].replace('/icons/toolbar-dark', ''))),
+                setBadgeText: ({ text, tabId }) => set(tabId, () => (window.counts[tabId] = text)),
+                setBadgeBackgroundColor: ({ tabId }) => set(tabId, () => {}),
+            } });
+            // The tab in front of each of two windows, the first being the current one, and one behind it.
+            window.fronts = [ 7, 8 ];
+            browser.tabs.query = async ({ active, currentWindow }) => (active ? window.fronts.slice(0, currentWindow ? 1 : 2) : [ ...window.fronts, 9 ]).map(id => ({ id }));
             window.stored.toolbarInk = 'dark';
         });
     }
@@ -429,3 +436,62 @@ for (const [ state, icon, options ] of [
         await expect.poll(iconOnceAsked).toBe('/icons/toolbar-dark-disconnected-16.png');
     });
 }
+
+const PLAIN = '-16.png';
+const LOCKED = '-locked-16.png';
+const UNPAIRED = '-unpaired-16.png';
+const DISCONNECTED = '-disconnected-16.png';
+const toolbar = (page: Page) => page.evaluate(() => window.toolbar);
+
+for (const [ state, icon, options ] of [ [ 'open and paired', PLAIN, {} ], [ 'open and not paired', UNPAIRED, { paired: false } ], [ 'locked', LOCKED, { locked: true } ] ] as const) {
+    test(`With no page to ask, the toolbar of each window's tab shows keypaste ${state} as the browser starts, and each change after`, async ({ page }) => {
+        await startBackground(page, { ...options, toolbar: true });
+        await expect.poll(() => toolbar(page)).toEqual({ 7: icon, 8: icon });
+        const asked = await page.evaluate(() => window.seen.length);
+        await page.evaluate(() => keepass.updateToolbar());
+        await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+        // Drawing it asks keypaste nothing.
+        expect(await page.evaluate(() => window.seen.length)).toBe(asked);
+
+        const tell = (locked: boolean) => page.evaluate((locked) => {
+            window.locked = locked;
+            keepassClient.onNativeMessage({ action: locked ? 'database-locked' : 'database-unlocked' });
+        }, locked);
+        const open = icon === LOCKED ? PLAIN : icon;
+        await tell(false);
+        await expect.poll(() => toolbar(page)).toEqual({ 7: open, 8: open });
+        await tell(true);
+        await expect.poll(() => toolbar(page)).toEqual({ 7: LOCKED, 8: LOCKED });
+        await page.evaluate(() => {
+            browser.runtime.connectNative = () => { throw new Error('No such host'); };
+            window.port.exit();
+        });
+        await expect.poll(() => toolbar(page)).toEqual({ 7: DISCONNECTED, 8: DISCONNECTED });
+    });
+}
+
+test('A lock takes each tab\'s count of logins off the toolbar, and a tab closed meanwhile stops no other', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await startBackground(page, { toolbar: true });
+    await page.evaluate(async () => {
+        for (const id of [ 7, 8, 9 ]) {
+            await tabs.createTabEntry(id);
+            await kpxcEvent.onLoginCount({ id }, [ id ]);
+        }
+    });
+    expect(await page.evaluate(() => window.counts)).toEqual({ 7: '7', 8: '8', 9: '9' });
+    await page.evaluate(() => {
+        window.gone = [ 7 ];
+        window.locked = true;
+        keepassClient.onNativeMessage({ action: 'database-locked' });
+    });
+    await expect.poll(() => page.evaluate(() => [ window.toolbar[8], window.counts[8] ])).toEqual([ LOCKED, '' ]);
+    // The tab behind shows its own state once it comes to the front.
+    await page.evaluate(() => {
+        browser.tabs.get = async id => ({ id, status: 'complete' });
+        return tabs.onActivated({ tabId: 9 });
+    });
+    await expect.poll(() => page.evaluate(() => [ window.toolbar[9], window.counts[9] ])).toEqual([ LOCKED, '' ]);
+    expect(errors).toEqual([]);
+});
