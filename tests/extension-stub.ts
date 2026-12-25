@@ -134,6 +134,52 @@ export const settleAfter = (page: Page, before: string | null) => page.waitForFu
     return now && now !== before;
 }, before);
 
+// Presses once the list or bar counts a press. After the browser drew nothing for a quarter second, as when a busy machine stops it, keypaste
+// has itself seen again, which can come after it said it was ready: only then is it pressed again, as a person would, so a press refused for
+// any other reason still fails its test.
+export const pressOnceSeen = async (page: Page, press: () => Promise<void>) => {
+    for (let presses = 0; presses < 5; presses++) {
+        await page.evaluate(() => {
+            let last = performance.now();
+            window.longestStop = 0;
+            const beat = () => {
+                window.longestStop = Math.max(window.longestStop, performance.now() - last);
+                last = performance.now();
+                window.beating = requestAnimationFrame(beat);
+            };
+            cancelAnimationFrame(window.beating);
+            beat();
+        });
+        await settle(page);
+        const before = await showing(page);
+        await press();
+        const isRefused = await page.evaluate(before => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+            resolve(window.longestStop > 200 && document.querySelector(':is(html, body) > [data-keypaste-ready]')?.getAttribute('data-keypaste-ready') !== before)))), before);
+        if (!isRefused || await page.locator('.kpxcAutocomplete-container--visible, .kpxc-bar--visible').count() === 0) {
+            return;
+        }
+    }
+};
+
+// Presses a page's own button. Firefox on a busy machine now and then gives a page the button going up without its going down, with keypaste's
+// scripts there or not, and makes no click of that: only then is it pressed again.
+export const pressWhole = async (page: Page, button: Pick<Locator, 'click'>) => {
+    for (let presses = 0; presses < 3; presses++) {
+        await page.evaluate(() => {
+            window.pressed = [];
+            for (const event of [ 'pointerdown', 'mouseup' ]) {
+                window.addEventListener(event, () => window.pressed.push(event), { capture: true, once: true });
+            }
+        });
+        await button.click();
+        // A page the press has already led away from was given it.
+        const isHalf = await page.evaluate(() => window.pressed?.includes('mouseup') && !window.pressed.includes('pointerdown')).catch(() => false);
+        if (!isHalf) {
+            return;
+        }
+    }
+};
+
 // A click on the key icon continues a fill only once the icon has been on screen, in one place and uncovered, half a second, which
 // its host then says.
 export const iconSettled = (page: Page) => page.locator('body > [data-keypaste-icon-ready]').first().waitFor({ state: 'attached' });
