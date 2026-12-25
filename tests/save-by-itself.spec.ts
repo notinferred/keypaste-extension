@@ -394,6 +394,12 @@ test('A login keypaste could not write is kept, said so, and Try again saves it'
     await r.answer(message('barSave'));
     await says(r, 'barNotTaken');
     expect(await r.held()).toBe(true);
+    const reason = 'an unlock was cancelled a moment ago <img src=x>';
+    await r.bg.evaluate(reason => (keepass.openKeypaste = async () => ({ state: 'refused', reason })), reason);
+    await r.answer(message('loginListOpenKeypaste'));
+    await expect(bar(r)).toContainText(message('keypasteSays', [ reason ]));
+    await expect(bar(r).locator('img')).toHaveCount(0);
+    expect(await r.held()).toBe(true);
     await r.bg.evaluate(() => (keepass.writeLogin = window.write));
     await r.answer(message('loginListTryAgain'));
     await says(r, 'barSaved');

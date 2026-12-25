@@ -1301,6 +1301,30 @@ test('Whatever a page answers, keypaste saves by itself only a login that needs 
     expect(await answered({}, {}, 'keepass.features = [ "saves" ]; keepass.isDatabaseClosed = true')).toEqual(refused);
 });
 
+test('Why keypaste did not open reaches the page in keypaste\'s own words, on one line, cut short and with nothing hidden in it', async ({ page }) => {
+    const opened = (answer: unknown, running = true) => page.evaluate(async ({ TAB, SENDER, answer, running }) => {
+        keepassClient.sendNativeMessage = async () => answer;
+        keepass.isKeypasteRunning = running;
+        return await page.openKeypaste(TAB, [ 'unlock', 'Acme' ], SENDER);
+    }, { TAB, SENDER, answer, running });
+    const refused = (error: unknown) => opened({ action: 'open-keypaste', errorCode: '6', error });
+
+    const reason = 'an unlock for a browser was cancelled or left unanswered a moment ago; ask again later';
+    expect(await refused(reason)).toEqual({ state: 'refused', reason });
+    expect(await refused(' <b>a</b>\n\tb\u202Ec\u0000\u200B\u2028d ')).toEqual({ state: 'refused', reason: '<b>a</b> b c d' });
+    const long = await refused('\u{1F511}'.repeat(5000));
+    expect([ ...long.reason ].length).toBe(200);
+    expect(long.reason.endsWith('\u{1F511}…')).toBe(true);
+    for (const nothing of [ 'Action cancelled or denied', { words: 'x' }, 7 ]) {
+        expect(await refused(nothing)).toEqual({ state: 'refused', reason: '' });
+    }
+
+    // Any other refusal is said in the extension's words.
+    expect(await opened({ errorCode: '1', error: 'Database not opened' })).toEqual({ state: 'locked', reason: '' });
+    expect(await opened({ errorCode: '1', error: 'Database not opened' }, false)).toEqual({ state: 'not-running', reason: '' });
+    expect((await opened(undefined)).state).toMatch(/^(disconnected|not-answering)$/);
+});
+
 test('A save by itself never asks keypaste to unlock, and Undo and Edit work for its site alone, for 30 minutes', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
         const asked = [];
@@ -1322,9 +1346,9 @@ test('A save by itself never asks keypaste to unlock, and Undo and Edit work for
         // keypaste opens a login only for a page of its own site.
         [ 'open-keypaste', 'login', 'https://evil.test/', false ], [ 'open-keypaste', 'login', TAB.url, false ], [ 'undo-login', '', TAB.url, true ],
     ]);
-    expect(result.elsewhere).toEqual([ 'refused', true ]);
-    expect(result.here).toEqual([ true, 'done' ]);
-    expect(result.late).toEqual([ 'refused', false ]);
+    expect(result.elsewhere).toEqual([ 'refused', { state: 'done' } ]);
+    expect(result.here).toEqual([ { state: 'done' }, 'done' ]);
+    expect(result.late).toEqual([ 'refused', { state: 'refused', reason: '' } ]);
 });
 
 test('The popup alone is told of the site\'s waiting and saved logins, with no password, and its answer saves or drops one', async ({ page }) => {

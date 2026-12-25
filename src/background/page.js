@@ -1153,10 +1153,10 @@ page.openKeypaste = async function(tab, args = [], sender) {
     if (what === 'login') {
         const write = writeFor(tab, vault, sender);
         const url = write || isFromPopup(sender) ? write?.url : pageUrlOf(tab, sender);
-        return Boolean(url) && await keepass.openKeypaste(tab, [ what, '', { url, uuid: vault } ]);
+        return url ? withReach(await keepass.openKeypaste(tab, [ what, '', { url, uuid: vault } ])) : { state: 'refused', reason: '' };
     }
 
-    return await keepass.openKeypaste(isFromPopup(sender) && tabId ? { id: tabId } : tab, [ what, vault ]);
+    return withReach(await keepass.openKeypaste(isFromPopup(sender) && tabId ? { id: tabId } : tab, [ what, vault ]));
 };
 
 page.getLoginId = async function(tab, returnSingle = true) {

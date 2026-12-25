@@ -342,7 +342,7 @@ class SaveBar {
     }
 
     // What stopped keypaste from saving, and what the person can do while the login is still held.
-    showNotSaved(offer, act, state) {
+    showNotSaved(offer, act, state, detail = tr('barNotTaken')) {
         if (Date.now() >= offer.until) {
             this.showExpired(offer);
         } else if ([ 'locked', 'not-running', 'disconnected' ].includes(state)) {
@@ -351,11 +351,19 @@ class SaveBar {
             this.showUnsaved(offer, { text: tr('barNotSavedYet'), detail: tr('loginListNotPaired'), icon: 'alert-triangle',
                 buttons: [ { text: tr('loginListPair'), act: () => sendMessage('open_options'), weight: 'primary' }, this.dismiss() ] });
         } else {
-            this.showUnsaved(offer, { text: tr('barNotSaved'), detail: tr('barNotTaken'), icon: 'alert-triangle', buttons: [
+            this.showUnsaved(offer, { text: tr('barNotSaved'), detail: detail, icon: 'alert-triangle', buttons: [
                 { text: tr('loginListTryAgain'), act: () => this.answer(offer, act), weight: 'primary' },
-                { text: tr('loginListOpenKeypaste'), act: () => sendMessage('open_keypaste', [ 'open' ]) },
+                { text: tr('loginListOpenKeypaste'), act: () => this.openKeypaste(offer, act, state) },
                 this.dismiss(),
             ] });
+        }
+    }
+
+    // Brings keypaste forward for the person to see what stopped it, or says why it did not come, the login still held.
+    async openKeypaste(offer, act, state) {
+        const opened = await sendMessage('open_keypaste', [ 'open' ]);
+        if (opened?.state !== 'done') {
+            this.showNotSaved(offer, act, state, notOpenedWords(opened));
         }
     }
 
@@ -417,11 +425,13 @@ class SaveBar {
     }
 
     async edit(uuid) {
-        if (await sendMessage('open_keypaste', [ 'login', uuid ])) {
+        const opened = await sendMessage('open_keypaste', [ 'login', uuid ]);
+        if (opened?.state === 'done') {
             this.hide();
             sendMessage('notice_dismissed', [ uuid ]);
         } else {
-            this.report('barNotOpened', false);
+            this.show({ text: tr('barNotOpened'), detail: notOpenedWords(opened, ''), icon: 'alert-triangle', status: true, buttons: [ this.dismiss() ] });
+            this.hideAfter(REPORT_SHOWN_MS);
         }
     }
 

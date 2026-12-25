@@ -302,7 +302,7 @@ class PasswordOffer extends Autocomplete {
             'still-closed': { icon: 'alert-triangle', text: tr('loginListNotRunning'), button: tr('loginListTryAgain'), act: 'another' },
             unpaired: { icon: 'info', text: tr('loginListNotPaired'), button: tr('loginListPair'), act: 'pair' },
             readable: { icon: 'alert-triangle', text: tr('generatorReadable') },
-            'no-way-out': { icon: 'info', text: tr('generatorNoWayOut'), button: tr('loginListOpenKeypaste'), act: 'open' },
+            'no-way-out': { icon: 'info', text: this.told || tr('generatorNoWayOut'), button: tr('loginListOpenKeypaste'), act: 'open' },
         }[state] ?? { icon: 'alert-triangle', text: tr('generatorNoneMade'), button: tr('loginListTryAgain'), act: 'another' };
     }
 
@@ -587,8 +587,18 @@ class PasswordOffer extends Autocomplete {
         } else if (act === 'reopen') {
             await this.open(this.input, { chosen: this.chosen });
         } else if (act === 'open') {
-            this.closeList();
-            await sendMessage('open_keypaste', [ 'open' ]);
+            const { input } = this;
+            const opened = await sendMessage('open_keypaste', [ 'open' ]);
+            if (this.input !== input) {
+                return;
+            }
+            if (opened?.state === 'done') {
+                this.closeList();
+                return;
+            }
+            this.told = notOpenedWords(opened);
+            this.draw();
+            this.updatePosition();
         } else if (act === 'close') {
             this.closeList();
         }

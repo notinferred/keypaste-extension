@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
+import { iconSettled, loadSite, message, sentWith, settle, wordsIn } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const SIGN_IN = `<form onsubmit="return false"><input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}><button>Sign in</button></form><input id="search" ${FIELD}>`;
@@ -13,7 +13,7 @@ const ANSWERS = {
     generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g', adjustable: true, bits: 119, limits: '' },
     use_generated: { state: 'done', generated: 'kept' },
     keep_draft: { state: 'done', written: 'drafted' },
-    open_keypaste: true,
+    open_keypaste: { state: 'done' },
 };
 const POPUP = '.kpxcAutocomplete-container--visible';
 const icon = (page: Page, i = 0) => page.locator('.kpxc-username-icon').nth(i);
@@ -64,6 +64,8 @@ test('Try again on a form that now sends the login elsewhere shows the list with
     expect((await sentWith(page, 'list_logins')).map(args => args[0])).toEqual([ 'https://site.test/', 'https://other.test/take' ]);
 });
 
+const MARKUP = 'an unlock was cancelled a moment ago <img src=x>';
+
 test('A login the site did not take opens in keypaste, where keypaste can', async ({ page }) => {
     await loadSite(page, SIGN_IN, ANSWERS);
     await clears(page, 'user');
@@ -73,12 +75,20 @@ test('A login the site did not take opens in keypaste, where keypaste can', asyn
     expect(await sentWith(page, 'open_keypaste')).toEqual([ [ 'login', LOGIN.uuid ] ]);
     await expect(page.locator(POPUP)).toHaveCount(0);
 
-    await loadSite(page, SIGN_IN, { ...ANSWERS, open_keypaste: false });
+    await loadSite(page, SIGN_IN, { ...ANSWERS, open_keypaste: { state: 'refused', reason: '' } });
     await clears(page, 'user');
     await clears(page, 'pass');
     await fillByIcon(page);
     await press(page, message('fillOpenLogin'));
-    await expect(page.locator(POPUP)).toContainText(message('fillLoginNotOpened'));
+    await expect.poll(() => wordsIn(page.locator(POPUP))).toContain(message('fillLoginNotOpened'));
+
+    await loadSite(page, SIGN_IN, { ...ANSWERS, open_keypaste: { state: 'refused', reason: MARKUP } });
+    await clears(page, 'user');
+    await clears(page, 'pass');
+    await fillByIcon(page);
+    await press(page, message('fillOpenLogin'));
+    await expect.poll(() => wordsIn(page.locator(POPUP))).toContain(message('keypasteSays', [ MARKUP ]));
+    await expect(page.locator(`${POPUP} img`)).toHaveCount(0);
 
     await loadSite(page, SIGN_IN, { ...ANSWERS, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued' ] } });
     await clears(page, 'user');
@@ -86,6 +96,21 @@ test('A login the site did not take opens in keypaste, where keypaste can', asyn
     await fillByIcon(page);
     await expect(page.locator(POPUP)).toContainText(message('fillNotTaken'));
     await expect(page.getByRole('button', { name: message('fillOpenLogin') })).toHaveCount(0);
+});
+
+test('Unlock… of one vault in the list says beside the field why keypaste did not come', async ({ page }) => {
+    await loadSite(page, SIGN_IN, { ...ANSWERS, list_logins: { ...ANSWERS.list_logins, lockedVaults: [ 'Acme' ] }, open_keypaste: { state: 'refused', reason: MARKUP } });
+    await page.locator('#user').click();
+    await press(page, message('loginListUnlock'));
+    expect(await sentWith(page, 'open_keypaste')).toEqual([ [ 'unlock', 'Acme' ] ]);
+    await expect.poll(() => wordsIn(page.locator(POPUP))).toContain(message('keypasteSays', [ MARKUP ]));
+    await expect(page.locator(`${POPUP} img`)).toHaveCount(0);
+
+    await page.evaluate(() => (window.answers.open_keypaste = { state: 'locked', reason: '' }));
+    await page.keyboard.press('Escape');
+    await page.locator('#user').click();
+    await press(page, message('loginListUnlock'));
+    await expect.poll(() => wordsIn(page.locator(POPUP))).toContain(message('loginListKeypasteLocked'));
 });
 
 test('Where only the email was filled, Fill password asks for and fills the password alone', async ({ page }) => {
@@ -216,6 +241,22 @@ test('A password the site cleared is said without being shown, keeps no draft an
     await looked(page);
     expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
     await expect(page.locator('.kpxc-bar')).toHaveCount(0);
+});
+
+test('Where the page has no clipboard, Open keypaste closes the password popup, or says there why keypaste did not come', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { ...ANSWERS, open_keypaste: { state: 'refused', reason: MARKUP } });
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+    await clears(page, 'new');
+    await page.locator('#new').click();
+    await press(page, APPLY);
+    const popup = page.locator(POPUP);
+    await press(page, message('loginListOpenKeypaste'));
+    await expect(popup).toContainText(message('keypasteSays', [ MARKUP ]));
+    await expect(popup.locator('img')).toHaveCount(0);
+
+    await page.evaluate(() => (window.answers.open_keypaste = { state: 'done' }));
+    await press(page, message('loginListOpenKeypaste'));
+    await expect(popup).toHaveCount(0);
 });
 
 test('Try again puts the same password in, and only then is its draft kept', async ({ page }) => {
