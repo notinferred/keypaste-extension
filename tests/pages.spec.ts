@@ -980,7 +980,7 @@ test('A frame keypaste is never asked about says so with no way forward, and one
 
 test('The page\'s list draws a warning as a row, no logins without the site again', async ({ page }) => {
     const warned = await openList(page, { state: 'unlocked', site: 'github.com', warning: 'This page\'s connection is not secure.', lockedVaults: [],
-        entries: [ { name: 'GitHub', login: 'dan', uuid: '0123456789abcdef0123456789abcdef', vault: '' } ] });
+        entries: [ { name: 'GitHub', login: 'alex', uuid: '0123456789abcdef0123456789abcdef', vault: '' } ] });
     expect(warned.rows[0]).toEqual([ 'This page\'s connection is not secure.', null ]);
 
     const empty = await openList(page, { state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [], entries: [] });
@@ -996,7 +996,7 @@ test('The page\'s list gives the toolbar its count of logins and no name', async
 
 test('The page\'s list stays inside the viewport beside a field at its right edge', async ({ page }) => {
     const { left, right } = await openList(page, { state: 'unlocked', site: 'github.com', warning: '', lockedVaults: [],
-        entries: [ { name: 'GitHub — personal account with a very long title that keeps going', login: 'dan', uuid: '0123456789abcdef0123456789abcdef', vault: 'Personal' } ] }, 300);
+        entries: [ { name: 'GitHub — personal account with a very long title that keeps going', login: 'alex', uuid: '0123456789abcdef0123456789abcdef', vault: 'Personal' } ] }, 300);
     expect(left).toBeGreaterThanOrEqual(8);
     expect(right).toBeLessThanOrEqual(480 - 8);
 });
