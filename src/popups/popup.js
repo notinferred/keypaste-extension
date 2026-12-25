@@ -211,7 +211,8 @@ const showSaves = async function(problem = '') {
     const nameOf = ({ username }) => username || tr('credentialsNoUsername');
     const answer = (act) => async () => {
         const { state } = await ask('answer_from_popup', [ popup.tab.id, waiting.id, act ]).catch(() => undefined) ?? {};
-        await showSaves(state === 'done' ? '' : tr('popupSaveFailed'));
+        // Asked again, where keypaste has the username, by the buttons the login now shows.
+        await showSaves([ 'done', 'ask' ].includes(state) ? '' : tr('popupSaveFailed'));
         await refreshStatus();
     };
     const undo = async () => {

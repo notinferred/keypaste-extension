@@ -68,6 +68,7 @@ test('The bar offers to save a new login, update the one that matches, choose am
 
 test('A submitted login is offered to each page of the tab\'s top frame until it is answered, and its password goes to keypaste only with the answer', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        keepass.isDatabaseClosed = false;
         const written = [];
         keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ] });
         keepass.writeLogin = async (tab, args) => (written.push(args), { state: 'done', written: 'updated', uuid: 'uuid-1' });
@@ -175,6 +176,7 @@ test('The extension asks keypaste for a site\'s login names at most three times 
 
 test('Past three lookups a minute, the names keypaste last gave decide the offer, until it writes, locks, unlocks or disconnects', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        keepass.isDatabaseClosed = false;
         let lookups = 0;
         keepass.listLogins = async () => (lookups++, { state: 'unlocked', site: 'example.com', entries: [ { login: 'sam', name: 'App', uuid: 'uuid-1' } ] });
         keepass.writeLogin = async () => ({ state: 'done', written: 'saved', uuid: 'uuid-2' });
@@ -236,6 +238,7 @@ test('An offer keypaste was still asked about is made anew once it locked, and n
 
 test('A login saved from one tab is never offered in another from the names kept before it', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        keepass.isDatabaseClosed = false;
         const entries = [];
         keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [ ...entries ] });
         keepass.writeLogin = async () => (entries.push({ login: 'dana', name: 'App', uuid: 'uuid-1' }), { state: 'done', written: 'saved', uuid: 'uuid-1' });
@@ -324,6 +327,7 @@ test('A login is kept only on https addresses of its own site, and on its exact 
 
 test('On another address of its site a login may only be saved, whatever answer the page sends, and may be updated back where it was typed', async ({ page }) => {
     const result = await page.evaluate(async () => {
+        keepass.isDatabaseClosed = false;
         const written = [];
         const evil = 'https://evil.example.com/';
         const real = 'https://example.com/';
@@ -1355,4 +1359,159 @@ test('The popup alone is told of the site\'s waiting and saved logins, with no p
     expect(result.all).not.toContain('typed-1');
     expect(result.undone).toBe('done');
     expect(result.gone).toBeUndefined();
+});
+
+test('A login pressed to be saved is asked about where keypaste has its username, and refused from another address of the site', async ({ page }) => {
+    const pressed = (url: string) => page.evaluate(async ({ TAB, SENDER, url }) => {
+        const written = [];
+        page.submittedLogins.clear();
+        page.forgetSiteNames();
+        browser.tabs.get = async () => ({ id: TAB.id, url });
+        keepass.isKeypasteRunning = false;
+        keepass.writeLogin = async (_tab, args) => (written.push(args), { state: 'done', written: 'saved', uuid: 'uuid-2' });
+        keepass.listLogins = async (_tab, args) => args[3]?.unlock || window.opened
+            ? (window.opened = true, { state: 'unlocked', site: 'example.com', entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ] }) : { state: 'locked' };
+        window.opened = false;
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', submitUrl: '' } ], SENDER);
+        const offer = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+        const answer = await page.answerSaveOffer({ ...TAB, url }, [ offer.id, 'save' ], { url, frameId: 0 });
+        return { offered: offer.state, answer: answer.state, asks: answer.offer?.offer, written: written.length, held: page.submittedLogins.has(TAB.id) };
+    }, { TAB, SENDER, url });
+    expect(await pressed(TAB.url)).toEqual({ offered: 'not-running', answer: 'ask', asks: 'update', written: 0, held: true });
+    expect(await pressed('https://www.example.com/')).toEqual({ offered: 'not-running', answer: 'refused', asks: undefined, written: 0, held: true });
+});
+
+for (const answer of [ 'not-now', 'never' ]) {
+    test(`The answer ${answer} drops a login whose save waits for the unlock`, async ({ page }) => {
+        const result = await page.evaluate(async ({ TAB, SENDER, answer }) => {
+            const written = [];
+            keepass.writeLogin = async (_tab, args) => (written.push(args), { state: 'done', written: 'saved', uuid: 'uuid-2' });
+            keepass.listLogins = async () => window.unlocked ? { state: 'unlocked', site: 'example.com', entries: [] } : { state: 'locked' };
+            page.unlockForTab = () => new Promise(resolve => (window.unlockNow = () => resolve('unlocked')));
+            await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', submitUrl: '' } ], SENDER);
+            const { id } = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+            const saving = page.answerSaveOffer(TAB, [ id, 'save' ]);
+            const answered = await page.answerSaveOffer(TAB, [ id, answer ], SENDER);
+            window.unlocked = true;
+            window.unlockNow();
+            const { state } = await saving;
+            return { answered: answered.state, state, written, never: (await page.getNeverSites()).map(({ site }) => site) };
+        }, { TAB, SENDER, answer });
+        expect(result).toEqual({ answered: 'done', state: 'refused', written: [], never: answer === 'never' ? [ 'example.com' ] : [] });
+    });
+}
+
+test('Save pressed on an older offer is asked about where keypaste has meanwhile been found to have the username', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const written = [];
+        let unlocks = 0;
+        browser.tabs.get = async () => ({ id: TAB.id, url: TAB.url });
+        keepass.writeLogin = async (_tab, args) => (written.push(args), { state: 'done', written: 'saved', uuid: 'uuid-2' });
+        keepass.listLogins = async (_tab, args) => {
+            unlocks += args[3]?.unlock ? 1 : 0;
+            return window.unlocked ? { state: 'unlocked', site: 'example.com', entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ] } : { state: 'locked' };
+        };
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', submitUrl: '' } ], SENDER);
+        const old = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+        // Unlocked elsewhere, and the page asked again.
+        window.unlocked = true;
+        keepass.isDatabaseClosed = false;
+        page.forgetSiteNames();
+        const now = await page.takeSaveOffer(TAB, [ { stayed: true, again: true } ], SENDER);
+        const answer = await page.answerSaveOffer(TAB, [ old.id, 'save' ]);
+        return { old: old.offer, now: now.offer, answer: answer.state, asks: answer.offer?.offer, written, unlocks, held: page.submittedLogins.has(TAB.id) };
+    }, { TAB, SENDER });
+    expect(result).toEqual({ old: 'save', now: 'update', answer: 'ask', asks: 'update', written: [], unlocks: 0, held: true });
+});
+
+// A login offered while keypaste was open, which then locks: act runs with the press waiting on the unlock.
+const pressLocked = (page: Page, { kind, held = [], heldAfter = held, answer, no = '', unlocks = true }:
+    { kind: string, held?: string[], heldAfter?: string[], answer: string, no?: string, unlocks?: boolean }) =>
+    page.evaluate(async ({ TAB, SENDER, kind, held, heldAfter, answer, no, unlocks }) => {
+        const written = [];
+        let logins = held;
+        page.lookups.clear();
+        page.forgetSiteNames();
+        const names = () => ({ state: 'unlocked', site: 'example.com', entries: logins.map(login => ({ login, name: 'App', uuid: `uuid-${login}` })) });
+        keepass.isDatabaseClosed = false;
+        keepass.isKeypasteRunning = true;
+        // As keypaste does, a write to a locked one waits for the unlock too.
+        let unlockNow;
+        const unlock = new Promise(resolve => (unlockNow = resolve));
+        keepass.listLogins = async () => keepass.isDatabaseClosed ? { state: 'locked' } : names();
+        keepass.writeLogin = async (_tab, args) => {
+            if (keepass.isDatabaseClosed && (await unlock, keepass.isDatabaseClosed)) {
+                return { state: 'locked' };
+            }
+            written.push(`${args[3].answer} ${args[3].uuid ?? args[3].login}`);
+            return { state: 'done', written: 'saved', uuid: 'uuid-9' };
+        };
+        page.unlockForTab = async () => (await unlock, keepass.isDatabaseClosed ? 'locked' : 'unlocked');
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind, submitUrl: '' } ], SENDER);
+        const offer = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+        keepass.isDatabaseClosed = true;
+        logins = heldAfter;
+        const writing = page.answerSaveOffer(TAB, [ offer.id, answer ]);
+        const said = no && (await page.answerSaveOffer(TAB, [ offer.id, no ], SENDER)).state;
+        await new Promise(resolve => setTimeout(resolve, 50));
+        keepass.isDatabaseClosed = !unlocks;
+        unlockNow();
+        const result = await writing;
+        return { offered: offer.offer, said, state: result.state, asks: result.offer?.offer, written, held: page.submittedLogins.has(TAB.id) };
+    }, { TAB, SENDER, kind, held, heldAfter, answer, no, unlocks });
+
+for (const no of [ 'not-now', 'never' ]) {
+    test(`The answer ${no} drops a login offered before keypaste locked, while its save, update or choice waits for the unlock`, async ({ page }) => {
+        const dropped = { said: 'done', state: 'refused', written: [], held: false };
+        expect(await pressLocked(page, { kind: 'new', answer: 'save', no })).toMatchObject({ offered: 'save', ...dropped });
+        await page.evaluate(() => page.removeNeverSite({}, [ 'example.com' ]));
+        expect(await pressLocked(page, { kind: 'change', held: [ 'dana' ], answer: 'update', no })).toMatchObject({ offered: 'update', ...dropped });
+        await page.evaluate(() => page.removeNeverSite({}, [ 'example.com' ]));
+        expect(await pressLocked(page, { kind: 'change', held: [ 'dana', 'sam' ], answer: 'choose', no })).toMatchObject({ offered: 'choose', ...dropped });
+    });
+}
+
+test('A login offered before keypaste locked is written after the unlock as it was answered, and asked about where keypaste now holds something else', async ({ page }) => {
+    const done = { state: 'done', held: false };
+    expect(await pressLocked(page, { kind: 'new', answer: 'save' })).toMatchObject({ ...done, written: [ 'save dana' ] });
+    expect(await pressLocked(page, { kind: 'change', held: [ 'dana' ], answer: 'update' })).toMatchObject({ ...done, written: [ 'update uuid-dana' ] });
+    expect(await pressLocked(page, { kind: 'change', held: [ 'dana', 'sam' ], answer: 'choose' })).toMatchObject({ ...done, written: [ 'choose dana' ] });
+
+    const asked = { state: 'ask', written: [], held: true };
+    expect(await pressLocked(page, { kind: 'new', heldAfter: [ 'dana' ], answer: 'save' })).toMatchObject({ ...asked, asks: 'update' });
+    expect(await pressLocked(page, { kind: 'change', held: [ 'dana' ], heldAfter: [ 'dana', 'sam' ], answer: 'update' })).toMatchObject({ ...asked, asks: 'choose' });
+    // Save on an offer that has turned into an update opens keypaste too.
+    expect(await pressLocked(page, { kind: 'new', held: [ 'dana' ], answer: 'save' })).toMatchObject({ ...asked, offered: 'update', asks: 'update' });
+});
+
+test('An update whose unlock is refused is held, and can be pressed again', async ({ page }) => {
+    expect(await pressLocked(page, { kind: 'change', held: [ 'dana' ], answer: 'update', unlocks: false })).toMatchObject({ state: 'locked', written: [], held: true });
+    expect(await page.evaluate(() => page.submittedLogins.values().next().value.offer)).toBe('update');
+});
+
+test('After an unlock the press caused, the site\'s logins are looked up again though the tab has used up its lookups, and only then', async ({ page }) => {
+    const press = (locks: boolean, unlocks: boolean) => page.evaluate(async ({ TAB, SENDER, locks, unlocks }) => {
+        const written = [];
+        const key = `${TAB.id} ${new URL(TAB.url).origin}`;
+        page.lookups.clear();
+        page.forgetSiteNames();
+        keepass.isDatabaseClosed = false;
+        keepass.isKeypasteRunning = true;
+        let logins = [];
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: logins });
+        keepass.writeLogin = async (_tab, args) => (written.push(args[3].answer), { state: 'done', written: 'saved', uuid: 'uuid-9' });
+        page.unlockForTab = async () => (keepass.isDatabaseClosed = !unlocks) ? 'locked' : 'unlocked';
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind: 'new', submitUrl: '' } ], SENDER);
+        const { id } = await page.takeSaveOffer(TAB, [ { stayed: true } ], SENDER);
+        while (page.mayLookUp(TAB.id, TAB.url));
+        const spent = page.lookups.get(key).length;
+        // keypaste got the username elsewhere meanwhile.
+        logins = [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ];
+        keepass.isDatabaseClosed = locks;
+        const { state } = await page.answerSaveOffer(TAB, [ id, 'save' ], SENDER);
+        return { state, written, looks: [ spent, page.lookups.get(key).length ] };
+    }, { TAB, SENDER, locks, unlocks });
+    expect(await press(true, true)).toEqual({ state: 'ask', written: [], looks: [ 3, 1 ] });
+    expect(await press(true, false)).toEqual({ state: 'locked', written: [], looks: [ 3, 3 ] });
+    expect((await press(false, true)).looks).toEqual([ 3, 3 ]);
 });

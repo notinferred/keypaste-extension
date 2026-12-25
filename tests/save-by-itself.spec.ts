@@ -267,7 +267,105 @@ test('Unlocking for a sign-up whose username keypaste turns out to have asks bef
     expect(await written(r)).toEqual([]);
 });
 
-test('A sign-up while keypaste is not running is held, and Try again offers it once keypaste runs', async ({ context }) => {
+// A keypaste that opens, and is unlocked, for the request the person's press sends.
+const opens = (r: Run, features: string[] = []) => r.bg.evaluate(features => (page.unlockForTab = kpxcEvent.messageHandlers.unlock_keypaste = async () => {
+    window.opened = (window.opened ?? 0) + 1;
+    Object.assign(keepass, { features, isKeypasteRunning: true, isDatabaseClosed: false, testAssociation: async () => true });
+    page.forgetSiteNames();
+    return 'unlocked';
+}), features);
+const opened = (r: Run) => r.bg.evaluate(() => window.opened ?? 0);
+
+test('A sign-up while keypaste is closed offers to open it, and saves the login once it is unlocked', async ({ context }) => {
+    const r = await run(context, SIGN_UP, {}, { state: 'not-running', logins: [ 'someone' ] });
+    await says(r, 'barNotSavedYet');
+    await says(r, 'barOpenToSave');
+    expect(await bar(r).locator('button').allTextContents()).toEqual([ message('loginListOpenKeypaste'), message('barNotNow') ]);
+    await opens(r);
+    expect(await opened(r)).toBe(0);
+    await r.answer(message('loginListOpenKeypaste'));
+    await says(r, 'barSaved');
+    expect(await opened(r)).toBe(1);
+    expect(await written(r)).toEqual([ `save dana|made-up-1 on ${HOME}/` ]);
+});
+
+test('Opening keypaste for a sign-up whose username it has asks before it replaces anything', async ({ context }) => {
+    const r = await run(context, SIGN_UP, {}, { state: 'not-running', logins: [ 'dana' ] });
+    await says(r, 'barOpenToSave');
+    await opens(r);
+    await r.answer(message('loginListOpenKeypaste'));
+    await says(r, 'barUpdateTitle');
+    expect(await written(r)).toEqual([]);
+});
+
+test('A keypaste the question to save could not open is left to the person, with Try again', async ({ context }) => {
+    const r = await run(context, SIGN_UP, {}, { state: 'not-running' });
+    await says(r, 'barOpenToSave');
+    await r.bg.evaluate(() => (kpxcEvent.messageHandlers.unlock_keypaste = async () => 'locked'));
+    await r.answer(message('loginListOpenKeypaste'));
+    await says(r, 'barNotRunning');
+    expect(await bar(r).locator('button').allTextContents()).toEqual([ message('loginListTryAgain'), message('barNotNow') ]);
+    expect(await r.held()).toBe(true);
+    expect(await written(r)).toEqual([]);
+});
+
+test('A sign-in offered before keypaste closed is asked about once it opens with that username', async ({ context }) => {
+    const r = await run(context, FORM, { [`${HOME}/welcome`]: { body: '<h1>Orders</h1>' } });
+    await says(r, 'barSaveTitle');
+    await r.bg.evaluate(() => {
+        Object.assign(keepass, { isKeypasteRunning: false, isDatabaseClosed: true, testAssociation: async () => false });
+        keepass.ask = async () => ({ message: { site: 'site.test', entries: [ { login: 'dana', name: 'Site', uuid: 'u0', password: '' } ] } });
+        page.forgetSiteNames();
+    });
+    await r.open(`${HOME}/welcome`);
+    await says(r, 'barOpenToSave');
+    await opens(r, [ 'saves' ]);
+    await r.answer(message('loginListOpenKeypaste'));
+    await says(r, 'barUpdateTitle');
+    expect(await written(r)).toEqual([]);
+});
+
+for (const [ logins, then ] of [ [ [], 'saves it' ], [ [ 'dana' ], 'asks first, as keypaste has its username' ] ] as const) {
+    test(`Save in the toolbar's popup for a login offered while keypaste was closed opens it and ${then}`, async ({ context }) => {
+        const r = await run(context, SIGN_UP, {}, { state: 'not-running', logins: [ ...logins ] });
+        await says(r, 'barOpenToSave');
+        await opens(r);
+        const { state, waiting } = await r.bg.evaluate(async () => {
+            const popup = { url: browser.runtime.getURL('popups/popup.html') };
+            browser.tabs.get = async (id) => ({ id, url: 'https://site.test/welcome' });
+            const { waiting } = await page.popupSaves({}, [ 7 ], popup);
+            const { state } = await page.answerFromPopup({}, [ 7, waiting.id, 'save' ], popup);
+            return { state, waiting: (await page.popupSaves({}, [ 7 ], popup)).waiting?.offer };
+        });
+        expect([ state, waiting ]).toEqual(logins.length > 0 ? [ 'ask', 'update' ] : [ 'done', undefined ]);
+        expect(await written(r)).toEqual(logins.length > 0 ? [] : [ `save dana|made-up-1 on ${HOME}/` ]);
+        if (logins.length > 0) {
+            await says(r, 'barUpdateTitle');
+        } else {
+            await expect(bar(r)).toHaveCount(0);
+        }
+    });
+}
+
+test('Not now on the page\'s bar drops the login while Save in the popup waits for the unlock', async ({ context }) => {
+    const r = await run(context, SIGN_UP, {}, { state: 'not-running' });
+    await says(r, 'barOpenToSave');
+    await opens(r);
+    await r.bg.evaluate(async () => {
+        const unlock = page.unlockForTab;
+        page.unlockForTab = () => new Promise(resolve => (window.unlockNow = () => resolve(unlock())));
+        const popup = { url: browser.runtime.getURL('popups/popup.html') };
+        browser.tabs.get = async (id) => ({ id, url: 'https://site.test/welcome' });
+        const { waiting } = await page.popupSaves({}, [ 7 ], popup);
+        window.saving = page.answerFromPopup({}, [ 7, waiting.id, 'save' ], popup);
+    });
+    await r.answer(message('barNotNow'));
+    await expect.poll(() => r.held()).toBe(false);
+    await r.bg.evaluate(async () => (window.unlockNow(), await window.saving));
+    expect(await written(r)).toEqual([]);
+});
+
+test('A sign-up while keypaste can\'t be reached is held, and Try again offers it once keypaste runs', async ({ context }) => {
     const r = await run(context, SIGN_UP, {}, { state: 'disconnected' });
     await says(r, 'barNotSavedYet');
     await says(r, 'barNotRunning');
@@ -685,8 +783,10 @@ for (const [ what, [ first, second ] ] of Object.entries(OTHER_NAMES)) {
 
 // The account chosen on the page after another was typed: in a heading, a button, several, or none.
 const ASKED_NAMES = {
-    'heads the password with another': [ '<h2>sam@site.test</h2><a href="/">Use dana@site.test</a>', 'sam@site.test' ],
+    'heads the password with another': [ '<h2>sam@site.test</h2><a href="/">Use another account</a>', 'sam@site.test' ],
+    'heads the password with another and offers the one typed': [ '<h2>sam@site.test</h2><a href="/">Use dana@site.test</a>', '' ],
     'names another only in a button': [ '<button type="button">sam@site.test</button>', 'sam@site.test' ],
+    'offers only the one typed': [ '<button type="button">dana@site.test</button>', 'dana@site.test' ],
     'offers several': [ '<button type="button">sam@site.test</button><button type="button">dana@site.test</button>', '' ],
     'names none but its help below': [ '', 'dana@site.test', '<p>Help: sam@site.test</p>' ],
     'gives its own address above': [ '<p>Help: support@site.test</p>', 'dana@site.test' ],
@@ -707,17 +807,25 @@ for (const [ what, [ above, name, below = '' ] ] of Object.entries(ASKED_NAMES))
     });
 }
 
-test('A typed address of a kind sites give for themselves is asked about by itself where the page has it', async ({ context }) => {
-    const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE('<p>info@site.test</p><p>Invited by sam@site.test</p>') } });
-    await r.tab.locator('#email').fill('info@site.test');
-    await r.tab.locator('#next').click();
-    await r.tab.waitForURL('**/password*');
-    await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
-    await r.tab.locator('#pass').fill('made-up-1');
-    await r.tab.locator('#go').click();
-    await says(r, 'barSaveTitle');
-    await names(r, 'info@site.test');
-});
+// A page that only offers accounts does not say which one the password is for, so none is named where there are two.
+for (const [ where, above, name ] of [
+    [ 'in its words', '<p>info@site.test</p><p>Invited by sam@site.test</p>', 'info@site.test' ],
+    [ 'in a button', '<button type="button">info@site.test</button><button type="button">help@site.test</button>', 'info@site.test' ],
+    [ 'in a button beside another account', '<button type="button">sam@site.test</button><button type="button">info@site.test</button>', '' ],
+    [ 'in a button below another account\'s name', '<p>Invited by sam@site.test</p><button type="button">info@site.test</button>', '' ],
+]) {
+    test(`A typed address of a kind sites give for themselves is not taken for the site's own ${where}`, async ({ context }) => {
+        const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) } });
+        await r.tab.locator('#email').fill('info@site.test');
+        await r.tab.locator('#next').click();
+        await r.tab.waitForURL('**/password*');
+        await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+        await r.tab.locator('#pass').fill('made-up-1');
+        await r.tab.locator('#go').click();
+        await says(r, 'barSaveTitle');
+        await names(r, name || message('credentialsNoUsername'));
+    });
+}
 
 test('Accounts a page offers are asked about beside another login of the site, and not when keypaste has one of them', async ({ context }) => {
     for (const [ logins, asks ] of [ [ [ 'old@site.test' ], true ], [ [ 'sam@site.test' ], false ] ] as const) {
