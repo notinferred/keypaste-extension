@@ -9,7 +9,7 @@ const ASKED = [ { id: 'Chrome on laptop', created: 1 } ];
  * The whole background over a keypaste that speaks the sealed protocol. window.ask sends a message as a sender would, window.seen
  * holds each request keypaste got, window.hold names an action it answers only at window.release(), window.mute one it never answers, window.slowness how many ms an answer takes, and storage writes land late, in order.
  */
-const startBackground = async (page: Page, { locked = false, paired = true } = {}) => {
+const startBackground = async (page: Page, { locked = false, paired = true, toolbar = false } = {}) => {
     await page.route('https://background.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Background</title>' }));
     await page.goto('https://background.test/');
     await page.addScriptTag({ path: 'src/common/global.js' });
@@ -91,7 +91,17 @@ const startBackground = async (page: Page, { locked = false, paired = true } = {
             }
         };
     }, { paired, locked });
-    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js', 'init.js' ]) {
+    if (toolbar) {
+        // The real toolbar over one tab the person looks at: window.icons holds each icon it was given.
+        await page.evaluate(() => {
+            delete window.browserAction;
+            window.icons = [];
+            Object.assign(browser, { action: { setIcon: ({ path }) => window.icons.push(path[16]), setBadgeText: () => {}, setBadgeBackgroundColor: () => {} } });
+            browser.tabs.query = async () => [ { id: 7, url: 'https://site.test/' } ];
+            window.stored.toolbarInk = 'dark';
+        });
+    }
+    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', ...(toolbar ? [ 'browserAction.js' ] : []), 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js', 'init.js' ]) {
         await page.addScriptTag({ path: `src/background/${script}` });
     }
     await page.waitForFunction((locked) => keepass.serverPublicKey && (locked ? window.seen.length > 0 : keepass.databaseHash) && !keepassClient.isWaiting(), locked);
@@ -399,3 +409,23 @@ test('While keypaste asks about a pairing its code is in the status of the exten
     expect(result.others).not.toContain('hung');
     expect(result).toMatchObject({ own: [ true, true, true ], leaked: false, told: [ { action: 'pairing_ended' } ], after: false });
 });
+
+for (const [ state, icon, options ] of [
+    [ 'open and paired', 'toolbar-dark-16.png', {} ],
+    [ 'open and not paired', 'toolbar-dark-unpaired-16.png', { paired: false } ],
+    [ 'locked', 'toolbar-dark-locked-16.png', { locked: true } ],
+] as const) {
+    test(`The toolbar shows keypaste ${state} once a page asks, and out of reach once its host has exited`, async ({ page }) => {
+        await startBackground(page, { ...options, toolbar: true });
+        const iconOnceAsked = () => page.evaluate(async (SITE) => {
+            await window.ask('get_status', SITE, []);
+            return window.icons.at(-1);
+        }, SITE);
+        await expect.poll(iconOnceAsked).toBe(`/icons/${icon}`);
+        await page.evaluate(() => {
+            browser.runtime.connectNative = () => { throw new Error('No such host'); };
+            window.port.exit();
+        });
+        await expect.poll(iconOnceAsked).toBe('/icons/toolbar-dark-disconnected-16.png');
+    });
+}
