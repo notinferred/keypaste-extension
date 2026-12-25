@@ -332,20 +332,28 @@ const OTHER_LANGUAGES_USERNAME = new RegExp(`^[^\\p{L}]*(${[ '(dein |ihr )?(benu
     'имя пользователя', 'логин', 'kullanıcı adı(nız)?', 'ユーザー?(名|ネーム|id)', 'ログイン(名|id)?', '사용자 ?(이름|명)', '아이디', '用户名', '用戶名稱?', '使用者名稱' ].join('|')})[^\\p{L}]*([(（].*)?$`, 'iu');
 // Labels of a person's own name, and names of another person's or another site's username.
 const PERSON_WORDS = /\b(display|full|first|last|middle|given|family|real|sur|nick) ?(name)?\b|^\W*(your )?name\W*$/i;
-const LEADS_WITH_USERNAME = /^\W*(your |choose an? )?user ?name\b/i;
+const LEADS_WITH_USERNAME = /^\W*((your|choose|pick|select|enter|create|an?|the|new) )*user ?name\b/i;
 const OTHERS_WORDS = /\b(github|gitlab|twitter|discord|instagram|telegram|facebook|linkedin|steam|skype|slack|reddit|tiktok|youtube|twitch|mastodon|refer\w*|invit\w*|friend\w*|sponsor\w*)\b/i;
 // What a field for a group's name, or for someone who answers for the person, says: never the username of who signs up.
 const GROUP_WORDS = /\b(company|business|employer|agency|workspaces?|teams?|tenant|organi[sz]ation|org|shop|store|merchant|vendor|brand|(sub ?)?domain|school|group|parent[\w'’]*|guardian|mother|father|spouse)\b/i;
 
+const isAddress = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+
+// Whether the person reads that a field is for a group's name. An email field is their own whatever it is called, as "School email" is.
+const isGroupsField = function(input) {
+    const labels = kpxcCodeFields.labelsOf(input);
+    const takesEmail = input.getLowerCaseAttribute('type') === 'email' || autocompleteOf(input).split(/\s+/).includes('email') || isAddress(input.value)
+        || labels.some(text => /\be-?mail/i.test(text));
+    return !takesEmail && labels.some(text => GROUP_WORDS.test(text));
+};
+
 // Whether a field says it takes the login's username: by its autocomplete or its label, never by the name the page's code alone gives it.
 const saysUsername = function(input) {
     const labels = kpxcCodeFields.labelsOf(input);
-    return !says(input, GROUP_WORDS) && (autocompleteOf(input).split(/\s+/).includes('username') || !says(input, OTHERS_WORDS)
+    return !isGroupsField(input) && (autocompleteOf(input).split(/\s+/).includes('username') || !says(input, OTHERS_WORDS)
         && (labels.some(text => LEADS_WITH_USERNAME.test(text)) || !labels.some(text => PERSON_WORDS.test(text)))
         && labels.some(text => LABELLED_USERNAME.test(text) || OTHER_LANGUAGES_USERNAME.test(text)));
 };
-
-const isAddress = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
 // The fields before a password that may take a name with it: those on screen, or as the form is sent and none is, those the person saw.
 const namesBefore = function(passwordField, sent) {
@@ -366,15 +374,16 @@ const namesGivenBefore = function(passwordField, sent) {
 
 /**
  * The username a form sends with its password: the last name field before it. In a sign-up, one the person filled whose label or autocomplete
- * asks for the username comes first, one for a group's name never counts, and an email address comes before a person's own name. In a sign-in
+ * asks for the username comes first, one for a group's name counts only where there is no other, and an email address comes before a person's own name. In a sign-in
  * and a password change only autocomplete="username" comes first.
  */
 kpxcNewPassword.usernameFor = function(passwordField, { sent = false, kind = 'new' } = {}) {
     const signsUp = kind === 'new';
-    const nearest = namesBefore(passwordField, sent).filter(input => !signsUp || !says(input, GROUP_WORDS)).at(-1);
+    const names = namesBefore(passwordField, sent);
+    const nearest = names.filter(input => !signsUp || !isGroupsField(input)).at(-1) ?? names.at(-1);
     const given = namesGivenBefore(passwordField, sent);
     const saying = given.filter(input => saysUsername(input) && (signsUp || autocompleteOf(input).split(/\s+/).includes('username')));
-    const isPersonsName = signsUp && nearest && kpxcCodeFields.labelsOf(nearest).some(text => PERSON_WORDS.test(text));
+    const isPersonsName = signsUp && nearest && !saysUsername(nearest) && kpxcCodeFields.labelsOf(nearest).some(text => PERSON_WORDS.test(text));
     return saying.filter(input => !isAddress(input.value)).at(-1) ?? saying.at(-1) ?? (isPersonsName ? given.filter(input => isAddress(input.value)).at(-1) : undefined) ?? nearest;
 };
 

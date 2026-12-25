@@ -947,6 +947,7 @@ const NEW = `<input id="new" type="password" autocomplete="new-password" ${F}>`;
 const labelled = (label: string, attributes = '') => `<label>${label} <input id="other" ${attributes} ${F}></label>`;
 for (const [ what, field ] of Object.entries({
     'marked as the username': labelled('Nom public', 'autocomplete="username"'), 'labelled User name': labelled('User name'), 'labelled Choose a username': labelled('Choose a username (3 to 20 letters)'),
+    'labelled Username, though its code says workspace': labelled('Username', 'name="workspace_handle"'), 'labelled Create a username, not a real name': labelled('Create a username', 'placeholder="Don\'t use your real name"'),
     'labelled Login': labelled('Login'), 'labelled Handle': labelled('Your handle:'), 'with the placeholder Username': labelled('', 'placeholder="Username"'), 'read out as Username': labelled('', 'aria-label="Username"'),
     ...Object.fromEntries([ 'Benutzername', 'Nombre de usuario', 'Nom d’utilisateur', 'Identifiant *', 'Nome utente', 'Nome de usuário', 'Gebruikersnaam (verplicht)', 'Nazwa użytkownika', 'Användarnamn', 'Brugernavn', 'Brukernavn',
         'Имя пользователя', 'Логин:', 'Kullanıcı adı', 'ユーザー名', 'ログイン', 'ユーザーID', '사용자 이름', '아이디', '用户名', '使用者名稱' ].map(label => [ `labelled ${label}`, labelled(label) ])),
@@ -958,14 +959,13 @@ for (const [ what, field ] of Object.entries({
 }
 
 // Above the email none of these takes its place, whatever the page's code calls them. Below it, an address comes before what is labelled as a
-// person's own name, a group's name never counts, and the rest stay the username as the last name field.
+// person's own name, a group's name does not count, and the rest stay the username as the last name field.
 const CODED = 'name="username"';
 for (const [ what, attributes, below ] of [
     ...[ 'Name', 'Full name', 'First name', 'Last name', 'Display name', 'Nickname', 'Name (optional)', 'Name (required)', 'Enter your name', 'What\'s your name?', 'Contact person', 'Nom', 'Nombre completo', 'Imię i nazwisko', 'お名前', 'Ihr Name', '' ]
         .map(label => [ label, CODED, [ 'Name', 'Full name', 'First name', 'Last name', 'Display name', 'Nickname' ].includes(label) ? 'dana@site.test' : 'Dana' ]),
     [ 'Name', 'name="user[name]"', 'dana@site.test' ],
     ...[ 'Company username', 'Company name', 'Organization account name', 'Store name', 'Parent\'s username', 'Team handle' ].map(label => [ label, CODED, 'dana@site.test' ]),
-    [ 'Username', 'name="workspace_handle"', 'dana@site.test' ], [ 'Username', 'name="shop_handle" autocomplete="username"', 'dana@site.test' ], [ 'Handle', 'name="organization[login]"', 'dana@site.test' ],
     [ 'Twitter username', 'name="twitter_username"', 'Dana' ], [ 'Username of the friend who invited you', 'name="referrer"', 'Dana' ], [ 'We never show your login to anyone', '', 'Dana' ],
 ]) {
     test(`A field labelled ${what || 'nothing'}, with ${attributes || 'no name'}, does not take the email's place as the username`, async ({ page }) => {
@@ -991,6 +991,75 @@ for (const [ site, html, username ] of [
         expect((await signUpWith(page, { ...Object.fromEntries(Object.entries(typed).filter(([ id ]) => html.includes(`id="${id}"`))), new: 'made-up-1' })).map(login => login.username)).toEqual([ username ]);
     });
 }
+
+// The person's own email counts whatever it is called, and a username's label holds beside words of a person's name.
+const FIELD = (id: string, label: string, attributes = '') => `<label>${label} <input id="${id}" ${attributes} ${F}></label>`;
+const MAIL = (label: string, attributes = 'type="email" name="email"') => FIELD('mail', label, attributes);
+const PHONE = FIELD('other', 'Phone', 'type="tel" name="phone"');
+for (const [ what, html, other, username ] of [
+    [ 'Phone and School email', `${PHONE}${MAIL('School email')}`, '5551234567', 'dana@site.test' ],
+    [ 'Phone and an email whose code says group', `${PHONE}${MAIL('Email').replace('name="email"', 'name="input-group-email"')}`, '5551234567', 'dana@site.test' ],
+    [ 'Contact person and Business email', `${labelled('Contact person')}${MAIL('Business email')}`, 'Dana Example', 'dana@site.test' ],
+    [ 'Nom and an email the code calls the company\'s', `${labelled('Nom')}${MAIL('E-mail', 'type="email" name="company[email]"')}`, 'Dana Example', 'dana@site.test' ],
+    [ 'Full name and Company email as a text field', `${labelled('Full name')}${MAIL('Company email', 'name="company_email"')}`, 'Dana Example', 'dana@site.test' ],
+    [ 'Business email alone', MAIL('Business email'), '', 'dana@site.test' ],
+    [ 'Company name alone', labelled('Company name', 'name="company"'), 'acme', 'acme' ],
+    [ 'a Username its code calls the team\'s alone', labelled('Username', 'name="team_username"'), 'dana', 'dana' ],
+    [ 'an email and Create a username, which should not be the real name', `${MAIL('Email')}${labelled('Create a username', 'placeholder="Don\'t use your real name"')}`, 'dana', 'dana' ],
+    [ 'an email and Pick a username, which is the display name', `${MAIL('Email')}${labelled('Pick a username (this is your display name)')}`, 'dana', 'dana' ],
+    [ 'an email and Display name, which says the username is private', `${MAIL('Email')}${labelled('Display name (your username stays private)')}`, 'Dana', 'dana@site.test' ],
+]) {
+    test(`A sign-up with ${what} is sent with ${username}`, async ({ page }) => {
+        await loadSite(page, signUp(`${html}${NEW}`));
+        expect((await signUpWith(page, { ...(html.includes('id="other"') ? { other } : {}), ...(html.includes('id="mail"') ? { mail: 'dana@site.test' } : {}), new: 'made-up-1' }))
+            .map(login => login.username)).toEqual([ username ]);
+    });
+}
+
+const TYPED = { other: 'dana', mail: 'dana@site.test', extra: 'typed too' };
+for (const [ what, html, username, empty ] of [
+    [ 'Username and School', `${labelled('Username')}${FIELD('extra', 'School', 'name="school"')}`, 'dana' ],
+    [ 'Username, Email and Mobile', `${labelled('Username')}${MAIL('Email')}${FIELD('extra', 'Mobile', 'name="m"')}`, 'dana' ],
+    [ 'Username, Email and Friend code', `${labelled('Username')}${MAIL('Email')}${FIELD('extra', 'Friend code (optional)', 'name="ref"')}`, 'dana' ],
+    [ 'Email, Username and an empty Referral username', `${MAIL('Email')}${labelled('Username')}${FIELD('extra', 'Referral username', 'name="ref"')}`, 'dana', 'extra' ],
+    [ 'Email and a Username whose hint speaks of a first letter', `${MAIL('Email')}${labelled('Username', 'title="The first character must be a letter"')}`, 'dana' ],
+    [ 'Create a username, with a first letter in brackets, and Email', `${labelled('Create a username (first character a letter)')}${MAIL('Email')}`, 'dana' ],
+    [ 'Email and Login name', `${MAIL('Email')}${labelled('Login name')}`, 'dana' ],
+    [ 'Nickname alone', labelled('Nickname'), 'dana' ],
+    [ 'Email or username alone', MAIL('Email or username', 'name="login"'), 'dana@site.test' ],
+    [ 'Company and Email', `${labelled('Company')}${MAIL('Email')}`, 'dana@site.test' ],
+    [ 'an organization\'s email and Username', `${MAIL('Email', 'type="email" name="org_email"')}${labelled('Username')}`, 'dana' ],
+]) {
+    test(`A sign-up's username is ${username} with ${what}`, async ({ page }) => {
+        await loadSite(page, signUp(`${html}${NEW}`));
+        const typed = Object.fromEntries(Object.entries(TYPED).filter(([ id ]) => html.includes(`id="${id}"`) && id !== empty));
+        expect((await signUpWith(page, { ...typed, new: 'made-up-1' })).map(login => login.username)).toEqual([ username ]);
+    });
+}
+
+test('In every order of three fields, only a field labelled as the username takes the place of an email last above the password', async ({ page }) => {
+    await loadSite(page, '<main></main>');
+    const wrong = await page.evaluate(() => {
+        const fields = { 'Phone': [ '5551234567', 'type="tel"' ], 'Name': [ 'Dana' ], 'Contact person': [ 'Dana' ], 'Nom': [ 'Dana', 'name="username"' ], 'Company': [ 'acme' ], 'Team handle': [ 'acme' ],
+            'Email': [ 'dana@site.test', 'type="email"' ], 'School email': [ 'dana@school.test', 'type="email"' ], 'Work e-mail': [ 'dana@work.test', 'name="company"' ], 'Username': [ 'dana', 'name="team"' ] };
+        const names = Object.keys(fields);
+        const isEmail = (name) => /mail/.test(name.toLowerCase());
+        const wrong = [];
+        for (const order of names.flatMap(a => names.flatMap(b => names.map(c => [ a, b, c ]))).filter(order => new Set(order).size === 3)) {
+            document.querySelector('main').innerHTML = `<form>${order.map(name => `<label>${name} <input ${fields[name][1] ?? ''} value="${fields[name][0]}" style="display:block;width:240px;height:28px"></label>`).join('')}
+                <input id="new" type="password" autocomplete="new-password" style="display:block;width:240px;height:28px"></form>`;
+            const inputs = [ ...document.querySelectorAll('main label input') ] as HTMLInputElement[];
+            inputs.forEach(input => kpxcForm.namesGiven.set(input, input.value));
+            const chosen = order[inputs.indexOf(kpxcNewPassword.usernameFor(document.getElementById('new'), { sent: true, kind: 'new' }))];
+            const expected = order.includes('Username') ? 'Username' : isEmail(order[2]) ? order[2] : undefined;
+            if (expected ? chosen !== expected : [ 'Company', 'Team handle' ].includes(chosen)) {
+                wrong.push(`${order.join(', ')}: ${chosen}`);
+            }
+        }
+        return wrong;
+    });
+    expect(wrong).toEqual([]);
+});
 
 const CURRENT = `<input id="current" type="password" autocomplete="current-password" ${F}>`;
 const PREFILLED = EMAIL.replace('type=', 'value="dana@site.test" type=');
@@ -1151,12 +1220,16 @@ const ACCOUNT = (attributes: string) => `${labelled('Username', attributes)}${EM
 const FILLED = `${labelled('Username', 'name="user[handle]" value="dana"')}${PREFILLED}`;
 for (const [ what, html, values, logins, bar, written ] of [
     [ 'A sign-up whose email keypaste has a login under offers to update that one', `${ACCOUNT('')}${NEW}`, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' }, [ 'dana@site.test' ], 'barUpdateTitle', [] ],
+    [ 'A sign-up whose email is one of several logins of the site is left to keypaste to match', `${ACCOUNT('')}${NEW}`, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' }, [ 'dana@site.test', 'other' ], 'barChoose', [] ],
     [ 'A sign-up whose username keypaste has, and not its email, offers to update that one', `${ACCOUNT('')}${NEW}`, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' }, [ 'dana' ], 'barUpdateTitle', [] ],
     [ 'A sign-in by a marked username offers nothing where keypaste has a login under the email typed beside it', `${ACCOUNT('autocomplete="username"')}${CURRENT}`, { other: 'dana', email: 'dana@site.test', current: 'made-up-1' }, [ 'dana@site.test' ], null, [] ],
     [ 'A sign-in with a company\'s username beside a known email offers nothing', `${labelled('Company username', 'name="company_username"')}${EMAIL}${CURRENT}`, { other: 'acme', email: 'dana@site.test', current: 'made-up-1' }, [ 'dana@site.test' ], null, [] ],
     [ 'A profile confirmed by its password, for a known email, offers nothing', `${FILLED}${CURRENT}`, { current: 'made-up-1' }, [ 'dana@site.test' ], null, [] ],
     [ 'A password change beside a known email offers to update it', `${FILLED}${CURRENT}${NEW}`, { current: 'made-up-0', new: 'made-up-1' }, [ 'dana@site.test' ], 'barUpdateTitle', [] ],
     [ 'A sign-up to a workspace keypaste has the name of is saved under the email', `${labelled('Workspace', 'name="workspace_handle"')}${EMAIL}${NEW}`, { other: 'acme', email: 'dana@site.test', new: 'made-up-1' }, [ 'acme' ], 'barSaved', [ 'dana@site.test' ] ],
+    [ 'A sign-up with a phone number and a school email is saved under the email', `${labelled('Phone', 'type="tel" name="phone"')}${EMAIL.replace('<input', '<label for="email">School email</label><input')}${NEW}`, { other: '5551234567', email: 'dana@site.test', new: 'made-up-1' }, [], 'barSaved', [ 'dana@site.test' ] ],
+    [ 'A sign-in marked as a new password, with a business email keypaste has, offers to update it', `${EMAIL.replace('<input', '<label for="email">Business email</label><input')}${NEW}`, { email: 'dana@site.test', new: 'made-up-1' }, [ 'dana@site.test' ], 'barUpdateTitle', [] ],
+    [ 'A sign-up whose username and email keypaste both has is left to keypaste to match', `${ACCOUNT('')}${NEW}`, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' }, [ 'dana@site.test', 'dana' ], 'barChoose', [] ],
     [ 'A sign-up with a person\'s name its code calls username is saved under the email', `${labelled('Nom', 'name="username"')}${EMAIL}${NEW}`, { other: 'Dana Example', email: 'dana@site.test', new: 'made-up-1' }, [], 'barSaved', [ 'dana@site.test' ] ],
 ] as const) {
     test(what, async ({ context }) => {
@@ -1176,3 +1249,12 @@ for (const [ what, html, values, logins, bar, written ] of [
         expect(await r.bg.evaluate(() => window.written.map(args => args[3].login))).toEqual(written);
     });
 }
+
+test('Update on a sign-up whose email keypaste has a login under goes to that login', async ({ context }) => {
+    const r = await run(context, `<form action="/welcome">${ACCOUNT('')}${NEW}<button id="go">Sign up</button></form>`, { keypaste: { logins: [ 'dana@site.test' ] }, act: async r => {
+        await fillAll(r.tab, { other: 'dana', email: 'dana@site.test', new: 'made-up-1' });
+        await r.tab.locator('#go').click();
+    } });
+    await r.answer(message('barUpdate'));
+    await expect.poll(() => r.bg.evaluate(() => window.written.map(args => [ args[3].answer, args[3].uuid ]))).toEqual([ [ 'update', 'u0' ] ]);
+});
