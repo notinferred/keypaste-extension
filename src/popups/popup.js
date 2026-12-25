@@ -163,9 +163,8 @@ const showReadyStrip = async function(status) {
         return;
     }
 
-    // Every keypaste since these features came offers all of them once paired, so one missing means an older keypaste. Without saves a
-    // keypaste only asks more often, which needs no update.
-    if (Object.values(Feature).some(feature => feature !== Feature.SAVES && !status.features?.includes(feature))) {
+    // Every keypaste since these features came offers all of them once paired, so one missing means an older keypaste.
+    if (Object.values(Feature).some(feature => !QUIET_FEATURES.includes(feature) && !status.features?.includes(feature))) {
         showStrip({ text: tr('popupOutOfDate'), tone: 'warn', icon: 'alert-triangle', ready: true, action: [ tr('loginListOpenKeypaste'), () => openKeypaste('open') ] });
         return;
     }

@@ -483,6 +483,17 @@ for (const [ what, reach ] of Object.entries(ASKS_TO_OPEN)) {
     });
 }
 
+test('A sign-up with an email and a username saves both by itself', async ({ context }) => {
+    const r = await begin(context, SIGN_UP.replace('<input id="user"', `<label>Email <input id="mail" type="email" autocomplete="email" ${F}></label><input id="user"`),
+        { [`${HOME}/welcome`]: { body: `<p>Check your email</p>${WELCOME}` } }, { features: [ 'saves', 'email' ] });
+    await r.tab.locator('#mail').fill('dana@site.test');
+    await send(r);
+    await says(r, 'barSaved');
+    await names(r, 'dana');
+    expect(await r.bg.evaluate(() => window.written.map(([ , , , { login, email, answer } ]) => [ answer, login, email ]))).toEqual([ [ 'automatic', 'dana', 'dana@site.test' ] ]);
+    expect(r.received.join()).not.toContain('dana@site.test');
+});
+
 test('A login keypaste could not write is kept, said so, and Try again saves it', async ({ context }) => {
     const r = await begin(context, FORM);
     await r.bg.evaluate(() => {

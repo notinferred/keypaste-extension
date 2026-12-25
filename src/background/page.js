@@ -460,7 +460,7 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         // Whether the username is the person's: typed or filled by keypaste in sight, or in the step before and the one address the page
         // names, which foundName gives.
         nameGiven: !isStepName && sent.foundName === undefined || isStepNamed(sent, step) && [ '', sent.foundName ].includes(username.toLowerCase()),
-        // The email typed beside a sign-up's username, or in the step before. keypaste has no place for it yet, so it only finds a login saved under it.
+        // The email typed beside a sign-up's username, or in the step before, kept with the login. It also finds a login saved under it.
         email: String(sent.email ?? (isStepName ? sent.username : stepEmail)),
         password: String(sent.password),
         kind: sent.kind,
@@ -887,8 +887,11 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
     }
 
     const fields = { login: submitted.username, password: submitted.password, answer: answer };
+    const email = submitted.email.trim();
     if (answer === 'update') {
         fields.uuid = submitted.uuid;
+    } else if (keepass.features.includes(Feature.EMAIL) && isKeptEmail(email) && email.toLowerCase() !== submitted.username.toLowerCase()) {
+        fields.email = email;
     }
 
     submitted.writing = (async () => {

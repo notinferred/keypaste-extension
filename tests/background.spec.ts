@@ -128,6 +128,45 @@ test('A sign-up whose generated password keypaste keeps as a draft is offered Sa
     expect(offered).toBe('save');
 });
 
+// What set-login is given for a sign-up answered so, with these features and logins on the site.
+const signUpSent = (page: Page, sent, answer: string, { features = [ 'saves', 'email' ], logins = [] as string[], kind = 'new' } = {}) => page.evaluate(async ({ sent, answer, features, logins, kind, TAB, SENDER }) => {
+    const [ written, logged ] = [ [], [] ];
+    window.logError = (...words) => logged.push(words.join(' '));
+    Object.assign(keepass, { features, isDatabaseClosed: false, writeLogin: async (_tab, args) => (written.push(args), { state: 'refused' }),
+        listLogins: async () => ({ state: 'unlocked', site: 'example.com', entries: logins.map((login, i) => ({ login, name: 'App', uuid: `uuid-${i}` })) }) });
+    page.lookups.clear();
+    await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-1', kind, ...sent } ], SENDER);
+    const offer = await page.takeSaveOffer(TAB, [], SENDER);
+    await page.answerSaveOffer(TAB, [ offer.id, answer ], SENDER);
+    return { fields: written.map(args => args[3]), told: JSON.stringify([ offer, logged ]) };
+}, { sent, answer, features, logins, kind, TAB, SENDER });
+
+test('A sign-up\'s email is sent beside its username, by each answer that can save a new login, and told to no page or log', async ({ page }) => {
+    for (const [ answer, options ] of [ [ 'save', {} ], [ 'automatic', {} ], [ 'choose', { logins: [ 'kim', 'dana' ] } ] ] as const) {
+        const { fields, told } = await signUpSent(page, { email: ' dana@site.test ' }, answer, options);
+        expect(fields).toEqual([ { login: 'dana', password: 'typed-1', answer, email: 'dana@site.test' } ]);
+        expect(told).not.toContain('dana@site.test');
+    }
+});
+
+test('An email is left out of an update, for a keypaste that doesn\'t keep it, and where it is the username', async ({ page }) => {
+    const email = 'dana@site.test';
+    const update = await signUpSent(page, { email }, 'update', { logins: [ 'dana' ] });
+    expect(update.fields).toEqual([ { login: 'dana', password: 'typed-1', answer: 'update', uuid: 'uuid-0' } ]);
+    for (const [ sent, options ] of [ [ { email }, { features: [ 'saves' ] } ], [ { email }, { features: [] } ], [ {}, {} ], [ { email, username: 'Dana@Site.test' }, {} ] ] as const) {
+        const { fields } = await signUpSent(page, sent, 'save', options);
+        expect(fields.map(({ login, answer, ...rest }) => [ answer, Object.keys(rest) ])).toEqual([ [ 'save', [ 'password' ] ] ]);
+    }
+});
+
+test('An email keypaste would not take is left out, and the login is saved without it', async ({ page }) => {
+    const longest = `${'a'.repeat(310)}@site.test`;
+    expect((await signUpSent(page, { email: longest }, 'save')).fields[0].email).toBe(longest);
+    for (const email of [ `a${longest}`, 'dana', '@site.test', 'dana@site', 'dana@.test', 'dana@site.', 'da na@site.test', 'dana@a@site.test', 'dana\u0007@site.test', 'da{na@site.test', 'mailto:dana@site.test' ]) {
+        expect((await signUpSent(page, { email }, 'save')).fields, email.slice(0, 40)).toEqual([ { login: 'dana', password: 'typed-1', answer: 'save' } ]);
+    }
+});
+
 test('The Update bar names the matching login\'s username as keypaste listed it', async ({ page }) => {
     const offer = await page.evaluate(async ({ TAB, SENDER }) => {
         keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [ { login: 'Dana', name: 'App', uuid: 'uuid-1' } ] });
