@@ -145,7 +145,7 @@ const noteShown = function(field, names) {
     }
 
     const form = kpxcNewPassword.sentFormOf(scope);
-    const name = kpxcNewPassword.usernameFor(form?.currentField ?? form?.newField, { sent: true });
+    const name = kpxcNewPassword.usernameFor(form?.currentField ?? form?.newField, { sent: true, kind: form?.kind });
     kpxcForm.namesShown.set(scope, { field: name, value: names.get(name) ?? '' });
 };
 
@@ -281,9 +281,9 @@ kpxcForm.watchSubmits = function() {
     }, true);
 };
 
-// Whether Enter in a field outside every form sends a login: from one of its passwords, or from its username when marked as one.
+// Whether Enter in a field outside every form sends a login: from one of its passwords, or from its username or its last name field when marked as one.
 const sendsLogin = (from, form, name) => [ form.currentField, form.newField, form.confirmField ].includes(from)
-    || (from === name && kpxcNewPassword.isMarkedUsername(from));
+    || ((from === name || kpxcNewPassword.isNearestName(from, form.currentField ?? form.newField)) && kpxcNewPassword.isMarkedUsername(from));
 
 /**
  * Hands the background the login a form is sending, when its password is one the person gave: a sign-up's or a change's new
@@ -312,7 +312,7 @@ kpxcForm.submitted = function(scope, { kind, from, button } = {}) {
         return;
     }
 
-    const name = kpxcNewPassword.usernameFor(form.currentField ?? field, { sent: true });
+    const name = kpxcNewPassword.usernameFor(form.currentField ?? field, { sent: true, kind: form.kind });
     const sentBy = button ?? buttonOfEnter(scope);
     const signsIn = Boolean(sentBy) && kindSentBy(sentBy) === 'login';
     if ((name && !kpxcForm.isNameKept(name)) || !kpxcNewPassword.isOneLogin(scope, form, name, { signsIn: signsIn }) || (from && !sendsLogin(from, form, name))) {
@@ -324,9 +324,10 @@ kpxcForm.submitted = function(scope, { kind, from, button } = {}) {
     const username = name?.value ?? '';
     const signs = kpxcAnswer.waitFor({ field, scope, button, kind: form.kind });
     kpxcAnswer.isAwaited = window.self === window.top;
+    const email = kpxcNewPassword.emailBeside(form.currentField ?? field, name, form.kind);
     // A username typed in a step before, on this page or another, is taken for this password's only when the page names it.
     const isTyped = username !== '' && kpxcForm.namesGiven.has(name) && kpxcAnswer.isDrawn(name);
-    sendMessage('remember_submitted_login', [ { ...loginFrom(field, username, form.kind), ...(signs.length > 0 ? { signs } : {}),
+    sendMessage('remember_submitted_login', [ { ...loginFrom(field, username, form.kind), ...(email ? { email } : {}), ...(signs.length > 0 ? { signs } : {}),
         ...(isTyped ? {} : { foundName: kpxcAnswer.namedAddress(), ...(form.kind === 'change' ? {} : { above: kpxcAnswer.namesAbove(field) }) }) } ]);
 };
 
@@ -335,7 +336,7 @@ const noteNameStep = function(scope) {
     const name = kpxcForm.inputsOf(scope).find(input => kpxcForm.isShown(input) && kpxcForm.namesGiven.get(input) && kpxcNewPassword.isNameField(input)
         && kpxcNewPassword.isMarkedUsername(input) && kpxcForm.isNameKept(input));
     if (name && !kpxcAnswer.isNewsletter(name.form) && !kpxcForm.inputsOf(scope).some(input => kpxcForm.isPasswordField(input) && kpxcForm.isShown(input))) {
-        sendMessage('remember_username', [ name.value ]);
+        sendMessage('remember_username', [ name.value, kpxcNewPassword.isSignUpStep(name) ]);
     }
 };
 
@@ -343,8 +344,8 @@ const loginFrom = (field, username, kind) => ({ username: username, password: fi
     submitUrl: kpxc.getFormActionUrl({ form: field.form ?? null, username: null, password: field }) });
 
 // The username a form shows with a password, when it is the person's.
-const givenName = function(password) {
-    const name = kpxcNewPassword.usernameFor(password, { sent: true });
+const givenName = function(password, kind) {
+    const name = kpxcNewPassword.usernameFor(password, { sent: true, kind: kind });
     return name && kpxcForm.isNameKept(name) ? name.value : '';
 };
 
@@ -358,7 +359,7 @@ kpxcForm.givenIn = function(field) {
     const passwords = kpxcForm.inputsOf(scope).filter(input => kpxcForm.isPasswordField(input) && !kpxcCodeFields.isCodeField(input));
     const password = [ form?.kind === 'login' ? form.currentField : form?.newField, kpxcForm.lastPassword.get(scope), field ]
         .find(input => passwords.includes(input) && kpxcForm.holdsGiven(input));
-    return password ? { login: loginFrom(password, givenName(password), form?.kind ?? 'login') } : { notGiven: passwords.some(input => input.value) };
+    return password ? { login: loginFrom(password, givenName(password, form?.kind ?? 'login'), form?.kind ?? 'login') } : { notGiven: passwords.some(input => input.value) };
 };
 
 // keypaste's password was applied, so the login is held as the person fills in the rest, in case the form's sending is not seen.
@@ -375,6 +376,6 @@ kpxcForm.noteApplied = async function() {
 kpxcForm.holdApplied = async function() {
     const field = kpxcForm.applied;
     if (kpxcForm.holdsGiven(field)) {
-        await sendMessage('remember_submitted_login', [ { ...loginFrom(field, givenName(field), 'new'), unsent: true } ]);
+        await sendMessage('remember_submitted_login', [ { ...loginFrom(field, givenName(field, 'new'), 'new'), unsent: true } ]);
     }
 };

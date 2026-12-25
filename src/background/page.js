@@ -308,7 +308,7 @@ const OFFERED_PAGES = 5;
 
 // Each tab's last submitted login, held only in memory until it is saved, the person answers its bar or it expires.
 page.submittedLogins = new Map();
-// Each tab's username from the first step of a sign-in, { url, username, at }.
+// Each tab's username from the first step of a sign-in or sign-up, { url, username, signsUp, at }.
 page.typedNames = new Map();
 // What keypaste saved or updated, by the login's uuid, while Undo may take it back; never a password.
 page.lastWrites = new Map();
@@ -443,10 +443,13 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         return false;
     }
 
-    const username = String(sent.username ?? '');
     const typed = page.typedNames.get(tab.id);
     const step = typed && Date.now() - typed.at <= SUBMITTED_LOGIN_MS && page.isSameSite(url, typed.url) ? typed : undefined;
+    // A sign-up that asked for its username on the page before sends its email with the password.
+    const isStepName = sent.kind === 'new' && step?.signsUp === true && String(sent.username ?? '').includes('@');
+    const username = isStepName ? step.username : String(sent.username ?? '');
     const names = username || !step || isStepNamed(sent, step) ? [] : namesAskedAbout(sent.above, step);
+    const stepEmail = sent.kind === 'new' && username && step?.username.includes('@') && !username.includes('@') ? step.username : '';
     const submitted = {
         id: crypto.randomUUID(),
         url: url,
@@ -456,7 +459,9 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         mayBe: names.length > 1 ? names : [],
         // Whether the username is the person's: typed or filled by keypaste in sight, or in the step before and the one address the page
         // names, which foundName gives.
-        nameGiven: sent.foundName === undefined || isStepNamed(sent, step) && [ '', sent.foundName ].includes(username.toLowerCase()),
+        nameGiven: !isStepName && sent.foundName === undefined || isStepNamed(sent, step) && [ '', sent.foundName ].includes(username.toLowerCase()),
+        // The email typed beside a sign-up's username, or in the step before. keypaste has no place for it yet, so it only finds a login saved under it.
+        email: String(sent.email ?? (isStepName ? sent.username : stepEmail)),
         password: String(sent.password),
         kind: sent.kind,
         signs: Array.isArray(sent.signs) ? sent.signs.map(String) : [],
@@ -487,10 +492,10 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
 };
 
 // Keeps the username the person sent in the first step of a sign-in, for the password they send next on the site.
-page.rememberUsername = async function(tab, [ username ] = [], sender) {
+page.rememberUsername = async function(tab, [ username, signsUp = false ] = [], sender) {
     const url = pageUrlOf(tab, sender);
     if (url && tab?.id && username) {
-        page.typedNames.set(tab.id, { url, username: String(username), at: Date.now() });
+        page.typedNames.set(tab.id, { url, username: String(username), signsUp: signsUp === true, at: Date.now() });
     }
 };
 
@@ -821,7 +826,10 @@ const saveOfferFor = function(submitted, answer) {
     }
 
     const entries = answer.entries ?? [];
-    const sameUsername = (entry) => Boolean(submitted.username) && entry.login.toLowerCase() === submitted.username.toLowerCase();
+    const has = (name) => entries.some(entry => entry.login.toLowerCase() === name.toLowerCase());
+    // The login may have been saved under the email typed beside its username.
+    const username = submitted.email && !has(submitted.username) && has(submitted.email) ? submitted.email : submitted.username;
+    const sameUsername = (entry) => Boolean(username) && entry.login.toLowerCase() === username.toLowerCase();
     if (isSignIn) {
         const isUnknown = submitted.username ? !entries.some(sameUsername) : submitted.mayBe.length > 0 && !entries.some(({ login }) => submitted.mayBe.includes(login.toLowerCase()));
         if (entries.length === 0 || isUnknown) {
