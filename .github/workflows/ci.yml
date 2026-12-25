@@ -57,6 +57,16 @@ jobs:
           npx playwright install --with-deps ${{ matrix.browser }}
           npx playwright test --retries=0 --project=${{ matrix.browser }} --shard=${{ matrix.part }}/2
 
+      # A failure that comes now and then may not come again, so its recording is kept.
+      - name: Keep the recordings of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-${{ matrix.browser }}-${{ matrix.part }}-${{ github.run_attempt }}
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
   load:
     name: the built extension loads in both browsers
     runs-on: ubuntu-24.04
