@@ -255,13 +255,17 @@ class CredentialAutocomplete extends Autocomplete {
         }
 
         if (this.elements.length === 0) {
-            rows.push({ kind: 'note', text: tr('noLoginYet') });
+            rows.push({ kind: 'note', text: this.emptyNote() });
         }
 
         if (vaults.size === 1) {
             rows.push({ kind: 'footer', vaultName: [ ...vaults ][0] });
         }
         return rows;
+    }
+
+    emptyNote() {
+        return tr('noLoginYet');
     }
 
     async act(row) {
@@ -378,12 +382,16 @@ class CredentialAutocomplete extends Autocomplete {
 const kpxcUserAutocomplete = new CredentialAutocomplete();
 
 /**
- * The list a one-time code field opens: the page's logins by name, the one last filled here first, and a pick fills that login's
+ * The list a one-time code field opens: the page's logins by name, without those keypaste says have no code, the one last filled here first, and a pick fills that login's
  * current code, and nothing else of it, into the code field it was opened in.
  */
 class CodeAutocomplete extends CredentialAutocomplete {
     hint() {
         return tr('fillHintCode');
+    }
+
+    emptyNote() {
+        return kpxc.features.includes(Feature.CODES) ? tr('noCodeYet') : super.emptyNote();
     }
 
     async combinationFor(field) {
@@ -419,7 +427,7 @@ class CodeAutocomplete extends CredentialAutocomplete {
     async take(answer) {
         const filled = await sendMessage('page_get_login_id');
         this.answer = answer;
-        this.elements = [ ...(answer.entries ?? []) ].sort((a, b) => (b.uuid === filled) - (a.uuid === filled));
+        this.elements = (answer.entries ?? []).filter(entry => !entry.codeless).sort((a, b) => (b.uuid === filled) - (a.uuid === filled));
     }
 
     async pick(uuid) {

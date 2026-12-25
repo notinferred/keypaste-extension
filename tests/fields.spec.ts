@@ -582,6 +582,40 @@ test('A code is never filled into a field that is not a code field, nor into box
 const SIGN_IN = `<form onsubmit="event.preventDefault()"><input id="username" autocomplete="username" ${FIELD}>
     <input id="password" type="password" autocomplete="current-password" ${FIELD}></form>`;
 
+const CODE_FIELD = `<form onsubmit="event.preventDefault()"><input id="code" autocomplete="one-time-code" ${FIELD}></form>`;
+const codeAnswers = (logins: [ string, boolean? ][], features: string[], lockedVaults: string[] = []) => ({
+    get_status: { keypasteAvailable: true, features }, list_logins: { ...LOGINS, lockedVaults,
+        entries: logins.map(([ login, codeless ], i) => ({ name: 'Site', login, uuid: `${i}`.repeat(32), vault: '', ...(codeless ? { codeless } : {}) })) } });
+
+test('A code field lists the logins that have a code or may have one, and says so where none has', async ({ page }) => {
+    const list = page.locator('.kpxcAutocomplete-container--visible');
+    for (const [ logins, features, shown, note ] of [
+        [ [ [ 'dana', true ], [ 'sam' ] ], [ 'codes' ], [ 'sam' ], '' ],
+        [ [ [ 'dana' ], [ 'sam' ] ], [ 'fill' ], [ 'dana', 'sam' ], '' ],
+        [ [ [ 'dana', true ] ], [ 'codes' ], [], 'noCodeYet' ],
+        [ [], [ 'codes' ], [], 'noCodeYet' ],
+        [ [], [ 'fill' ], [], 'noLoginYet' ],
+    ] as const) {
+        await loadSite(page, CODE_FIELD, codeAnswers(logins.map(login => [ ...login ]), [ ...features ]));
+        await page.evaluate(() => kpxcCodeAutocomplete.open(document.getElementById('code')));
+        await list.waitFor();
+        expect(await list.getByRole('option').count(), note).toBe(shown.length);
+        const words = await wordsIn(list);
+        for (const login of [ 'dana', 'sam' ]) {
+            expect(words.includes(login)).toBe((shown as readonly string[]).includes(login));
+        }
+        for (const key of [ 'noCodeYet', 'noLoginYet' ]) {
+            expect(words.includes(message(key)), key).toBe(key === note);
+        }
+    }
+});
+
+test('A login without a code is still listed on a username field', async ({ page }) => {
+    await loadSite(page, SIGN_IN, codeAnswers([ [ 'dana', true ] ], [ 'codes' ]));
+    await page.locator('#username').click();
+    await expect.poll(() => wordsIn(page.locator('.kpxcAutocomplete-container--visible'))).toContain('dana');
+});
+
 test('The list opens on a person\'s click in a login field, never on focus, autofocus or a script\'s click', async ({ page }) => {
     await loadSite(page, SIGN_IN.replace('id="username"', 'id="username" autofocus'), { list_logins: LOGINS });
     await page.evaluate(() => {

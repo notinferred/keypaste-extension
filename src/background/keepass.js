@@ -104,7 +104,8 @@ keepass.listLogins = async function(tab, args = []) {
         keepass.updateLastUsed(keepass.databaseHash);
         return {
             state: 'unlocked',
-            entries: removeDuplicateEntries(message.entries ?? []).map(entry => ({ login: entry.login, name: entry.name, uuid: entry.uuid, vault: entry.vault ?? '' })),
+            entries: removeDuplicateEntries(message.entries ?? []).map(entry => ({ login: entry.login, name: entry.name, uuid: entry.uuid, vault: entry.vault ?? '',
+                ...(isCodeless(entry) ? { codeless: true } : {}) })),
             lockedVaults: message.lockedVaults ?? [],
             site: message.site ?? '',
             warning: message.warning ?? '',
@@ -1134,6 +1135,9 @@ const continuationOf = function(message) {
         continueSeconds: Number(message?.continueSeconds) || 0,
     };
 };
+
+// Whether keypaste says that a login has no one-time code. Without its word that is not known.
+const isCodeless = (entry) => keepass.features.includes(Feature.CODES) && entry.hasCode === 'false';
 
 const removeDuplicateEntries = function(arr) {
     const newArray = [];

@@ -117,6 +117,20 @@ test('Not now drops the login unsaved, and Never for this site keeps the site in
     expect(result.after).toEqual([]);
 });
 
+test('Only keypaste\'s own word marks a login as having no one-time code', async ({ page }) => {
+    const listed = await page.evaluate(async ({ TAB }) => {
+        Object.assign(keepass, { isConnected: true, isKeypasteAvailable: true, isDatabaseClosed: false, testAssociation: async () => true, getCryptoKeys: () => [], getCryptoKey: () => [ 'id', 'key' ] });
+        keepass.ask = async () => ({ message: { site: 'example.com', entries: [ 'true', 'false', undefined, 'no' ].map((hasCode, i) => ({ login: `l${i}`, name: 'App', uuid: `u${i}`, password: '', hasCode })) } });
+        const marks = [];
+        for (const features of [ [ 'codes' ], [ 'fill' ] ]) {
+            keepass.features = features;
+            marks.push((await keepass.listLogins(TAB, [ TAB.url ])).entries.map(({ codeless }) => codeless));
+        }
+        return marks;
+    }, { TAB });
+    expect(listed).toEqual([ [ undefined, true, undefined, undefined ], [ undefined, undefined, undefined, undefined ] ]);
+});
+
 test('A sign-up whose generated password keypaste keeps as a draft is offered Save, which makes the draft the login', async ({ page }) => {
     const offered = await page.evaluate(async ({ TAB, SENDER }) => {
         keepass.writeLogin = async () => ({ state: 'done', written: 'drafted', uuid: 'draft-1' });

@@ -370,6 +370,9 @@
     "newPasswordLockedFieldText": {
         "message": "Generate a password with keypaste. keypaste is locked."
     },
+    "noCodeYet": {
+        "message": "No one-time code saved here. If it was sent to you, type it in."
+    },
     "noLoginYet": {
         "message": "No login saved here yet. Sign in, and keypaste saves it."
     },
