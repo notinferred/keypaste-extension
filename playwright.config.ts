@@ -15,7 +15,8 @@ export default defineConfig({
     reporter: 'list',
     use: {
         actionTimeout: 0,
-        trace: 'on-first-retry',
+        // CI runs each test once, so its first failure is the one to record.
+        trace: process.env.CI ? 'retain-on-failure' : 'on-first-retry',
     },
     projects: [
         {

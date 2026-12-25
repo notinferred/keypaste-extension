@@ -778,7 +778,7 @@ for (const [ how, [ first, second ] ] of Object.entries(STEPS)) {
     test(`A sign-in that asks for the username first, ${how}, is saved with it`, async ({ context }) => {
         const r = await begin(context, first, { [`${HOME}/password`]: { body: second } });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
         await r.tab.locator('#go').click();
@@ -820,6 +820,17 @@ test('A press the page was given whole is made once, and one it was given only t
 
     await pressWhole(page, { click: async () => (presses++ === 1 ? page.mouse.up() : button.click()) });
     expect([ presses, await page.evaluate(() => window.clicks) ]).toEqual([ 3, 2 ]);
+});
+
+test('A whole press that leads nowhere is made once, so the test that waits for what it leads to fails', async ({ page }) => {
+    await loadSite(page, '<button id="next" type="button">Next</button><input id="pass" type="password" style="display:none">');
+    await page.evaluate(() => {
+        window.presses = 0;
+        document.getElementById('next').addEventListener('click', () => window.presses++);
+    });
+    await pressWhole(page, page.locator('#next'));
+    await expect(expect(page.locator('#pass')).toBeVisible({ timeout: 1000 })).rejects.toThrow('toBeVisible');
+    expect(await page.evaluate(() => window.presses)).toBe(1);
 });
 
 const PASSWORD_PAGE = (shows = '') => `<form action="/welcome">${shows}${SECOND}</form>`;
@@ -866,7 +877,7 @@ for (const [ what, [ above, name, below = '' ] ] of Object.entries(ASKED_NAMES))
     test(`A password page that ${what} is asked about by the account it shows`, async ({ context }) => {
         const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) + below } });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForURL('**/password*');
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
@@ -887,7 +898,7 @@ for (const [ where, above, name ] of [
     test(`A typed address of a kind sites give for themselves is not taken for the site's own ${where}`, async ({ context }) => {
         const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) } });
         await r.tab.locator('#email').fill('info@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForURL('**/password*');
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
@@ -903,7 +914,7 @@ test('Accounts a page offers are asked about beside another login of the site, a
         const r = await begin(page, `<form action="/password">${FIRST}<button id="next">Next</button></form>`,
             { [`${HOME}/password`]: { body: PASSWORD_PAGE('<button type="button">sam@site.test</button><button type="button">dana@site.test</button>') } }, { logins: [ ...logins ] });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForURL('**/password*');
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
@@ -929,7 +940,7 @@ for (const [ what, above, below ] of [
     test(`A login saved by itself has the username typed, which its password page names ${what}`, async ({ context }) => {
         const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) + below } });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForURL('**/password*');
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
