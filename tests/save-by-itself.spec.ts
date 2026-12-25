@@ -786,6 +786,7 @@ const ASKED_NAMES = {
     'heads the password with another': [ '<h2>sam@site.test</h2><a href="/">Use another account</a>', 'sam@site.test' ],
     'heads the password with another and offers the one typed': [ '<h2>sam@site.test</h2><a href="/">Use dana@site.test</a>', '' ],
     'names another only in a button': [ '<button type="button">sam@site.test</button>', 'sam@site.test' ],
+    'offers only the one typed': [ '<button type="button">dana@site.test</button>', 'dana@site.test' ],
     'offers several': [ '<button type="button">sam@site.test</button><button type="button">dana@site.test</button>', '' ],
     'names none but its help below': [ '', 'dana@site.test', '<p>Help: sam@site.test</p>' ],
     'gives its own address above': [ '<p>Help: support@site.test</p>', 'dana@site.test' ],
