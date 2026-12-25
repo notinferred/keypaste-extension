@@ -60,6 +60,9 @@ const loadBackground = async (bg: Page, keypaste: Keypaste) => {
 export const start = async (context: BrowserContext, sites: Record<string, Site>, keypaste: Keypaste = {}) => {
     const bg = await context.newPage();
     const tab = await context.newPage();
+    // A failed test's recording keeps the page's console, and with it whether the page was given each press whole.
+    await tab.addInitScript(() => [ 'pointerdown', 'mousedown', 'mouseup', 'click' ].forEach(event =>
+        window.addEventListener(event, e => console.debug(`press: ${event}`, Math.round(e.timeStamp), e.isTrusted), true)));
     const log: string[] = [];
     const received: string[] = [];
     await context.route('https://background.test/', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>b</title>' }));
