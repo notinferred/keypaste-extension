@@ -1163,6 +1163,11 @@ const hostOf = function(url) {
 // which keypaste checks, or one just saved there, and the popup one just saved.
 page.openKeypaste = async function(tab, args = [], sender) {
     const [ what, vault, tabId ] = args;
+    // Starting keypaste is asked for by the popup and the setup page alone, through a message of their own.
+    if (![ 'open', 'unlock', 'login' ].includes(what)) {
+        return { state: 'refused', reason: '' };
+    }
+
     if (what === 'login') {
         const write = writeFor(tab, vault, sender);
         const url = write || isFromPopup(sender) ? write?.url : pageUrlOf(tab, sender);

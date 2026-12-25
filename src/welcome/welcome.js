@@ -8,13 +8,37 @@ const STEPS = [ 'open', 'allow', 'check' ];
 let doneBefore = null;
 let ready = false;
 let timer;
+// The timer of the press that is opening keypaste, and whether the last one opened nothing.
+let opening;
+let notOpened = false;
+
+const isReached = (status) => status.keypasteAvailable && status.error !== tr('errorMessageTimeout');
+
+const showOpening = function() {
+    document.getElementById('open-state').textContent = tr(opening ? 'openingKeypaste' : notOpened ? 'loginListNotRunning' : 'popupNotRunning');
+    document.getElementById('open-button').hidden = Boolean(opening);
+    document.getElementById('open-button').textContent = tr(notOpened ? 'loginListTryAgain' : 'loginListOpenKeypaste');
+};
+
+// Offers to open a closed keypaste, which only a host that answers can do, and only a browser that holds no pairing asks for so.
+const offerToOpen = function(status) {
+    const isOffered = Boolean(isReached(status) && status.keypasteRunning === false && !status.paired);
+    if (!isOffered) {
+        clearTimeout(opening);
+        opening = undefined;
+        notOpened = false;
+    }
+    document.getElementById('open-detail').hidden = isOffered;
+    document.getElementById('open-offer').hidden = !isOffered;
+    showOpening();
+};
 
 /**
  * Which steps are done. The browser starts keypaste's relay only once keypaste allowed this browser, so any answer means allowed,
  * and without one nothing tells whether keypaste runs.
  */
 const stepsDone = function(status) {
-    const reached = status.keypasteAvailable && status.error !== tr('errorMessageTimeout');
+    const reached = isReached(status);
     return {
         open: Boolean(reached && status.keypasteRunning !== false),
         allow: Boolean(reached),
@@ -36,6 +60,8 @@ const showSteps = function(status) {
             item.removeAttribute('aria-current');
         }
     }
+
+    offerToOpen(status);
 
     const lost = Boolean(status.paired);
     document.getElementById('pairing-lost').hidden = !lost;
@@ -75,6 +101,36 @@ const refresh = async function() {
 };
 
 document.getElementById('allow-detail').textContent = tr('welcomeAllowDetail', [ browserName() ]);
+
+document.getElementById('open-button').addEventListener('click', async (e) => {
+    if (!e.isTrusted || opening) {
+        return;
+    }
+
+    const title = document.getElementById('open-title');
+    const giveUp = () => {
+        clearTimeout(press);
+        if (opening === press) {
+            opening = undefined;
+            notOpened = true;
+            showOpening();
+            announce(tr('loginListNotRunning'));
+            if (document.activeElement === title) {
+                document.getElementById('open-button').focus();
+            }
+        }
+    };
+    const press = opening = setTimeout(giveUp, OPENING_MS);
+    // The pressed button goes, so the keyboard stays on its step.
+    title.focus();
+    showOpening();
+    announce(tr('openingKeypaste'));
+    const started = await browser.runtime.sendMessage({ action: 'start_keypaste' }).catch(() => undefined);
+    await refresh();
+    if (started?.state !== 'done') {
+        giveUp();
+    }
+});
 
 document.getElementById('pair-button').addEventListener('click', async () => {
     const offer = document.getElementById('pair-offer');

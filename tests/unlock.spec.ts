@@ -327,3 +327,24 @@ test('Clearing a tab left behind closes the logins an unlock brought', async ({ 
     await bg.evaluate(() => tabs.tabList.forEach((_tab, id) => page.clearCredentials(Number(id), true)));
     await expect(list(page)).toHaveCount(0);
 });
+
+test('A browser that holds no pairing has keypaste started by its own message, which unlock_keypaste never does for it', async ({ context }) => {
+    for (const tabUrl of [ URL_, 'chrome://newtab/' ]) {
+        const bg = await context.newPage();
+        await background(bg, null, { running: false, tabUrl });
+        const [ unlocked, started ] = await bg.evaluate(async () => {
+            keepass.keyRing = {};
+            const popup = { tab: { id: 7 }, url: browser.runtime.getURL('popups/popup.html') };
+            const asked = async (action, args = undefined) => {
+                relay.log = [];
+                await kpxcEvent.onMessage({ action, args }, { ...popup });
+                return relay.log;
+            };
+            return [ await asked('unlock_keypaste', [ 7 ]), await asked('start_keypaste') ];
+        });
+        expect(unlocked.filter(sent => sent.startsWith('open-keypaste') || sent.startsWith('get-logins'))).toEqual([]);
+        expect(started).toEqual([ 'open-keypaste' ]);
+        expect(await bg.evaluate(() => relay.running)).toBe(false);
+        await bg.close();
+    }
+});
