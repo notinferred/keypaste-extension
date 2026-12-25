@@ -1,5 +1,5 @@
 import { test, expect, BrowserContext, Page } from '@playwright/test';
-import { loadSite, message, sentWith, settle } from './extension-stub';
+import { loadSite, message, pressWhole, sentWith, settle, showing } from './extension-stub';
 import { F, Keypaste, signIn, Site, start } from './save-offers-harness';
 
 const HOME = 'https://site.test';
@@ -296,6 +296,53 @@ test('Opening keypaste for a sign-up whose username it has asks before it replac
     await r.answer(message('loginListOpenKeypaste'));
     await says(r, 'barUpdateTitle');
     expect(await written(r)).toEqual([]);
+});
+
+// The background tells the page to ask again a moment after a login was sent, when the bar may already be up.
+const tellAgain = async (r: Run) => {
+    const asked = r.received.length;
+    await r.bg.evaluate(() => page.showOffer(7));
+    await expect.poll(() => r.received.length).toBeGreaterThan(asked);
+    await r.tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+};
+for (const [ state, text, button ] of [ [ 'not-running', 'barOpenToSave', 'loginListOpenKeypaste' ], [ 'locked', 'barLocked', 'popupUnlock' ], [ 'disconnected', 'barNotRunning', 'loginListTryAgain' ] ] as const) {
+    test(`A bar told again of the offer it shows, with keypaste ${state}, stays as it is and takes a press at once`, async ({ context }) => {
+        const r = await run(context, SIGN_UP, {}, { state });
+        await says(r, text);
+        // Past the background's own word.
+        await r.tab.waitForTimeout(1000);
+        await settle(r.tab);
+        const [ head, seen ] = [ await bar(r).locator('.kpxc-bar__head').elementHandle(), await showing(r.tab) ];
+        await tellAgain(r);
+        expect([ await head.evaluate(element => element.isConnected), await showing(r.tab) ]).toEqual([ true, seen ]);
+
+        // What the press begins stays too, until it is answered.
+        const pressed = { 'not-running': 'openingKeypaste', 'locked': 'unlockingInKeypaste', 'disconnected': 'unlockingInKeypaste' }[state];
+        await r.bg.evaluate(() => (kpxcEvent.messageHandlers.unlock_keypaste = kpxcEvent.messageHandlers.reconnect = () => new Promise(() => {})));
+        await r.answer(message(button));
+        await says(r, pressed);
+        await tellAgain(r);
+        await expect(bar(r)).toContainText(message(pressed));
+    });
+}
+
+test('A bar told again shows what has changed: keypaste unlocked meanwhile, or another login sent', async ({ context }) => {
+    const r = await run(context, `${SIGN_UP}<script>document.getElementById('signup').onsubmit = e => e.preventDefault();</script>`, {}, { state: 'locked' });
+    await says(r, 'barLocked');
+    await names(r, 'dana');
+    // A second sending within a second and a half is taken for the first.
+    await r.tab.waitForTimeout(1500);
+    await r.typeIn('robin', 'made-up-2');
+    await r.tab.locator('#go').click();
+    await names(r, 'robin');
+    await says(r, 'barLocked');
+    await r.bg.evaluate(() => {
+        Object.assign(keepass, { isDatabaseClosed: false, testAssociation: async () => true });
+        page.forgetSiteNames();
+    });
+    await tellAgain(r);
+    await says(r, 'barSaveTitle');
+    await names(r, 'robin');
 });
 
 test('A keypaste the question to save could not open is left to the person, with Try again', async ({ context }) => {
@@ -778,7 +825,7 @@ for (const [ how, [ first, second ] ] of Object.entries(STEPS)) {
     test(`A sign-in that asks for the username first, ${how}, is saved with it`, async ({ context }) => {
         const r = await begin(context, first, { [`${HOME}/password`]: { body: second } });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
         await r.tab.locator('#go').click();
@@ -811,6 +858,28 @@ for (const [ state, logins, then ] of [ [ 'locked', [], 'barSaveTitle' ], [ 'dis
     });
 }
 
+test('A press the page was given whole is made once, and one it was given only the end of is made again', async ({ page }) => {
+    await loadSite(page, '<button id="next" type="button" onclick="window.clicks = (window.clicks ?? 0) + 1">Next</button>');
+    const button = page.locator('#next');
+    let presses = 0;
+    await pressWhole(page, { click: async () => (presses++, button.click()) });
+    expect([ presses, await page.evaluate(() => window.clicks) ]).toEqual([ 1, 1 ]);
+
+    await pressWhole(page, { click: async () => (presses++ === 1 ? page.mouse.up() : button.click()) });
+    expect([ presses, await page.evaluate(() => window.clicks) ]).toEqual([ 3, 2 ]);
+});
+
+test('A whole press that leads nowhere is made once, so the test that waits for what it leads to fails', async ({ page }) => {
+    await loadSite(page, '<button id="next" type="button">Next</button><input id="pass" type="password" style="display:none">');
+    await page.evaluate(() => {
+        window.presses = 0;
+        document.getElementById('next').addEventListener('click', () => window.presses++);
+    });
+    await pressWhole(page, page.locator('#next'));
+    await expect(expect(page.locator('#pass')).toBeVisible({ timeout: 1000 })).rejects.toThrow('toBeVisible');
+    expect(await page.evaluate(() => window.presses)).toBe(1);
+});
+
 const PASSWORD_PAGE = (shows = '') => `<form action="/welcome">${shows}${SECOND}</form>`;
 const OTHER_NAMES = {
     'does not name it': [ `<form action="/password">${FIRST}<button id="next">Next</button></form>`, PASSWORD_PAGE() ],
@@ -828,7 +897,7 @@ for (const [ what, [ first, second ] ] of Object.entries(OTHER_NAMES)) {
     test(`A password page that ${what} leaves the username of the step before to be asked about`, async ({ context }) => {
         const r = await begin(context, first, { [`${HOME}/password`]: { body: second } });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         if (second) {
             await r.tab.waitForURL('**/password*');
         }
@@ -855,7 +924,7 @@ for (const [ what, [ above, name, below = '' ] ] of Object.entries(ASKED_NAMES))
     test(`A password page that ${what} is asked about by the account it shows`, async ({ context }) => {
         const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) + below } });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForURL('**/password*');
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
@@ -876,7 +945,7 @@ for (const [ where, above, name ] of [
     test(`A typed address of a kind sites give for themselves is not taken for the site's own ${where}`, async ({ context }) => {
         const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) } });
         await r.tab.locator('#email').fill('info@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForURL('**/password*');
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
@@ -892,7 +961,7 @@ test('Accounts a page offers are asked about beside another login of the site, a
         const r = await begin(page, `<form action="/password">${FIRST}<button id="next">Next</button></form>`,
             { [`${HOME}/password`]: { body: PASSWORD_PAGE('<button type="button">sam@site.test</button><button type="button">dana@site.test</button>') } }, { logins: [ ...logins ] });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForURL('**/password*');
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
@@ -918,7 +987,7 @@ for (const [ what, above, below ] of [
     test(`A login saved by itself has the username typed, which its password page names ${what}`, async ({ context }) => {
         const r = await begin(context, `<form action="/password">${FIRST}<button id="next">Next</button></form>`, { [`${HOME}/password`]: { body: PASSWORD_PAGE(above) + below } });
         await r.tab.locator('#email').fill('dana@site.test');
-        await r.tab.locator('#next').click();
+        await pressWhole(r.tab, r.tab.locator('#next'));
         await r.tab.waitForURL('**/password*');
         await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
         await r.tab.locator('#pass').fill('made-up-1');
