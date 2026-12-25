@@ -100,6 +100,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             Step: "readonly",
             logDebug: "readonly",
             logError: "readonly",
+            notOpenedWords: "readonly",
             openOrClosedShadowRoot: "readonly",
             ManualFill: "readonly",
             matchesWithNodeName: "readonly",

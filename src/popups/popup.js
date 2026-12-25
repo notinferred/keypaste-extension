@@ -211,7 +211,8 @@ const showSaves = async function(problem = '') {
     const nameOf = ({ username }) => username || tr('credentialsNoUsername');
     const answer = (act) => async () => {
         const { state } = await ask('answer_from_popup', [ popup.tab.id, waiting.id, act ]).catch(() => undefined) ?? {};
-        await showSaves(state === 'done' ? '' : tr('popupSaveFailed'));
+        // Asked again, where keypaste has the username, by the buttons the login now shows.
+        await showSaves([ 'done', 'ask' ].includes(state) ? '' : tr('popupSaveFailed'));
         await refreshStatus();
     };
     const undo = async () => {
@@ -220,10 +221,11 @@ const showSaves = async function(problem = '') {
         await refreshStatus();
     };
     const edit = async () => {
-        if (await ask('open_keypaste', [ 'login', saved.uuid ]).catch(() => false)) {
+        const opened = await ask('open_keypaste', [ 'login', saved.uuid ]).catch(() => undefined);
+        if (opened?.state === 'done') {
             window.close();
         } else {
-            await showSaves(tr('barNotOpened'));
+            await showSaves(notOpenedWords(opened, tr('barNotOpened')));
         }
     };
 
@@ -455,10 +457,11 @@ const cancelWaiting = async function() {
 };
 
 const openKeypaste = async function(what, vault = '') {
-    if (await ask('open_keypaste', [ what, vault, popup.tab?.id ])) {
+    const opened = await ask('open_keypaste', [ what, vault, popup.tab?.id ]).catch(() => undefined);
+    if (opened?.state === 'done') {
         window.close();
     } else {
-        $('#problem').textContent = tr('loginListRefused');
+        $('#problem').textContent = notOpenedWords(opened);
     }
 };
 

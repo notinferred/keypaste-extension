@@ -29,7 +29,6 @@ const STATE_ROWS = {
     'login-not-taken': { kind: 'notice', icon: 'alert-triangle', title: tr('fillNotTaken'), text: tr('fillTryOrCopy'), again: 'fill-again' },
     'password-not-taken': { kind: 'notice', icon: 'alert-triangle', text: tr('fillPasswordNotTaken'), again: 'fill-password' },
     'username-not-taken': { kind: 'notice', icon: 'alert-triangle', title: tr('fillOnlyPassword'), text: tr('fillNameNotTaken'), again: 'fill-again' },
-    'not-opened': { kind: 'status', icon: 'alert-triangle', text: tr('fillLoginNotOpened') },
     'no-code': { kind: 'status', icon: 'alert-triangle', text: tr('codeNotFilled'), button: tr('loginListTryAgain'), act: 'pick-again' },
     'no-code-field': { kind: 'status', icon: 'info', text: tr('loginListNoCodeField') },
     frame: { kind: 'status', icon: 'info', text: tr('credentialsBlockedInIframe') },
@@ -196,11 +195,15 @@ class CredentialAutocomplete extends Autocomplete {
         this.updatePosition();
     }
 
-    // Whether the list that asked for an unlock stays through news of keypaste: through the unlock's, and, while it still waits, through
-    // a check that could not tell. A lock closes it.
+    // Whether the open list stays through news of keypaste: through an unlock's when it asked for that unlock or already shows an unlocked
+    // keypaste's answer, since the news can come after it, and, while it still waits, through a check that could not tell. A lock closes it.
     outlives(news) {
-        return this.isOpen() && this.unlockAsked === true
-            && (news === DatabaseNews.UNLOCKED || news === DatabaseNews.UNKNOWN && [ 'unlocking', 'opening' ].includes(this.answer.state));
+        if (!this.isOpen()) {
+            return false;
+        }
+
+        return news === DatabaseNews.UNLOCKED ? this.unlockAsked === true || this.answer.state === 'unlocked'
+            : news === DatabaseNews.UNKNOWN && this.unlockAsked === true && [ 'unlocking', 'opening' ].includes(this.answer.state);
     }
 
     rows() {
@@ -229,6 +232,11 @@ class CredentialAutocomplete extends Autocomplete {
                 buttons.push({ text: tr('fillOpenLogin'), act: 'open-login' });
             }
             return [ { ...row, title: row.title ?? tr('fillOnlyName', [ answer.named ]), buttons } ];
+        }
+
+        if (answer.state === 'not-opened') {
+            rows.push({ kind: 'status', icon: 'alert-triangle', text: answer.words, isPrivate: true });
+            return rows;
         }
 
         if (answer.state !== 'unlocked') {
@@ -283,16 +291,23 @@ class CredentialAutocomplete extends Autocomplete {
         } else if (row.act === 'fill-password') {
             await this.fill(field, answer.uuid, { passwordOnly: true });
         } else if (row.act === 'open-login') {
-            const opened = await kpxc.answerInTime(sendMessage('open_keypaste', [ 'login', answer.uuid ]).catch(() => false));
-            if (opened !== true) {
-                await this.tellRefused(field, 'not-opened', location.hostname);
-            }
+            await this.openKeypaste(field, [ 'login', answer.uuid ], tr('fillLoginNotOpened'));
         } else if (row.act === 'reload') {
             location.reload();
         } else if (row.act === 'pair') {
             await sendMessage('open_options');
         } else {
-            await sendMessage('open_keypaste', [ row.act, row.vault ?? '' ]);
+            await this.openKeypaste(field, [ row.act, row.vault ?? '' ]);
+        }
+    }
+
+    // Brings keypaste forward for what the person pressed, or says why it did not come.
+    async openKeypaste(field, args, otherwise) {
+        // The button that had the focus is gone, and the word of a failure belongs beside the field.
+        field.focus({ preventScroll: true });
+        const opened = await kpxc.answerInTime(sendMessage('open_keypaste', args).catch(() => undefined));
+        if (opened?.state !== 'done') {
+            await this.tellRefused(field, 'not-opened', location.hostname, notOpenedWords(opened, otherwise));
         }
     }
 
@@ -326,13 +341,13 @@ class CredentialAutocomplete extends Autocomplete {
     }
 
     // Says why nothing was filled, beside the field, or in a notification where the person has gone elsewhere.
-    async tellRefused(field, state, site) {
+    async tellRefused(field, state, site, words) {
         if (hasLeft(field)) {
-            kpxcUI.createNotification('warning', STATE_ROWS[state]?.text ?? tr('loginListKeypasteLocked'));
+            kpxcUI.createNotification('warning', words ?? STATE_ROWS[state]?.text ?? tr('loginListKeypasteLocked'));
             return;
         }
 
-        this.answer = { state, site };
+        this.answer = { state, site, words };
         await this.showList(field);
     }
 

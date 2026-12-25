@@ -69,11 +69,18 @@
     "barNotNow": {
         "message": "Not now"
     },
+    "keypasteSays": {
+        "message": "keypaste says: $1",
+        "description": "$1 is the reason keypaste gave, in its own words, such as: an unlock for a browser was cancelled a moment ago; ask again later"
+    },
     "barNotOpened": {
         "message": "keypaste didn't open the login"
     },
     "barNotRunning": {
         "message": "keypaste isn't running. Open it within two minutes, then try again."
+    },
+    "barOpenToSave": {
+        "message": "keypaste isn't running. Open it within two minutes to save the login."
     },
     "barNotSaved": {
         "message": "Not saved"
