@@ -80,6 +80,31 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
     }, { messages, answers, tabAnswers, base, stored });
 };
 
+// Notes how keypaste judges each press, in window.judged and in the console, which a failed test's recording keeps: whether it counted, how
+// long before it the element was last painted, and the longest gap between paints in the second before, over a quarter second of which has
+// it seen again.
+const noteJudgements = () => {
+    window.judged = [];
+    const paints = new WeakMap();
+    Object.defineProperty(Sight.prototype, 'paintedAt', {
+        get() { return paints.get(this)?.at ?? -Infinity; },
+        set(at) {
+            const { at: last = -Infinity, gaps = [] } = paints.get(this) ?? {};
+            paints.set(this, { at, gaps: Number.isFinite(at - last) ? [ ...gaps.filter(gap => at - gap.at < 1000), { at, ms: at - last } ] : [] });
+        },
+    });
+    const { counts } = Sight.prototype;
+    Sight.prototype.counts = function(e, ...answered) {
+        const now = performance.now();
+        const { at, gaps = [] } = paints.get(this) ?? {};
+        const isReady = this.settling.settled;
+        const judgement = { counted: counts.call(this, e, ...answered), isReady, sincePaint: Math.round(now - at), longestGap: Math.round(Math.max(now - at, ...gaps.map(gap => gap.ms))) };
+        window.judged.push(judgement);
+        console.debug(`press judged: ${JSON.stringify(judgement)}`);
+        return judgement.counted;
+    };
+};
+
 // The settings background/page.js fixes, as far as the content scripts read them.
 const SETTINGS = { showLoginFormIcon: true, showNotifications: true, useObserver: false, autoSubmit: false };
 
@@ -110,9 +135,11 @@ export const loadSite = async (page: Page, body: string, answers: Record<string,
     await page.setViewportSize({ width: 800, height: 600 });
     await page.goto('https://site.test/');
     // keypaste.js starts the content script as it loads, so it comes last, once everything it calls is there.
-    for (const script of [ ...scriptsAt(false, browser).filter(script => script !== 'content/keypaste.js'), 'content/keypaste.js' ]) {
+    for (const script of scriptsAt(false, browser).filter(script => script !== 'content/keypaste.js')) {
         await page.addScriptTag({ path: `src/${script}` });
     }
+    await page.evaluate(noteJudgements);
+    await page.addScriptTag({ path: 'src/content/keypaste.js' });
     await page.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
 };
 
@@ -134,22 +161,25 @@ export const settleAfter = (page: Page, before: string | null) => page.waitForFu
     return now && now !== before;
 }, before);
 
+// Measures in window.longestStop how long the browser drew nothing, by the page's own frames and not by what keypaste says of them.
+const watchStops = (page: Page) => page.evaluate(() => {
+    let last = performance.now();
+    window.longestStop = 0;
+    const beat = () => {
+        window.longestStop = Math.max(window.longestStop, performance.now() - last);
+        last = performance.now();
+        window.beating = requestAnimationFrame(beat);
+    };
+    cancelAnimationFrame(window.beating);
+    beat();
+});
+
 // Presses once the list or bar counts a press. After the browser drew nothing for a quarter second, as when a busy machine stops it, keypaste
 // has itself seen again, which can come after it said it was ready: only then is it pressed again, as a person would, so a press refused for
 // any other reason still fails its test.
 export const pressOnceSeen = async (page: Page, press: () => Promise<void>) => {
     for (let presses = 0; presses < 5; presses++) {
-        await page.evaluate(() => {
-            let last = performance.now();
-            window.longestStop = 0;
-            const beat = () => {
-                window.longestStop = Math.max(window.longestStop, performance.now() - last);
-                last = performance.now();
-                window.beating = requestAnimationFrame(beat);
-            };
-            cancelAnimationFrame(window.beating);
-            beat();
-        });
+        await watchStops(page);
         await settle(page);
         const before = await showing(page);
         await press();
@@ -183,6 +213,22 @@ export const pressWhole = async (page: Page, button: Pick<Locator, 'click'>) => 
 // A click on the key icon continues a fill only once the icon has been on screen, in one place and uncovered, half a second, which
 // its host then says.
 export const iconSettled = (page: Page) => page.locator('body > [data-keypaste-icon-ready]').first().waitFor({ state: 'attached' });
+
+// Clicks the key icon once it counts a click. One it refuses opens the list instead, and is made again only where the browser had stopped, as
+// pressOnceSeen does.
+export const clickIconOnceSeen = async (page: Page, click = () => page.locator('.kpxc-username-icon').click()) => {
+    for (let clicks = 0; clicks < 5; clicks++) {
+        await watchStops(page);
+        await iconSettled(page);
+        await click();
+        const isRefused = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() =>
+            resolve(window.longestStop > 200 && window.judged.at(-1)?.counted === false)))));
+        if (!isRefused) {
+            return;
+        }
+        await page.keyboard.press('Escape');
+    }
+};
 
 // The words in part of the list, those it draws from attributes, which no page can search, among them.
 export const wordsIn = (part: Locator) => part.evaluateAll(parts => parts.flatMap(part => [ ...part.querySelectorAll('*'), part ])
