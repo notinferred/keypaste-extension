@@ -1,5 +1,5 @@
 import { test, expect, BrowserContext, Page } from '@playwright/test';
-import { loadSite, message, pressWhole, sentWith, settle } from './extension-stub';
+import { loadSite, message, pressWhole, sentWith, settle, showing } from './extension-stub';
 import { F, Keypaste, signIn, Site, start } from './save-offers-harness';
 
 const HOME = 'https://site.test';
@@ -296,6 +296,53 @@ test('Opening keypaste for a sign-up whose username it has asks before it replac
     await r.answer(message('loginListOpenKeypaste'));
     await says(r, 'barUpdateTitle');
     expect(await written(r)).toEqual([]);
+});
+
+// The background tells the page to ask again a moment after a login was sent, when the bar may already be up.
+const tellAgain = async (r: Run) => {
+    const asked = r.received.length;
+    await r.bg.evaluate(() => page.showOffer(7));
+    await expect.poll(() => r.received.length).toBeGreaterThan(asked);
+    await r.tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+};
+for (const [ state, text, button ] of [ [ 'not-running', 'barOpenToSave', 'loginListOpenKeypaste' ], [ 'locked', 'barLocked', 'popupUnlock' ], [ 'disconnected', 'barNotRunning', 'loginListTryAgain' ] ] as const) {
+    test(`A bar told again of the offer it shows, with keypaste ${state}, stays as it is and takes a press at once`, async ({ context }) => {
+        const r = await run(context, SIGN_UP, {}, { state });
+        await says(r, text);
+        // Past the background's own word.
+        await r.tab.waitForTimeout(1000);
+        await settle(r.tab);
+        const [ head, seen ] = [ await bar(r).locator('.kpxc-bar__head').elementHandle(), await showing(r.tab) ];
+        await tellAgain(r);
+        expect([ await head.evaluate(element => element.isConnected), await showing(r.tab) ]).toEqual([ true, seen ]);
+
+        // What the press begins stays too, until it is answered.
+        const pressed = { 'not-running': 'openingKeypaste', 'locked': 'unlockingInKeypaste', 'disconnected': 'unlockingInKeypaste' }[state];
+        await r.bg.evaluate(() => (kpxcEvent.messageHandlers.unlock_keypaste = kpxcEvent.messageHandlers.reconnect = () => new Promise(() => {})));
+        await r.answer(message(button));
+        await says(r, pressed);
+        await tellAgain(r);
+        await expect(bar(r)).toContainText(message(pressed));
+    });
+}
+
+test('A bar told again shows what has changed: keypaste unlocked meanwhile, or another login sent', async ({ context }) => {
+    const r = await run(context, `${SIGN_UP}<script>document.getElementById('signup').onsubmit = e => e.preventDefault();</script>`, {}, { state: 'locked' });
+    await says(r, 'barLocked');
+    await names(r, 'dana');
+    // A second sending within a second and a half is taken for the first.
+    await r.tab.waitForTimeout(1500);
+    await r.typeIn('robin', 'made-up-2');
+    await r.tab.locator('#go').click();
+    await names(r, 'robin');
+    await says(r, 'barLocked');
+    await r.bg.evaluate(() => {
+        Object.assign(keepass, { isDatabaseClosed: false, testAssociation: async () => true });
+        page.forgetSiteNames();
+    });
+    await tellAgain(r);
+    await says(r, 'barSaveTitle');
+    await names(r, 'robin');
 });
 
 test('A keypaste the question to save could not open is left to the person, with Try again', async ({ context }) => {
