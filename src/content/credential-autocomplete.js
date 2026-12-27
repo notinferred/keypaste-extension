@@ -182,10 +182,9 @@ class CredentialAutocomplete extends Autocomplete {
         this.unlockAsked = true;
         this.draw();
         this.updatePosition();
-        // The button that had the focus is gone, and the arrow keys and Enter work from the field.
-        field.focus({ preventScroll: true });
 
-        const answer = await kpxc.listLogins({ unlock: true });
+        // The button that had the focus is gone, and the arrow keys and Enter work from the field.
+        const answer = await kpxcHeldKeys.during(kpxc.listLogins({ unlock: true }), { back: field, ended: how => how === 'escape' && this.closeList() });
         if (this.input !== field || this.answer !== asked) {
             return;
         }

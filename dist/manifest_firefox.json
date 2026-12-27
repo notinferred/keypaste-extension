@@ -85,7 +85,8 @@
             ],
             "js": [
                 "content/shadow-root.firefox.js",
-                "content/menu-target.js"
+                "content/menu-target.js",
+                "content/held-keys.js"
             ],
             "run_at": "document_start",
             "all_frames": true

@@ -234,6 +234,51 @@ page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
     return state;
 };
 
+// The unlock a person asked for in the popup over a tab's page, by the tab's id, while the page's frames hold their keys for it.
+const popupUnlocks = new Map();
+
+// Unlocks for the person's press on Unlock. The page has the keyboard once the popup closes, so its frames hold the keys until the
+// answer; one that holds them for its own bar is not told.
+page.unlockAsked = async function(tab, args = [], sender) {
+    const [ tabId ] = args;
+    if (!isFromPopup(sender) || !tabId || !keepass.isDatabaseClosed) {
+        return page.unlockForTab(tab, args);
+    }
+
+    return page.holdKeysDuring(tabId, page.unlockForTab(tab, args));
+};
+
+page.holdKeysDuring = async function(tabId, asking) {
+    let answered;
+    const waiting = new Promise(resolve => (answered = resolve));
+    popupUnlocks.set(tabId, { waiting, answered });
+    // A tab without the extension's scripts has nothing to hold.
+    browser.tabs.sendMessage(tabId, { action: 'hold_keys' }).catch(() => {});
+    try {
+        return await asking;
+    } finally {
+        answered();
+        if (popupUnlocks.get(tabId)?.waiting === waiting) {
+            popupUnlocks.delete(tabId);
+        }
+    }
+};
+
+// Answers a frame that holds its keys once it need not any more: at once without an unlock, and by itself when this script stops.
+page.awaitUnlock = async function(tab) {
+    await popupUnlocks.get(tab.id)?.waiting;
+};
+
+// The person took the keys back in one of the tab's frames, which every other then does too.
+page.releaseKeys = async function(tab) {
+    popupUnlocks.get(tab.id)?.answered();
+};
+
+// Asks a tab's topmost frame whether the keyboard is in the page or in any frame of it.
+page.hasKeyboard = async function(tab) {
+    return await browser.tabs.sendMessage(tab.id, { action: 'has_keyboard' }, { frameId: 0 }).catch(() => false) === true;
+};
+
 // Whether a frame still is what the popup listed its logins for: on the origin the list names, and its form posting nowhere the list did not say.
 const isStillListedFor = function(request, submitUrl, { origin, formOrigin }) {
     const formNow = otherFormOrigin(submitUrl, originOf(request.url));
@@ -1132,7 +1177,8 @@ page.answerFromPopup = async function(_tab, [ tabId, id, answer ] = [], sender) 
         return { state: 'refused' };
     }
 
-    const result = await page.answerSaveOffer({ id: tabId, url }, [ id, answer ]);
+    const answering = page.answerSaveOffer({ id: tabId, url }, [ id, answer ]);
+    const result = await (answer !== 'not-now' && keepass.isDatabaseClosed ? page.holdKeysDuring(tabId, answering) : answering);
     if ([ 'done', 'ask' ].includes(result.state)) {
         page.showOffer(tabId);
     }

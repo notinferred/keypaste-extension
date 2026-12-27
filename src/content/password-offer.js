@@ -576,7 +576,7 @@ class PasswordOffer extends Autocomplete {
             this.offer = { state: this.offer.state === 'not-running' ? 'opening' : 'unlocking' };
             this.draw();
             this.updatePosition();
-            await this.generate({ unlock: true });
+            await kpxcHeldKeys.during(this.generate({ unlock: true }), { ended: how => how === 'escape' && this.closeList() });
         } else if (act === 'apply' && this.canApply) {
             await this.use();
         } else if (act === 'copy' && this.canApply) {
