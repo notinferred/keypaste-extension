@@ -12,6 +12,7 @@ try {
         'browserAction.js',
         'tabs.js',
         'page.js',
+        'never-sites.js',
         'event.js',
         'init.js'
     );

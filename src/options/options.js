@@ -37,9 +37,13 @@ const showPairedElsewhere = async function() {
     }
 };
 
-// The sites where the person chose Never for this site in keypaste's bar, each with when and Remove, which offers saving there again.
+// The sites where the person chose Never save on this site that keypaste does not have, each with when and Remove, which offers saving there
+// again. keypaste lists and removes the others itself, so this page says where once it keeps a list.
 const showNeverSites = async function() {
-    const sites = await browser.runtime.sendMessage({ action: 'get_never_sites' }) ?? [];
+    const { sites = [], inKeypaste = false } = await browser.runtime.sendMessage({ action: 'get_never_sites' }) ?? {};
+    document.getElementById('never-here').hidden = inKeypaste && sites.length === 0;
+    document.getElementById('never-waiting').hidden = !inKeypaste;
+    document.getElementById('never-in-keypaste').hidden = !inKeypaste;
     const list = document.getElementById('never-sites');
     list.replaceChildren();
 
@@ -57,11 +61,11 @@ const showNeverSites = async function() {
         const remove = Object.assign(document.createElement('button'), { className: 'button small', type: 'button', textContent: tr('optionsNeverRemove') });
         remove.setAttribute('aria-label', `${tr('optionsNeverRemove')} ${entry.site}`);
         remove.addEventListener('click', async () => {
-            await browser.runtime.sendMessage({ action: 'remove_never_site', args: [ entry.site ] });
+            const removed = await browser.runtime.sendMessage({ action: 'remove_never_site', args: [ entry.site ] });
             await showNeverSites();
             // The pressed button went with its row.
-            document.getElementById('never-heading').focus();
-            announce(tr('optionsNeverRemoved', [ entry.site ]));
+            document.getElementById(document.getElementById('never-here').hidden ? 'never-open' : 'never-heading').focus();
+            announce(tr(removed ? 'optionsNeverRemoved' : 'optionsNeverTaken', [ entry.site ]));
         });
         const act = Object.assign(document.createElement('span'), { className: 'act' });
         act.append(remove);
@@ -71,6 +75,15 @@ const showNeverSites = async function() {
             Object.assign(document.createElement('span'), { className: 'added', textContent: tr('optionsNeverAdded', [ formatTime(entry.added) ]) }),
             act);
         list.append(row);
+    }
+};
+
+const openKeypaste = async function() {
+    const problem = document.getElementById('never-problem');
+    problem.textContent = '';
+    const opened = await browser.runtime.sendMessage({ action: 'open_keypaste', args: [ 'open' ] }).catch(() => undefined);
+    if (opened?.state !== 'done') {
+        problem.textContent = notOpenedWords(opened);
     }
 };
 
@@ -120,6 +133,7 @@ const unpair = async function() {
         return;
     }
 
+    await showNeverSites();
     document.getElementById('unpair-dialog').close();
     document.getElementById('connect-button').focus();
     announce(tr('stateNotPaired'));
@@ -135,16 +149,18 @@ const unpair = async function() {
     document.getElementById('unpair-button').addEventListener('click', askUnpair);
     document.getElementById('unpair-cancel').addEventListener('click', () => document.getElementById('unpair-dialog').close());
     document.getElementById('unpair-confirm').addEventListener('click', unpair);
+    document.getElementById('never-open').addEventListener('click', openKeypaste);
 
     document.getElementById('saves-by-itself').addEventListener('change', async ({ target }) => {
         await browser.runtime.sendMessage({ action: 'set_saves_by_itself', args: [ target.checked ] }).catch(err => logError(`Setting not stored: ${err}`));
         await showSavesByItself();
     });
 
-    // The pairing may have changed on the setup page or in the popup meanwhile.
+    // The pairing may have changed on the setup page or in the popup meanwhile, and keypaste may have taken sites.
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden && !pairingUnderway) {
             showPairing();
+            showNeverSites();
         }
     });
 

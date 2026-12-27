@@ -74,9 +74,10 @@
         </div>
       </section>
 
-      <section>
+      <section id="never-here">
         <h2 id="never-heading" tabindex="-1" data-i18n="optionsNeverHeading"></h2>
         <ul id="never-sites" class="table" role="list" aria-labelledby="never-heading"></ul>
+        <p id="never-waiting" class="note" data-i18n="optionsNeverWaiting" hidden></p>
       </section>
 
       <section>
@@ -99,6 +100,11 @@
           </div>
         </dl>
       </section>
+
+      <div id="never-in-keypaste" hidden>
+        <p class="note"><span data-i18n="optionsNeverInKeypaste"></span> <button id="never-open" class="link" type="button" data-i18n="loginListOpenKeypaste"></button></p>
+        <p id="never-problem" class="note" role="alert"></p>
+      </div>
       <p id="announcement" class="spoken" role="status"></p>
     </main>
 

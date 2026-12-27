@@ -640,3 +640,28 @@ Unencrypted message:
     "key": "<identification public key>"
 }
 ```
+
+### never-sites (keypaste)
+Reads keypaste's list of the sites where the extension never offers to save, one for every browser paired on the computer, first adding the one the person chose when the message names one. It needs feature `never-sites` and the pairing the last `test-associate` proved, and never asks for an unlock. `url` is the scheme and host of the tab's address, with no port, path or query, and `added` when the person chose it, in milliseconds since 1970 written as a string; a reading leaves both out. keypaste works out the site.
+
+Unencrypted message:
+```json
+{
+    "action": "never-sites",
+    "url": "https://login.example.com",
+    "added": "1766620800000"
+}
+```
+
+Response message data (success, decrypted): `sites` has the last added first, and `neverSites` names exactly these sites. With the feature, the answer to `test-associate` carries `neverSites` too, unless keypaste can't read its list, so the extension reads the list only when it changed.
+```json
+{
+    "neverSites": "0123456789abcdef",
+    "sites": [ "example.com" ],
+    "nonce": "<incremented nonce>",
+    "success": "true",
+    "version": "2.6.0"
+}
+```
+
+Error 6 is an address or time keypaste can't take, a full list or one it can't read, error 8 a pairing not proven, error 1 a locked keypaste and error 12 one that doesn't know the message. The extension keeps the choice itself on every error. A site covers its own host and those under it; a single label or an address covers itself alone. No message takes a site off the list, which only the person does in keypaste. On a listed site, `set-login` with `automatic` writes nothing and is answered with `written` as `none`, and is refused with error 6 when the list can't be read, so the extension asks.
