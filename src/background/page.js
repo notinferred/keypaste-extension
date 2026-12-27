@@ -83,6 +83,7 @@ page.clearPopupLogins = function() {
 page.clearAllLogins = function({ locked } = {}) {
     page.clearPopupLogins();
     page.continuations.clear();
+    page.filledEmails.clear();
     tabs.tabList.forEach((_tab, key) => {
         page.clearCredentials(Number(key), true, { locked });
     });
@@ -222,12 +223,60 @@ page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
         if (!keepass.isConnected || !keepass.serverPublicKey) {
             await keepass.reconnect(tab);
         }
+        if (keepass.isDatabaseClosed) {
+            await keepass.connectForPress(tab, keepass.unlockWaits);
+        }
         await keepass.getDatabaseHash(tab, [ false, true ]);
         return keepass.isDatabaseClosed ? 'locked' : 'unlocked';
     }
 
     const { state } = await keepass.listLogins({ id: tabId }, [ url, undefined, undefined, { unlock: true } ]);
     return state;
+};
+
+// The unlock a person asked for in the popup over a tab's page, by the tab's id, while the page's frames hold their keys for it.
+const popupUnlocks = new Map();
+
+// Unlocks for the person's press on Unlock. The page has the keyboard once the popup closes, so its frames hold the keys until the
+// answer; one that holds them for its own bar is not told.
+page.unlockAsked = async function(tab, args = [], sender) {
+    const [ tabId ] = args;
+    if (!isFromPopup(sender) || !tabId || !keepass.isDatabaseClosed) {
+        return page.unlockForTab(tab, args);
+    }
+
+    return page.holdKeysDuring(tabId, page.unlockForTab(tab, args));
+};
+
+page.holdKeysDuring = async function(tabId, asking) {
+    let answered;
+    const waiting = new Promise(resolve => (answered = resolve));
+    popupUnlocks.set(tabId, { waiting, answered });
+    // A tab without the extension's scripts has nothing to hold.
+    browser.tabs.sendMessage(tabId, { action: 'hold_keys' }).catch(() => {});
+    try {
+        return await asking;
+    } finally {
+        answered();
+        if (popupUnlocks.get(tabId)?.waiting === waiting) {
+            popupUnlocks.delete(tabId);
+        }
+    }
+};
+
+// Answers a frame that holds its keys once it need not any more: at once without an unlock, and by itself when this script stops.
+page.awaitUnlock = async function(tab) {
+    await popupUnlocks.get(tab.id)?.waiting;
+};
+
+// The person took the keys back in one of the tab's frames, which every other then does too.
+page.releaseKeys = async function(tab) {
+    popupUnlocks.get(tab.id)?.answered();
+};
+
+// Asks a tab's topmost frame whether the keyboard is in the page or in any frame of it.
+page.hasKeyboard = async function(tab) {
+    return await browser.tabs.sendMessage(tab.id, { action: 'has_keyboard' }, { frameId: 0 }).catch(() => false) === true;
 };
 
 // Whether a frame still is what the popup listed its logins for: on the origin the list names, and its form posting nowhere the list did not say.
@@ -243,13 +292,17 @@ page.fillLogin = async function(tab, args = [], sender) {
         return {};
     }
 
-    const [ uuid, submitUrl, fill, listedFor ] = args;
+    const [ uuid, submitUrl, fill, listedFor, emailOnly ] = args;
     if (listedFor && !isStillListedFor(request, submitUrl, listedFor)) {
         return {};
     }
 
-    const login = await keepass.getLogin(tab, [ request.url, submitUrl, uuid, { fill, topUrl: request.topUrl } ]);
+    const login = await keepass.getLogin(tab, [ request.url, submitUrl, uuid, { fill, emailOnly: emailOnly === true, topUrl: request.topUrl } ]);
     page.keepContinuation(tab, login, [ fill ?? FillPart.BOTH ]);
+    if (login?.uuid && fill !== FillPart.PASSWORD) {
+        page.keepFilledEmail(tab, login, { emailOnly, url: request.topUrl ?? request.url });
+    }
+    page.endFilledEmail(tab, login, fill);
     return login;
 };
 
@@ -281,7 +334,42 @@ page.continueLogin = async function(tab, args = [], sender) {
     }
 
     page.keepContinuation(tab, login, [ ...continuation.filled, part ]);
+    page.endFilledEmail(tab, login, part);
     return login;
+};
+
+// The email keypaste filled in each tab for a login the list names by its username, { uuid, email, url, until }: only in memory, so that
+// signing in with it is taken for that login and not for a new one.
+page.filledEmails = new Map();
+
+// Keeps what went in a box that asks only for an email, or forgets the tab's last one as another login is filled.
+page.keepFilledEmail = function(tab, login, { emailOnly, url }) {
+    if (!tab?.id) {
+        return;
+    }
+
+    page.filledEmails.delete(tab.id);
+    if (emailOnly === true && keepass.features.includes(Feature.FILL_EMAIL) && login.login?.includes('@')) {
+        page.filledEmails.set(tab.id, { uuid: login.uuid, email: login.login.toLowerCase(), url });
+    }
+};
+
+// Counts the sign-in with a filled email as over two minutes after its password was last filled or sent, since a wrong one is typed again.
+page.endFilledEmail = function(tab, { uuid } = {}, part) {
+    const filled = page.filledEmails.get(tab?.id);
+    if (!filled || filled.uuid !== uuid || part === FillPart.USERNAME || part === FillPart.TOTP) {
+        return;
+    }
+
+    filled.until = Date.now() + SUBMITTED_LOGIN_MS;
+    clearTimeout(filled.ending);
+    filled.ending = setTimeout(() => page.filledEmails.get(tab.id) === filled && page.filledEmails.delete(tab.id), SUBMITTED_LOGIN_MS);
+};
+
+// The login a sent username is of, where it is the email keypaste filled for it in this tab.
+page.loginFilledAs = function(tab, names) {
+    const filled = page.filledEmails.get(tab?.id);
+    return filled && names.some(name => name.toLowerCase() === filled.email) ? filled.uuid : '';
 };
 
 // Keeps, for the tab, what keypaste said the next click may continue after a fill, or forgets it when nothing continues.
@@ -345,12 +433,12 @@ page.drafts = new Map();
 const undoMs = () => keepass.features.includes(Feature.SAVES) ? UNDO_MS : UNDO_BEFORE_SAVES_MS;
 
 // Whether the background holds nothing a restart would lose: a login waiting for its bar, an Undo still open, a draft keypaste
-// keeps, or a fill the next click may continue, each only while it still counts.
+// keeps, a fill the next click may continue, or an email filled for a sign-in just sent, each only while it still counts.
 page.holdsNothing = function(now = Date.now()) {
     return ![ ...page.submittedLogins.values() ].some(submitted => submitted.at + SUBMITTED_LOGIN_MS > now)
         && ![ ...page.lastWrites.values() ].some(write => write.at + undoMs() > now)
         && page.drafts.size === 0
-        && ![ ...page.continuations.values() ].some(continuation => continuation.until > now);
+        && ![ ...page.continuations.values(), ...page.filledEmails.values() ].some(({ until }) => until > now);
 };
 
 // How long a site that was given a new password and asks for one again is taken to have refused it.
@@ -499,6 +587,9 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         // The top page, which looks for the site moving on, does not see what becomes of a form in a frame.
         stayed: (sender?.frameId ?? 0) !== 0,
     };
+    // The login it is of, where the username is the email keypaste filled for one the list names otherwise.
+    submitted.filledFor = page.loginFilledAs(tab, [ submitted.username, ...submitted.mayBe ]);
+    page.endFilledEmail(tab, { uuid: submitted.filledFor });
     // One keypaste refuses to save is told of, and never sent.
     submitted.refused = refusalToSave(submitted.username, submitted.password);
     page.dropSubmitted(tab.id);
@@ -827,6 +918,7 @@ page.forgetTab = function(tabId) {
     [ ...page.codeAnswers.keys() ].filter(site => site.startsWith(`${tabId} `)).forEach(site => page.codeAnswers.delete(site));
     page.siteNames.delete(tabId);
     page.continuations.delete(tabId);
+    page.filledEmails.delete(tabId);
     page.submittedLogins.delete(tabId);
     page.typedNames.delete(tabId);
     page.drafts.delete(tabId);
@@ -838,6 +930,9 @@ page.forgetOnOtherSite = function(tabId, url) {
     const submitted = page.submittedLogins.get(tabId);
     if (submitted && !page.isSameSite(url, submitted.url)) {
         page.dropSubmitted(tabId);
+    }
+    if (!page.isSameSite(url, page.filledEmails.get(tabId)?.url)) {
+        page.filledEmails.delete(tabId);
     }
     if (!page.isSameSite(url, page.typedNames.get(tabId)?.url)) {
         page.typedNames.delete(tabId);
@@ -868,9 +963,10 @@ const saveOfferFor = function(submitted, answer) {
     const has = (name) => entries.some(entry => entry.login.toLowerCase() === name.toLowerCase());
     // The login may have been saved under the email typed beside its username.
     const username = submitted.email && !has(submitted.username) && has(submitted.email) ? submitted.email : submitted.username;
-    const sameUsername = (entry) => Boolean(username) && entry.login.toLowerCase() === username.toLowerCase();
+    const isFilledFor = (entry) => Boolean(submitted.filledFor) && entry.uuid === submitted.filledFor;
+    const sameUsername = (entry) => isFilledFor(entry) || Boolean(username) && entry.login.toLowerCase() === username.toLowerCase();
     if (isSignIn) {
-        const isUnknown = submitted.username ? !entries.some(sameUsername) : submitted.mayBe.length > 0 && !entries.some(({ login }) => submitted.mayBe.includes(login.toLowerCase()));
+        const isUnknown = submitted.username ? !entries.some(sameUsername) : submitted.mayBe.length > 0 && !entries.some(entry => isFilledFor(entry) || submitted.mayBe.includes(entry.login.toLowerCase()));
         if (entries.length === 0 || isUnknown) {
             return { offer: 'save', count: 0 };
         }
@@ -1081,7 +1177,8 @@ page.answerFromPopup = async function(_tab, [ tabId, id, answer ] = [], sender) 
         return { state: 'refused' };
     }
 
-    const result = await page.answerSaveOffer({ id: tabId, url }, [ id, answer ]);
+    const answering = page.answerSaveOffer({ id: tabId, url }, [ id, answer ]);
+    const result = await (answer !== 'not-now' && keepass.isDatabaseClosed ? page.holdKeysDuring(tabId, answering) : answering);
     if ([ 'done', 'ask' ].includes(result.state)) {
         page.showOffer(tabId);
     }

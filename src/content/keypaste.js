@@ -424,6 +424,12 @@ browser.runtime.onMessage.addListener(async function(req, sender) {
             await kpxcIcons.actFromMenu(req.act);
         } else if (req.action === 'fill_username_password') {
             return await kpxc.openFromShortcut(req.reaching === true);
+        } else if (req.action === 'hold_keys') {
+            // The person asked for the unlock in the popup, and any frame can have the keyboard once that closes.
+            const answered = sendMessage('await_unlock').catch(() => {});
+            kpxcHeldKeys.during(answered, { ended: () => sendMessage('release_keys').catch(() => {}) });
+        } else if (req.action === 'has_keyboard') {
+            return document.hasFocus();
         } else if (req.action === 'frame_message') {
             if (req.args?.[0] === 'notification_from_frame' && window.self === window.top) {
                 // Handle notification from iframe in top window

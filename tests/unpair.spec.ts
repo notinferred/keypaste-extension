@@ -77,7 +77,7 @@ const startBackground = async (page: Page, { locked = false, paired = true, tool
 
         Object.assign(window, { browser: {
             storage: { local: { get, set } },
-            runtime: { getManifest: () => ({ version: '1.0.0' }), getURL: (path: string) => `chrome-extension://test/${path}`, sendMessage: async () => {}, lastError: null,
+            runtime: { getManifest: () => ({ version: '1.0.0' }), getPlatformInfo: async () => ({ os: 'linux' }), getURL: (path: string) => `chrome-extension://test/${path}`, sendMessage: async () => {}, lastError: null,
                 onInstalled: event('installed'), onMessage: event('message'), connectNative },
             tabs: { sendMessage: async () => {}, query: async () => [], get: async () => undefined,
                 onActivated: event('activated'), onCreated: event('created'), onRemoved: event('removed'), onUpdated: event('updated') },

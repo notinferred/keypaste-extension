@@ -50,7 +50,9 @@ kpxcFill.fillPicked = async function(combination, uuid, { listedFor } = {}) {
     }
 
     const address = kpxc.submitUrl = kpxc.getFormActionUrl(combination);
-    const login = await kpxc.answerInTime(sendMessage('fill_login', [ uuid, address, part, ...(listedFor ? [ listedFor ] : []) ]));
+    const { username } = combination;
+    const emailOnly = part !== FillPart.PASSWORD && Boolean(username) && kpxcForm.isShown(username) && kpxcNewPassword.asksOnlyEmail(username);
+    const login = await kpxc.answerInTime(sendMessage('fill_login', [ uuid, address, part, ...(listedFor || emailOnly ? [ listedFor ] : []), ...(emailOnly ? [ true ] : []) ]));
     if (login?.uuid !== uuid) {
         return { refused: login?.state ?? (login?.locked ? 'locked' : 'not-filled') };
     }

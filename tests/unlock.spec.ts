@@ -48,10 +48,12 @@ for (const [ when, locked ] of [ [ 'started locked', true ], [ 'locked while thi
         await expect(list(page)).toContainText(message('unlockingInKeypaste'));
         await expect(list(page)).not.toContainText(message('errorNotConnected'));
         await expect(list(page).getByRole('button')).toHaveCount(0);
-        expect(await page.evaluate(() => document.activeElement?.id)).toBe('username');
+        // No field takes what is typed for keypaste, and the arrow keys and Enter work from the field once it answered.
+        expect(await page.evaluate(() => document.activeElement?.id)).toBe('');
 
         await bg.evaluate(() => unlockApp());
         await expect.poll(() => wordsIn(list(page))).toContain('dana');
+        expect(await page.evaluate(() => document.activeElement?.id)).toBe('username');
         // Past the last word of the unlock, which must not take the list down.
         await page.waitForTimeout(700);
         await expect.poll(() => wordsIn(list(page))).toContain('dana');

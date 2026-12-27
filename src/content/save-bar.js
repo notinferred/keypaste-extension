@@ -353,7 +353,8 @@ class SaveBar {
 
         const locked = kpxc.databaseState !== DatabaseState.UNLOCKED;
         this.show({ text: tr(locked ? 'unlockingInKeypaste' : act === 'choose' ? 'barChoosing' : 'barSaving'), icon: locked ? 'lock' : 'symbol', status: true });
-        const result = await sendMessage('answer_save_offer', [ offer.id, act ]) ?? { state: 'refused' };
+        const answering = sendMessage('answer_save_offer', [ offer.id, act ]);
+        const result = await (locked ? kpxcHeldKeys.during(answering) : answering) ?? { state: 'refused' };
         if (result.state === 'done') {
             this.showWritten(result, offer);
         } else if (result.state === 'ask') {
@@ -401,7 +402,7 @@ class SaveBar {
     // not be opened is left to the person to open.
     async unlock(offer) {
         this.showUnsaved(offer, { text: tr(offer.state === 'not-running' ? 'openingKeypaste' : 'unlockingInKeypaste'), icon: 'lock', status: true });
-        await sendMessage('unlock_keypaste');
+        await kpxcHeldKeys.during(sendMessage('unlock_keypaste'));
         const now = await sendMessage('take_save_offer', [ { stayed: true, again: true } ]);
         if (now?.id === offer.id && now.offer === 'save' && now.state === 'unlocked') {
             await this.answer(now, 'save');

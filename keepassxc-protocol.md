@@ -573,6 +573,7 @@ Response message data (success, decrypted):
 Asks for the one login the person picked, which keypaste fills at once, or the next part of the tab's last fill; error 6 is a refusal by keypaste's rules, a login that does not match the page or a fill keypaste does not continue among them, error 15 a request naming no login, and error 1 a locked keypaste.
 
 - `fill` (feature `fill`) names what the page shows, so only that is released: `username` on a page showing a username and no password, where no password leaves keypaste; `password` on a page showing a password and no username; `both`, as a request without `fill` asks. A one-time code is asked for with `get-totp`, never here.
+- `emailOnly` (feature `fill-email`), `"true"`, says that the box asks only for an email. keypaste then answers in `login` with the address in the login's Email field in place of its username, and with the username where that is an email itself or the login has no one valid address there. It comes only with a pick whose `fill` is `username` or `both`: keypaste refuses it, with error 6, with `password`, with `continued` and on any other message. The extension sends it as the box's type, autocomplete or label says so and no label asks for a username, a phone number or the like too.
 - `continued` (feature `continued`), `"true"`, asks for the next part of the tab's last fill with no list and no pick, `uuid` naming that fill's login. After each fill keypaste allows, for that pairing, one fill of each part not yet filled of the same login, its username, password or current one-time code (`get-totp`), within the seconds and on pages of the registrable domain the answer names, once; a new pick replaces it. A code fill leaves the rest the same way, so a code picked first lets the password follow. The extension keeps the continuation per tab and forgets it when the tab closes, leaves the site or keypaste locks; keypaste does not know tabs, and checks the pairing, the login, the registrable domain and scheme, the window and the parts left. The extension sends it only on a click on keypaste's field icon, the fill shortcut or a choice in the browser's right-click menu, never on a click in the field itself.
 - `topUrl` (feature `frames`), for a frame of another origin, as in `get-logins`.
 
@@ -584,7 +585,7 @@ Unencrypted message:
     "submitUrl": "<optional>",
     "uuid": "<the picked entry's uuid>",
     "fill": "username",
-    "continued": "true",
+    "emailOnly": "true",
     "topUrl": "<the tab's address, for a frame of another origin>",
     "keys": [ { "id": "<pairing>", "key": "<identification public key>" } ]
 }

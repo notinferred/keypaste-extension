@@ -147,6 +147,23 @@ const USERNAME_WORDS = /user|log.?in|e.?mail|phone|mobile/i;
 kpxcNewPassword.isMarkedUsername = (input) => /\b(username|email|tel)\b/.test(autocompleteOf(input))
     || [ 'email', 'tel' ].includes(input.getLowerCaseAttribute('type')) || USERNAME_WORDS.test(kpxcForm.namesOf(input).join(' '));
 
+// What a label that asks for an email says, and what one says that asks for something else, or for either, as a slash between words does.
+const EMAIL_LABEL = /\be ?mail|\bmail ?adres|courriel|correo electr|\be ?post(a|adress?e?)?\b|(электронн|эл\.? ?)[\p{L}]* ?почт|メール|이메일|邮箱|邮件|電子郵件|電郵|電子信箱/iu;
+const OTHER_NAME_LABEL = new RegExp([ 'user', 'phone', 'mobil', 'skype', '(?<!\\p{L})(cell|tel|id|number|handle|nick ?name|or|oder|ou|eller|lub|veya)(?!\\p{L})', '(?<!\\p{L})o(?!\\p{L}| (seu|teu|e.?mail|endere))', '\\p{L}\\s*[/／|]\\s*\\p{L}', 'login name', 'nummer', 'num[ée]r', 'número', 't[eé]l[eéè]fon', 'celular',
+    'móvil', 'handy', 'identifi', 'usu[aá]rio', 'utilisateur', 'utilizador', 'nutzer', 'anmeldename', 'utente', 'gebruiker', 'użytkownik', 'användar', 'bruger', 'bruker', 'kullanıcı', 'пользовател', 'логин', 'телефон', 'номер', 'или',
+    'ユーザー?', '電話', '携帯', '番号', 'または', '아이디', '사용자', '전화', '휴대', '또는', '用户', '用戶', '使用者', '手机', '手機', '电话', '账号', '帳號', '或' ].join('|'), 'iu');
+
+/**
+ * Whether a field asks for an email and nothing else: by its type, its autocomplete or its label, unless a label, placeholder or title the
+ * person reads asks for a username, a phone number or the like too. An example address there asks for an email. The name the page's code
+ * gives a field says nothing here.
+ */
+kpxcNewPassword.asksOnlyEmail = function(input) {
+    const labels = kpxcCodeFields.labelsOf(input).map(text => text.replace(/\S+@\S+/g, 'email').replace(/\be ?mail ?id\b/gi, 'email'));
+    const isMarked = input.getLowerCaseAttribute('type') === 'email' || autocompleteOf(input).split(/\s+/).includes('email');
+    return (isMarked || labels.some(text => EMAIL_LABEL.test(text))) && !labels.some(text => OTHER_NAME_LABEL.test(text));
+};
+
 const wordsOfForm = function(form) {
     const button = kpxcForm.getFormSubmitButton(form);
     return [ form.id, form.name, form.className, form.getAttribute('action'), button?.textContent, button?.value ].filter(word => typeof word === 'string').join(' ');
