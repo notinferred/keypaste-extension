@@ -326,21 +326,15 @@ kpxcIcons.hasIcon = function(field, iconType) {
 };
 
 kpxcIcons.monitorIconPosition = function(iconClass) {
-    // Handle icon position on resize
-    window.addEventListener('resize', function(e) {
-        kpxcIcons.updateIconPosition(iconClass);
-    });
+    const place = () => kpxcIcons.updateIconPosition(iconClass);
+    iconClass.follower = new FieldFollower(iconClass.inputField, place);
 
-    // Handle icon position on scroll
-    window.addEventListener('scroll', function(e) {
-        kpxcIcons.updateIconPosition(iconClass);
-    }, true);
-
+    // A transition may bring a site's own icon into a field that stays where it is.
     window.addEventListener('transitionend', function(e) {
         if (matchesWithNodeName(e.target, 'INPUT') || matchesWithNodeName(e.target, 'TEXTAREA')) {
-            kpxcIcons.updateIconPosition(iconClass);
+            place();
         }
-    });
+    }, { signal: iconClass.follower.watch.signal });
 };
 
 kpxcIcons.setIconPosition = function(icon, field, rtl = false) {
@@ -411,31 +405,24 @@ kpxcIcons.switchIcons = async function() {
     kpxcUsernameIcons.switchIcon(kpxc.databaseState, uuid);
 };
 
-/**
-* Detects if the input field appears or disappears -> show/hide the icon
-* - boundingClientRect with slightly (< -10) negative values -> hidden
-* - intersectionRatio === 0 -> hidden
-* - isIntersecting === false -> hidden
-* - intersectionRatio > 0 -> shown
-* - isIntersecting === true -> shown
-*/
+// Shows the icon while any of its field is in view, and hides it while none is.
 kpxcIcons.updateFromIntersectionObserver = function(iconClass, entries) {
-    for (const entry of entries) {
-        const rect = DOMRectToArray(entry.boundingClientRect);
-
-        if ((entry.intersectionRatio === 0 && !entry.isIntersecting) || (rect.some(x => x < -10))) {
-            iconClass.icon.style.display = 'none';
-            iconClass.sight?.stop();
-        } else if (entry.intersectionRatio > 0 && entry.isIntersecting) {
-            iconClass.icon.style.display = 'block';
-            kpxcUsernameIcons.watch();
-
-            // Wait for possible DOM animations
-            setTimeout(() => {
-                kpxcIcons.setIconPosition(iconClass.icon, entry.target, iconClass.rtl);
-            }, 400);
-        }
+    const { isIntersecting, target } = entries.at(-1);
+    if (!isIntersecting) {
+        iconClass.icon.style.display = 'none';
+        iconClass.sight?.stop();
+        return;
     }
+
+    // Its field may have moved while it was out of view, when nothing says so.
+    kpxcIcons.updateIconPosition(iconClass);
+    iconClass.icon.style.display = 'block';
+    kpxcUsernameIcons.watch();
+
+    // Wait for possible DOM animations
+    setTimeout(() => {
+        kpxcIcons.setIconPosition(iconClass.icon, target, iconClass.rtl);
+    }, 400);
 };
 
 // Shows a field's icon and places it again when the field is visible, whatever an earlier visibility reading said.
@@ -452,17 +439,4 @@ kpxcIcons.updateIconPosition = function(iconClass) {
     if (iconClass.inputField && iconClass.icon) {
         kpxcIcons.setIconPosition(iconClass.icon, iconClass.inputField, iconClass.rtl);
     }
-};
-
-const DOMRectToArray = function (domRect) {
-    return [
-        domRect.bottom,
-        domRect.height,
-        domRect.left,
-        domRect.right,
-        domRect.top,
-        domRect.width,
-        domRect.x,
-        domRect.y,
-    ];
 };

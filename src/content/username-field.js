@@ -43,14 +43,14 @@ class UsernameFieldIcon extends Icon {
         this.beside = isBesideField(field, iconType);
 
         this.initField(field);
-        kpxcIcons.monitorIconPosition(this);
+        if (this.icon) {
+            kpxcIcons.monitorIconPosition(this);
+        }
     }
 
     switchIcon(state) {
         if (!this.icon) {
             return;
-        } else {
-            this.observer.disconnect();
         }
 
         const text = getIconText(state, this.iconType);
@@ -62,6 +62,8 @@ class UsernameFieldIcon extends Icon {
     removeIcon() {
         this.backgroundWatch?.abort();
         this.fieldWatch?.abort();
+        this.observer?.disconnect();
+        this.follower?.stop();
         this.sight?.stop();
         super.removeIcon();
     }
