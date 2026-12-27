@@ -7,19 +7,16 @@
 // page's fields and the owner's log must show what keypaste's rules allow: the list written as one line and no password before
 // a pick, and a pick filled at once with no prompt and its fill recorded with the page's origin, on the item's site at the first
 // visit and again, on a subdomain, on an http page and on a form posting elsewhere; a lookalike and another tenant of a shared
-// host listing nothing; and a cross-origin frame refused by the extension itself. Then the extension's writes: a page script's
-// click or focus opening nothing and a person's click in the field opening the list; a new-password field's generated password
-// filled into the field and its confirmation with a draft kept, saved from keypaste's bar after the form is sent and undone; a
-// typed password offered by the bar only after the person sends the form by Enter; Never
-// for this site stopping the bar and listed on the options page; a changed password updated in the one matching login and undone;
-// and a login's one-time code filled into a code field and into one box per digit, each recorded with the page's origin.
 // host listing nothing; the fill shortcut with no field focused opening the list in the page's first login field, continuing a
 // split sign-in as the key icon does, reaching into a frame keypaste already fills and asking nothing of one it doesn't, in the
 // Chromium family, whose extension worker can run it; a sign-in split across pages, the username's page releasing no password and the password's page
 // filled by the next click with no list; a one-time code filled after its login, by that click and by a pick; a frame from
 // another site filled only with its own site's login once the person trusts it in keypaste, asked again once Settings removes
 // that trust, and refused when they don't; a frame of the page's own site filled as the page is, with no question; and a
-// sandboxed frame refused by the extension itself.
+// sandboxed frame refused by the extension itself. Typing closes a list only a person's click could open. A successful sign-up
+// saves by itself and fills its username or email where asked. A generated password goes into both fields on Apply and stays
+// in a draft until Save. Undo takes back each save and a password update. Never goes to keypaste and stops the bar. A code
+// fills only the field labelled for it or one box per digit.
 //
 // Usage: fill-in-browsers.js <settings.json>, written by verify-browser-fill.sh:
 //   { root, driver, keypaste, vault, real, geckodriver, cert, key, chromiumBuild, edgeBuild, firefoxBuild, chromeId, edgeId,
@@ -55,14 +52,19 @@ const BUILDS = {
 // LibreWolf, a Firefox fork, runs the Firefox build and reads Firefox's manifest (HostPlaces.Slot).
 BUILDS.librewolf = BUILDS.firefox;
 const runsFirefoxAddOn = (name) => name === 'firefox' || name === 'librewolf';
-const browsers = settings.browsers.map((browser) => ({ ...browser, ...BUILDS[browser.name] }));
+// The runner starts this script once per browser. Even separate profiles would share the owner's Never choices.
+if (settings.browsers.length !== 1) {
+    throw new Error('each browser needs its own keypaste home and vault');
+}
+const [ requested ] = settings.browsers;
+const browser = { ...requested, ...BUILDS[requested.name] };
 const { KEYPASTE_DRIVER_PASSWORD: master, ...inherited } = process.env;
 if (!master) {
     console.error('KEYPASTE_DRIVER_PASSWORD names no master password');
     process.exit(2);
 }
 
-// How long a page is watched for a prompt that must not come.
+// How long to watch for an action that must not happen.
 const QUIET_MS = 5000;
 // Any line the driver prints about a prompt in keypaste, none of which a fill may bring.
 const PROMPT = /^(\w+-)?prompt\b/;
@@ -149,13 +151,14 @@ const NAMES = {
 };
 
 const field = 'display:block;box-sizing:border-box;width:320px;height:40px;margin:12px;font-size:16px';
-const form = (action) => `<form method="post" action="${action}">
-<input id="username" name="username" autocomplete="username" style="${field}">
+const form = (action, email = false) => `<form method="post" action="${action}">
+<input id="username" name="username" ${email ? 'type="email" autocomplete="email"' : 'autocomplete="username"'} style="${field}">
 <input id="password" name="password" type="password" autocomplete="current-password" style="${field}">
 <button type="submit" style="margin:12px">Sign in</button>
 </form>`;
-const signUpForm = `<form method="post" action="/accounts">
-<input id="username" name="email" type="email" autocomplete="email" style="${field}">
+const signUpForm = (joins = false) => `<form method="post" action="${joins ? '/joined' : '/accounts'}">
+${joins ? `<input id="username" name="username" autocomplete="username" style="${field}">` : ''}
+<input id="${joins ? 'email' : 'username'}" name="email" type="email" autocomplete="email" style="${field}">
 <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" style="${field}">
 <input id="confirm" name="confirm" type="password" autocomplete="new-password" style="${field}">
 <button type="submit" style="margin:12px">Create account</button>
@@ -199,10 +202,17 @@ const serve = function(port, httpsPort) {
         let body;
         if (url.pathname === '/login') {
             body = pageOf('Sign in', form('/session'));
+        } else if (url.pathname === '/email') {
+            body = pageOf('Sign in by email', form('/session', true) + '<a id="end" href="#end">End</a>');
         } else if (url.pathname === '/cross') {
             body = pageOf('Sign in', form(`https://${NAMES.other}:${httpsPort}/session`));
         } else if (url.pathname === '/signup') {
-            body = pageOf('Sign up', signUpForm);
+            body = pageOf('Sign up', signUpForm());
+        } else if (url.pathname === '/join') {
+            body = pageOf('Sign up', signUpForm(true));
+        } else if (url.pathname === '/joined' && request.method === 'POST') {
+            submitted.push(`${request.headers.host}${url.pathname}`);
+            body = pageOf('Account created', '<p>Welcome</p><button>Sign out</button>');
         } else if (url.pathname === '/change') {
             body = pageOf('Change password', changeForm);
         } else if (url.pathname === '/code') {
@@ -255,10 +265,13 @@ const logins = (ports) => [
 ];
 
 // A login with a one-time code, which keypaste set cannot write, is imported from a LastPass export as a person's would be.
-const TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
+// A different seed from Mail's, so a code from the previous site cannot stand in for this one's.
+const TOTP_SECRET = 'GEZDGNBVGY3TQOJQ';
+const codesPassword = `codes-dana-${crypto.randomUUID()}`;
+const privateValues = new Set([ codesPassword, TOTP_SECRET ]);
 const addCodeLogin = function(ports) {
     const exported = path.join(root, 'codes.csv');
-    fs.writeFileSync(exported, `url,username,password,totp,extra,name,grouping,fav\nhttps://${NAMES.codes}:${ports.httpsPort},dana,codes-dana-${crypto.randomUUID()},${TOTP_SECRET},,Codes,,0\n`);
+    fs.writeFileSync(exported, `url,username,password,totp,extra,name,grouping,fav\nhttps://${NAMES.codes}:${ports.httpsPort},dana,${codesPassword},${TOTP_SECRET},,Codes,,0\n`);
     const imported = spawnSync(keypaste, [ 'import', exported, '--vault', vault ], {
         env: { ...inherited, HOME: home, KEYPASTE_HOME: keypasteHome },
         input: `${master}\n`,
@@ -314,12 +327,11 @@ const addLogins = function(items) {
     }
 };
 
-// What the page shows: its fields' values, and how many of the extension's own elements sit in its body, where the pages put
-// no div. The extension holds an icon's wrapper at 'all: unset' (ui.js), and shows a notification such as "no logins found"
-// in one it displays.
+// These pages put no div directly under body or html. Field menus live in the body and the bar under html (ui.js).
 const PAGE_STATE = `
     const value = (id) => document.getElementById(id)?.value ?? null;
     const ours = [ ...document.body.children ].filter((element) => element.tagName === 'DIV');
+    const bar = document.querySelector('html > div');
     const rect = (document.getElementById('username') ?? document.getElementById('password') ?? document.getElementById('code'))?.getBoundingClientRect();
     return {
         username: value('username'),
@@ -331,16 +343,17 @@ const PAGE_STATE = `
         divs: ours.length,
         styles: ours.map((element) => element.style.cssText.slice(0, 60)),
         ready: Math.max(0, ...ours.map((element) => Number(element.getAttribute('data-keypaste-ready')) || 0)),
+        bar: Boolean(bar),
+        barReady: Number(bar?.getAttribute('data-keypaste-ready')) || 0,
         iconReady: ours.some((element) => element.hasAttribute('data-keypaste-icon-ready')),
         field: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
     };`;
 
-// keypaste's list or bar takes a pick only once it has been on screen a moment, and its host then names when that showing began
-// (autocomplete.js); this waits for a showing that began after the time given, and gives that showing's time.
+// A field menu takes a pick only once it has been on screen a moment. Its host names when that showing began (sight.js).
 const readyAfter = (tab, name, after, framed = false) => until(async () => {
     const { ready } = await tab.state(framed);
     return ready > after ? ready : undefined;
-}, `${name}'s list or bar to take a pick`);
+}, `${name}'s field menu to take a pick`);
 
 // Where the extension draws the field icon on a 40-pixel field: its right end, centred, as icon-handler.js places it.
 const iconPoint = (rect) => ({ x: rect.left + rect.width - 19, y: rect.top + rect.height / 2 });
@@ -513,6 +526,9 @@ class ChromiumTab {
         await this.page.goto(`chrome-extension://${this.extensionId}/options/options.html`);
     }
 
+    neverSites() {
+        return this.page.evaluate(() => chrome.runtime.sendMessage({ action: 'get_never_sites' }));
+    }
 }
 
 // A page of Firefox, through geckodriver.
@@ -632,13 +648,56 @@ class FirefoxTab {
         await this.gecko.openExtensionPage(`moz-extension://${this.uuid}/options/options.html`);
     }
 
+    neverSites() {
+        return this.gecko.ask({ action: 'get_never_sites' });
+    }
 }
 
-const auditText = () => readOr(auditLog);
+// Take offsets only between complete JSON lines. The owner can be appending one as a page is read.
+const auditText = () => {
+    const log = fs.readFileSync(auditLog, 'utf8');
+    return log.slice(0, log.lastIndexOf('\n') + 1);
+};
 
+const browserRecords = (since = 0) => auditText().slice(since).split('\n').filter(Boolean)
+    .map((line) => JSON.parse(line)).filter((record) => record.tool === 'browser');
+
+// Match the complete reason since a frame or continuation can name two origins. Account for each decision by its log sequence.
+const checkedRecords = new Set();
+const recorded = async (name, since, field, method, reason, entry, decision = 'granted') => {
+    const matches = (record) => record.args.field === field && record.decision === decision && record.method === method
+        && record.reason === reason && (entry === undefined || record.args.entry === entry);
+    const found = await until(() => browserRecords(since).find(matches),
+        `${name}'s ${decision} ${field} (${method})${entry ? ' of ' + entry : ''}: ${reason}`);
+    checkedRecords.add(found.seq);
+    return found;
+};
+
+const listed = (name, since, origin, count, frame = '') => recorded(name, since, 'list', 'exposure',
+    `listed ${count} login(s) by name, no password, on ${origin}${frame}; marked those that may have a one-time code`);
+
+const releases = (since) => browserRecords(since).filter(({ args, decision }) =>
+    [ 'fill', 'code' ].includes(args.field) && decision === 'granted');
+
+const requireEmpty = (name, state, since) => {
+    if (state.username || state.password || state.code || releases(since).length) {
+        throw new Error(`${name}: keypaste released or filled a login or code without a pick`);
+    }
+};
+
+const picked = "the person picked it in the page's list";
+const pickedCode = "filled the one-time code of the login the person picked in the page's list";
+const requireRelease = (name, since, entry, field, method, reason) => {
+    const granted = releases(since);
+    const [ first ] = granted;
+    if (granted.length !== 1 || first.args.field !== field || first.args.entry !== entry || first.method !== method || first.reason !== reason) {
+        throw new Error(`${name}: expected one ${method} ${field} of ${entry}: ${reason}`);
+    }
+    checkedRecords.add(first.seq);
+};
 
 // The acts every browser performs, on one pairing of its own.
-const fillActs = async function(app, tab, ports, items, name) {
+const browserActs = async function(app, tab, ports, items, name) {
     const [ shopDana, shopSam, mail, , router, pay ] = items;
     const at = (host, pagePath, port = ports.httpsPort, scheme = 'https') => `${scheme}://${host}:${port}${pagePath}`;
     const origin = (host, port = ports.httpsPort, scheme = 'https') => `${scheme}://${host}:${port}`;
@@ -671,11 +730,9 @@ const fillActs = async function(app, tab, ports, items, name) {
         });
     };
 
-    // The list's line for an origin, naming how many logins it showed and no password.
-    const listed = (expectedOrigin, count, since) => until(async () => {
-        const lines = auditText().slice(since).split('\n').filter((line) => line.includes('"field":"list"') && line.includes(expectedOrigin));
-        return lines.find((line) => line.includes(`listed ${count} login(s) by name, no password`));
-    }, `${name}'s list of ${count} login(s) on ${expectedOrigin} to be recorded`);
+    // Only a frame of another site names its containing page in the owner's log.
+    const frameOnShop = ` in a sign-in frame on ${origin(NAMES.shop)}`;
+    const frameOfOrigin = (expectedOrigin, framed) => framed && expectedOrigin === origin(NAMES.other) ? frameOnShop : '';
 
     // The fill shortcut with no field focused opens keypaste's list in the page's first login field, which it focuses, as the
     // field's key icon opens it; framed, the page has no login field and the shortcut reaches into its frame.
@@ -699,12 +756,14 @@ const fillActs = async function(app, tab, ports, items, name) {
         const since = auditText().length;
         const shown = (await tab.state(framed)).ready;
         await open(framed);
-        await listed(expectedOrigin, count, since);
+        await listed(name, since, expectedOrigin, count, frameOfOrigin(expectedOrigin, framed));
         await readyAfter(tab, name, shown, framed);
         for (let i = 1; i < row; i++) {
             await tab.press('ArrowDown', framed);
         }
+        requireEmpty(name, await tab.state(framed), since);
         await tab.press('Enter', framed);
+        return since;
     };
 
     // The page's fields hold the item's username and password, or only those of the two the page has.
@@ -712,32 +771,24 @@ const fillActs = async function(app, tab, ports, items, name) {
         let seen;
         return until(async () => {
             seen = await tab.state(framed);
-            const username = seen.username === null || seen.username === item.username;
-            const password = seen.password === null || seen.password === item.password;
-            return username && password && (seen.username ?? seen.password) !== null ? seen : undefined;
+            return seen.username === item.username && seen.password === item.password ? seen : undefined;
         }, `${name} to fill ${item.title}`).catch((error) => {
             throw new Error(`${error.message}; the page showed ${seen?.username} with ${seen?.password ? 'a password' : 'no password'}, `
                 + `forms posted: ${submitted.join(', ') || 'none'}`);
         });
     };
 
-    // The owner's granted fill lines since a point, by how they were decided: a login's fill, or a one-time code's.
-    const fillLines = (since, method) => auditText().slice(since).split('\n')
-        .filter((line) => (line.includes('"field":"fill"') || line.includes('"field":"code"')) && line.includes('"decision":"granted"') && line.includes(`"method":"${method}"`));
-
     // A pick keypaste fills at once, asking nobody, its fill recorded in the owner's log with the page's origin.
     const atOnce = async (expectedOrigin, count, row, item, framed = false, open = opened) => {
         const prompts = app.watch(PROMPT);
-        const since = auditText().length;
-        await pickRow(expectedOrigin, count, row, framed, open);
+        const since = await pickRow(expectedOrigin, count, row, framed, open);
         await filledWith(item, framed);
         prompts.stop();
         if (prompts.lines.length > 0) {
             throw new Error(`${name}: a pick of ${item.title} on ${expectedOrigin} brought a prompt: ${prompts.lines[0]}`);
         }
-        if (!fillLines(since, 'picked').some((line) => line.includes(`on ${expectedOrigin}`))) {
-            throw new Error(`${name}: the owner's log names no fill of ${item.title} on ${expectedOrigin}`);
-        }
+        const parts = item.password === null ? ', its username' : item.emailOnly ? ', its email and password' : '';
+        requireRelease(name, since, item.title, 'fill', 'picked', `${picked}${parts}${frameOfOrigin(expectedOrigin, framed)}, on ${expectedOrigin}`);
     };
 
     // A click on the icon fills with no list only once the icon has been on screen, in one place and uncovered, a moment, which its
@@ -753,17 +804,18 @@ const fillActs = async function(app, tab, ports, items, name) {
         const { field, divs } = await iconSettled();
         await tab.clickAt(iconPoint(field));
         await filledWith(item);
+        // The icon still looks up the site's names before deciding that there is just one.
+        await listed(name, since, expectedOrigin, 1);
         if ((await tab.state()).divs > divs) {
             throw new Error(`${name}: the fill of ${item.title}, the site's one login, opened keypaste's list`);
         }
-        if (!fillLines(since, 'picked').some((line) => line.includes(`on ${expectedOrigin}`))) {
-            throw new Error(`${name}: the owner's log names no fill of ${item.title} on ${expectedOrigin}`);
-        }
+        requireRelease(name, since, item.title, 'fill', 'picked', `${picked}, on ${expectedOrigin}`);
     };
 
     // A click on the key icon, or the fill shortcut with no field focused, that continues the tab's last fill: the field fills
     // with no list and no prompt, and the owner records a continued fill, never a list, on the page's origin.
-    const continued = async (expectedOrigin, what, holds, byShortcut = false) => {
+    const continued = async (expectedOrigin, item, part, holds, byShortcut = false) => {
+        const what = `${item.title}'s ${part}`;
         const prompts = app.watch(PROMPT);
         const since = auditText().length;
         const state = byShortcut ? await ready() : await iconSettled();
@@ -782,13 +834,11 @@ const fillActs = async function(app, tab, ports, items, name) {
         if ((await tab.state()).divs > state.divs) {
             throw new Error(`${name}: the continued fill of ${what} opened keypaste's list`);
         }
-        const recorded = auditText().slice(since).split('\n');
-        if (recorded.some((line) => line.includes('"field":"list"'))) {
+        if (browserRecords(since).some(({ args }) => args.field === 'list')) {
             throw new Error(`${name}: the continued fill of ${what} listed logins`);
         }
-        if (!fillLines(since, 'continued').some((line) => line.includes(`on ${expectedOrigin}`))) {
-            throw new Error(`${name}: the owner's log names no continued fill of ${what} on ${expectedOrigin}`);
-        }
+        requireRelease(name, since, item.title, part === 'password' ? 'fill' : 'code', 'continued',
+            `it continued, within two minutes, the person's pick on ${expectedOrigin}, its ${part}, on ${expectedOrigin}`);
     };
 
     // A frame the person refuses to trust when keypaste asks: its list opens with no login, nothing is filled, and nothing is listed.
@@ -796,16 +846,14 @@ const fillActs = async function(app, tab, ports, items, name) {
         const since = auditText().length;
         const { divs: before, ready: shown } = await ready(true);
         await askedToTrust(topHost, frameHost, 'deny');
+        await recorded(name, since, 'trust', 'prompt', `a person did not trust sign-in from ${frameHost} on ${topHost}`, undefined, 'denied');
         await until(async () => (await tab.state(true)).divs > before || undefined, `${name} to open keypaste's list in the refused frame`);
         await readyAfter(tab, name, shown, true);
         await tab.press('Enter', true);
         await pause(1000);
-        if (auditText().slice(since).split('\n').some((line) => line.includes('"field":"list"') || (line.includes('"field":"fill"') && line.includes('"decision":"granted"')))) {
-            throw new Error(`${name}: the refused frame from ${frameHost} listed or filled a login`);
-        }
-        const state = await tab.state(true);
-        if (state.username || state.password) {
-            throw new Error(`${name}: the refused frame from ${frameHost} was filled with ${state.username}`);
+        requireEmpty(name, await tab.state(true), since);
+        if (browserRecords(since).some(({ args }) => args.field === 'list')) {
+            throw new Error(`${name}: the refused frame from ${frameHost} listed a login`);
         }
     };
 
@@ -848,12 +896,9 @@ const fillActs = async function(app, tab, ports, items, name) {
         if (prompts.lines.length > 0) {
             throw new Error(`${name}: ${what} brought a prompt: ${prompts.lines[0]}`);
         }
-        if (auditText().slice(since).split('\n').some((line) => line.includes('"field":"list"') && line.includes(host))) {
-            throw new Error(`${name}: ${what} listed a login`);
-        }
-        const state = await tab.state(framed);
-        if (state.username || state.password) {
-            throw new Error(`${name}: ${what} filled ${state.username}`);
+        requireEmpty(name, await tab.state(framed), since);
+        if (browserRecords(since).some(({ args }) => args.field === 'list')) {
+            throw new Error(`${name}: ${what} listed a login on ${host}`);
         }
     };
 
@@ -895,24 +940,25 @@ const fillActs = async function(app, tab, ports, items, name) {
 
     // Mail's one-time code fills after its login by the next click in the code's field, with no list, and later at a pick there.
     await tab.goto(at(NAMES.mail, '/otp'));
-    await continued(origin(NAMES.mail), 'Mail\'s one-time code', holdsCode(MAIL_SEED));
+    await continued(origin(NAMES.mail), mail, 'one-time code', holdsCode(MAIL_SEED));
     await tab.reload();
-    await pickRow(origin(NAMES.mail), 1, 1);
+    const codePick = await pickRow(origin(NAMES.mail), 1, 1);
     await until(async () => holdsCode(MAIL_SEED)(await tab.state()) || undefined, `${name} to fill Mail's one-time code at a pick`);
+    requireRelease(name, codePick, mail.title, 'code', 'picked', `${pickedCode}, on ${origin(NAMES.mail)}`);
 
     // A sign-in split across pages: the username's page gets only the username, so no password leaves keypaste, and the next
     // click on the password's page fills the password with no list and no second pick; keypaste continues only what was left.
     await tab.goto(at(NAMES.shop, '/username'));
     await atOnce(origin(NAMES.shop), 2, 2, { ...shopSam, password: null });
     await tab.goto(at(NAMES.shop, '/next-password'));
-    await continued(origin(NAMES.shop), 'Shop work\'s password', (state) => state.password === shopSam.password);
+    await continued(origin(NAMES.shop), shopSam, 'password', (state) => state.password === shopSam.password);
 
     // The fill shortcut continues a split sign-in as the click does.
     if (tab.shortcut) {
         await tab.goto(at(NAMES.shop, '/username'));
         await atOnce(origin(NAMES.shop), 2, 2, { ...shopSam, password: null });
         await tab.goto(at(NAMES.shop, '/next-password'));
-        await continued(origin(NAMES.shop), 'Shop work\'s password from the fill shortcut', (state) => state.password === shopSam.password, true);
+        await continued(origin(NAMES.shop), shopSam, 'password', (state) => state.password === shopSam.password, true);
     }
 
     // A frame from another site lists only its own site's logins, never the tab's, once the person trusts it in keypaste: the
@@ -922,14 +968,13 @@ const fillActs = async function(app, tab, ports, items, name) {
     const { divs: closed, ready: unshown } = await ready(true);
     const pairing = await askedToTrust(NAMES.shop, NAMES.other, 'allow');
     await until(async () => (await tab.state(true)).divs > closed || undefined, `${name} to open keypaste's list in the trusted frame`);
-    await listed(origin(NAMES.other), 1, since);
+    await recorded(name, since, 'trust', 'prompt', `a person trusted sign-in from ${NAMES.other} on ${NAMES.shop}`);
+    await listed(name, since, origin(NAMES.other), 1, frameOnShop);
     await readyAfter(tab, name, unshown, true);
+    requireEmpty(name, await tab.state(true), since);
     await tab.press('Enter', true);
     await filledWith(pay, true);
-    // keypaste's line names the page the frame is in after the frame's own origin, so only a list of the page itself is a leak.
-    if (auditText().slice(since).split('\n').some((line) => line.includes('"field":"list"') && line.includes(`no password, on ${origin(NAMES.shop)}`))) {
-        throw new Error(`${name}: the frame from ${NAMES.other} listed ${NAMES.shop}'s logins`);
-    }
+    requireRelease(name, since, pay.title, 'fill', 'picked', `${picked}${frameOnShop}, on ${origin(NAMES.other)}`);
     await tab.reload();
     await atOnce(origin(NAMES.other), 1, 1, pay, true);
     // The page has no login field of its own, so the fill shortcut reaches into the trusted frame, asking nobody.
@@ -943,10 +988,12 @@ const fillActs = async function(app, tab, ports, items, name) {
     }
 
     // Removed in Settings, the trust is asked for again; refused, the frame gets nothing.
+    since = auditText().length;
     const removed = await app.act(`distrust ${NAMES.shop} ${NAMES.other}`, /^(not )?distrusted\b/);
     if (removed !== `distrusted ${NAMES.shop} ${NAMES.other}`) {
         throw new Error(`${name}: Settings did not remove the trust: ${removed}`);
     }
+    await recorded(name, since, 'trust', 'removed', `the person removed their trust of sign-in from ${NAMES.other} on ${NAMES.shop} in keypaste`);
     await tab.reload();
     // The fill shortcut reaches into no frame keypaste would have to ask about: nobody is asked, the frame shows no list, and
     // keypaste records that it refused.
@@ -955,10 +1002,13 @@ const fillActs = async function(app, tab, ports, items, name) {
         const before = (await ready(true)).divs;
         const unasked = auditText().length;
         await tab.shortcut('fill_username_password');
-        await until(() => auditText().slice(unasked).includes('the fill shortcut asks nobody') || undefined, `${name} to refuse the untrusted frame unasked`);
+        await recorded(name, unasked, 'list', 'out-of-scope',
+            `sign-in from ${NAMES.other} on ${NAMES.shop} is not trusted, and the fill shortcut asks nobody, on ${origin(NAMES.other)}`, undefined, 'denied');
         await pause(1000);
         prompts.stop();
-        if (prompts.lines.length > 0 || (await tab.state(true)).divs > before) {
+        const frame = await tab.state(true);
+        requireEmpty(name, frame, unasked);
+        if (prompts.lines.length > 0 || frame.divs > before || browserRecords(unasked).some(({ args, decision }) => args.field === 'list' && decision === 'granted')) {
             throw new Error(`${name}: the fill shortcut asked about or opened a list in the untrusted frame from ${NAMES.other}`);
         }
     }
@@ -976,149 +1026,274 @@ const fillActs = async function(app, tab, ports, items, name) {
     since = auditText().length;
     await tab.goto(at(NAMES.shop, '/sandboxed'));
     await nothingListed('a sandboxed frame', NAMES.shop, true);
-    if (auditText().slice(since).split('\n').some((line) => line.includes('"tool":"browser"') && !line.includes('"field":"check"'))) {
+    if (browserRecords(since).some(({ args }) => args.field !== 'check')) {
         throw new Error(`${name}: the sandboxed frame reached keypaste`);
     }
+
+    await writeActs(app, tab, ports, items, name, atOnce, nothingListed);
 };
 
-// The extension's writes, each recorded in the owner's log with the page's origin as the person's answer.
-const writeActs = async function(app, tab, ports, items, name) {
-    const [ shopDana, , mail ] = items;
-    const at = (host, pagePath) => `https://${host}:${ports.httpsPort}${pagePath}`;
+// The owner's log distinguishes automatic saves from the person's answers in the page.
+const writeActs = async function(app, tab, ports, items, name, atOnce, nothingListed) {
+    const mail = items[2];
     const origin = (host) => `https://${host}:${ports.httpsPort}`;
+    const signup = origin(NAMES.signup);
     const rectOf = (id) => tab.run(`const r = document.getElementById('${id}')?.getBoundingClientRect();
         return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;`);
     const valueOf = (id) => tab.run(`return document.getElementById('${id}')?.value ?? null;`);
-    const ours = () => tab.run(`return [ ...document.body.children ].filter((e) => e.tagName === 'DIV').length;`);
-    const iconsDrawn = (count) => until(async () => (await tab.run(`return [ ...document.body.children ]
-        .filter((e) => e.tagName === 'DIV' && e.style.cssText === 'all: unset;').length;`)) >= count || undefined, `${name} to draw keypaste's icons`);
-    const lines = (since) => auditText().slice(since).split('\n');
-    const recorded = (since, act, host, ms) => until(() => lines(since).find((line) => line.includes(`"field":"${act}"`)
-        && line.includes('"decision":"granted"') && line.includes(origin(host))), `${name}'s ${act} on ${host} to be recorded`, ms);
-    // keypaste's bar takes the keyboard: Tab from the page's last link reaches its buttons in order, and Enter presses one.
-    // Each press waits for a showing of the bar after the one it last pressed, since after a write's line keypaste still saves the
-    // vault and answers before the bar shows its next buttons, and a bar with nothing to press, such as Saving…, is never ready.
-    let pressed = 0;
+    const iconsDrawn = (count) => until(async () => (await tab.state()).icons >= count || undefined, `${name} to draw keypaste's icons`);
+    const prompts = app.watch(PROMPT);
+
+    // A write is logged before the vault is saved. Wait for the bar's next buttons before pressing one or leaving the page.
+    const barAfter = (after = 0) => until(async () => {
+        const { barReady } = await tab.state();
+        return barReady > after ? barReady : undefined;
+    }, `${name}'s save bar to take an answer`);
     const pressBarButton = async (index) => {
-        pressed = await readyAfter(tab, name, pressed);
         await tab.run(`document.getElementById('end').focus(); return true;`);
         for (let i = 0; i <= index; i++) {
             await tab.press('Tab');
         }
+        if (!await tab.run(`return document.activeElement === document.querySelector('html > div[data-keypaste-ready]');`)) {
+            throw new Error(`${name}: Tab did not reach keypaste's bar`);
+        }
+        const since = auditText().length;
         await tab.press('Enter');
+        return since;
     };
-    const answerBar = async (index, since, act, host) => {
-        await pressBarButton(index);
-        await recorded(since, act, host);
+    const undo = async (written, where, reason, after = 0) => {
+        const ready = await barAfter(after);
+        // A save offers Edit before Undo. An update offers Undo first.
+        const since = await pressBarButton(written.args.field === 'save' ? 1 : 0);
+        const undone = await recorded(name, since, 'undo', 'answered', `${reason}, on ${where}`, written.args.entry);
+        if (!written.args.item || undone.args.item !== written.args.item) {
+            throw new Error(`${name}: Undo did not name the login just written`);
+        }
+        await barAfter(ready);
     };
-    // The bar asks keypaste for the site's login names before it offers anything, which the owner records as a list.
-    // Only a password the person typed is offered for saving, so these are typed as keys into each field.
+    const restored = 'put back the login as it was before its update';
+    const answered = "the person answered in keypaste's bar in the page";
+
+    // The successful sign-up uses trusted typing. The forms that stay put show a name supplied by the page, so they ask at once.
+    const presetName = (value) => tab.run(`document.getElementById('username').value = ${JSON.stringify(value)}; return true;`);
     const typeInto = async (id, text) => {
         await tab.run(`document.getElementById('${id}').focus(); return true;`);
         await tab.type(text);
+        if (await valueOf(id) !== text) {
+            throw new Error(`${name}: typing did not reach ${id}`);
+        }
     };
-    const barShown = (since, host) => until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(host))),
-        `${name} to show keypaste's bar on ${host}`);
-    const prompts = app.watch(PROMPT);
+    const typePassword = async (password) => {
+        privateValues.add(password);
+        await typeInto('password', password);
+        await typeInto('confirm', password);
+    };
+    const submit = async (host, action) => {
+        const before = submitted.length;
+        const since = auditText().length;
+        await tab.press('Enter');
+        await until(() => submitted[before] === `${host}:${ports.httpsPort}${action}` || undefined, `${name} to post ${action} on ${host}`);
+        return since;
+    };
 
-    // A page script's click, focus or synthetic click in a login field opens nothing; a person's click in it opens the list.
-    await tab.goto(at(NAMES.shop, '/login'));
+    // A page's own events open nothing. A trusted click opens the list and typing closes it without picking a login.
+    await tab.goto(`${origin(NAMES.shop)}/login`);
     await iconsDrawn(1);
     let since = auditText().length;
-    const before = await ours();
+    const before = await tab.state();
     await tab.run(`const field = document.getElementById('username'); field.focus(); field.click();
         field.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); return true;`);
     await pause(QUIET_MS);
-    if (await ours() > before || lines(since).some((line) => line.includes('"field":"list"'))) {
+    const after = await tab.state();
+    requireEmpty(name, after, since);
+    if (after.divs > before.divs || after.ready || after.bar || browserRecords(since).some(({ args }) => args.field === 'list')) {
         throw new Error(`${name}: a page script's click or focus opened keypaste's list`);
     }
-    await tab.clickAt(fieldPoint(await rectOf('username')));
-    await until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(NAMES.shop))), `${name}'s click in the field to list ${shopDana.title}`);
+    await tab.clickAt(fieldPoint(after.field));
+    await listed(name, since, origin(NAMES.shop), 2);
+    const opened = await readyAfter(tab, name, after.ready);
+    requireEmpty(name, await tab.state(), since);
+    await tab.type('d');
+    const typed = await tab.state();
+    if (typed.ready || typed.username !== 'd' || typed.password || releases(since).length) {
+        throw new Error(`${name}: typing did not close the list without filling`);
+    }
+    // ArrowDown brings back just the list typed past. Escape leaves the person's text alone.
+    since = auditText().length;
+    await tab.press('ArrowDown');
+    await listed(name, since, origin(NAMES.shop), 2);
+    await readyAfter(tab, name, opened);
     await tab.press('Escape');
+    const closed = await tab.state();
+    if (closed.ready || closed.username !== 'd' || closed.password || releases(since).length) {
+        throw new Error(`${name}: Escape did not dismiss the reopened list without filling`);
+    }
 
-    // A person's click in a new-password field offers a password keypaste generates; Enter uses it in the field and its
-    // confirmation, keypaste keeps a draft, and after the form is sent the bar's Save makes it the login, which Undo takes back.
-    await tab.goto(at(NAMES.signup, '/signup'));
+    // A page that accepts a new account shows Sign out. Only then may keypaste save it by itself.
+    const joined = { title: NAMES.signup, username: 'dana', password: 'joined-Pa55word-4' };
+    const email = `dana@${NAMES.signup}`;
+    await tab.goto(`${signup}/join`);
+    await iconsDrawn(2);
+    await typeInto('username', joined.username);
+    await typeInto('email', email);
+    await typePassword(joined.password);
+    if ((await tab.state()).bar) {
+        throw new Error(`${name}: a typed login was offered before submission`);
+    }
+    since = await submit(NAMES.signup, '/joined');
+    const automatic = await recorded(name, since, 'save', 'saved-unasked',
+        `saved a new login by itself; the browser said the person sent it, on ${signup}`, joined.title);
+    await barAfter();
+    if (browserRecords(since).some(({ args }) => args.field === 'list')) {
+        throw new Error(`${name}: the empty site listed a login before its first save`);
+    }
+    await tab.goto(`${signup}/login`);
+    await atOnce(signup, 1, 1, joined);
+    await tab.goto(`${signup}/email`);
+    await atOnce(signup, 1, 1, { ...joined, username: email, emailOnly: true });
+    // The saved notice follows the tab.
+    await undo(automatic, signup, 'moved the login it saved to Trash');
+    await tab.goto(`${signup}/login`);
+    await nothingListed('the site after Undo of its only login', NAMES.signup);
+
+    // Keep the draft off the empty site used for Never and out of its three lookups a minute. Router's HTTP login cannot match HTTPS.
+    const draftSite = origin(NAMES.router);
+    const draftName = `dana@${NAMES.router}`;
+    await tab.goto(`${draftSite}/signup`);
     await iconsDrawn(2);
     since = auditText().length;
-    await tab.run(`document.getElementById('username').value = 'dana@${NAMES.signup}'; return true;`);
+    await presetName(draftName);
     const unoffered = (await tab.state()).ready;
     await tab.clickAt(fieldPoint(await rectOf('password')));
-    await recorded(since, 'generate', NAMES.signup);
     await readyAfter(tab, name, unoffered);
+    // The waiting message can settle too. Watch through the generator's answer window (keypaste.js), then wait for any redraw.
+    await pause(QUIET_MS);
+    await readyAfter(tab, name, unoffered);
+    if (await valueOf('password') || await valueOf('confirm') || browserRecords(since).some(({ args }) => [ 'generate', 'draft', 'save' ].includes(args.field))) {
+        throw new Error(`${name}: keypaste filled or kept the preview before Apply`);
+    }
+    since = auditText().length;
     await tab.press('Enter');
+    await recorded(name, since, 'generate', 'answered', `generated a password from keypaste's default, kept in the generator history, on ${draftSite}`);
     const generated = await until(async () => {
         const [ password, confirm ] = [ await valueOf('password'), await valueOf('confirm') ];
         return password && password === confirm && password.length >= 12 ? password : undefined;
     }, `${name} to fill the generated password into both fields`);
-    await recorded(since, 'draft', NAMES.signup);
+    privateValues.add(generated);
+    const draft = await recorded(name, since, 'draft', 'answered',
+        `kept a draft login with the password keypaste generated and the page filled, on ${draftSite}`, NAMES.router);
+    const cancelReady = await barAfter();
     if (auditText().includes(generated)) {
         throw new Error(`${name}: the owner's log holds the generated password`);
     }
-    // Enter in the confirmation sends the form, as a person's does.
-    let sent = auditText().length;
-    await tab.run(`document.getElementById('confirm').focus(); return true;`);
-    await tab.press('Enter');
-    await barShown(sent, NAMES.signup);
-    await answerBar(0, since, 'save', NAMES.signup);
-    await answerBar(0, since, 'undo', NAMES.signup);
 
-    // Never for this site stops the bar there and is listed on the options page.
-    await tab.goto(at(NAMES.signup, '/signup'));
-    await iconsDrawn(2);
-    sent = auditText().length;
-    await tab.run(`document.getElementById('username').value = 'sam@${NAMES.signup}'; return true;`);
-    await typeInto('password', 'typed-Pa55word-1');
-    await typeInto('confirm', 'typed-Pa55word-1');
-    await tab.press('Enter');
-    await barShown(sent, NAMES.signup);
-    await pressBarButton(2);
-    await tab.openOptions();
-    await until(async () => (await tab.run(`return document.getElementById('never-sites')?.textContent ?? '';`)).includes(NAMES.signup) || undefined,
-        `${name}'s options page to list ${NAMES.signup}`);
-    await tab.goto(at(NAMES.signup, '/signup'));
+    // A 204 leaves the form in place without a sign of success. Save must wait for the person, even with automatic saves on.
+    await tab.run(`document.getElementById('confirm').focus(); return true;`);
+    since = await submit(NAMES.router, '/accounts');
+    await listed(name, since, draftSite, 1);
+    const saveReady = await barAfter(cancelReady);
+    if (browserRecords(since).some(({ args }) => args.field === 'save')) {
+        throw new Error(`${name}: the draft was saved without an answer`);
+    }
+    const saved = await recorded(name, await pressBarButton(0), 'save', 'answered',
+        `made the site's draft login a saved login; ${answered}, on ${draftSite}`, draft.args.entry);
+    if (!draft.args.item || saved.args.item !== draft.args.item) {
+        throw new Error(`${name}: Save did not make the draft the login`);
+    }
+    await undo(saved, draftSite, restored, saveReady);
+    await tab.goto(`${draftSite}/login`);
+    await atOnce(draftSite, 1, 1, { title: draft.args.entry, username: draftName, password: generated });
+
+    // With no login left the lookup records nothing. The ready bar itself offers Save, Not now and Never.
+    await tab.goto(`${signup}/signup`);
     await iconsDrawn(2);
     since = auditText().length;
-    const shown = await ours();
-    await tab.run(`document.getElementById('username').value = 'kim@${NAMES.signup}'; return true;`);
-    await typeInto('password', 'typed-Pa55word-2');
-    await typeInto('confirm', 'typed-Pa55word-2');
-    await tab.press('Enter');
+    await presetName(`sam@${NAMES.signup}`);
+    await typePassword('typed-Pa55word-1');
+    if ((await tab.state()).bar || browserRecords(since).some(({ args }) => args.field === 'list')) {
+        throw new Error(`${name}: keypaste offered a typed password before Enter`);
+    }
+    await submit(NAMES.signup, '/accounts');
+    await barAfter();
+    if (browserRecords(since).some(({ args }) => [ 'list', 'save', 'update' ].includes(args.field))) {
+        throw new Error(`${name}: keypaste listed or wrote a login on the empty site before Never`);
+    }
+    await pressBarButton(2);
+    const neverFile = path.join(keypasteHome, 'never-save.json');
+    await until(() => fs.existsSync(neverFile) && JSON.parse(fs.readFileSync(neverFile, 'utf8')).sites.some(({ site }) => site === NAMES.signup) || undefined,
+        `keypaste to keep ${NAMES.signup} on its Never list`);
+    await tab.openOptions();
+    // Options reads the pending sites once on load. The owner may have written its file just before the reply reached the browser.
+    const pending = await until(async () => await tab.run(`const list = document.getElementById('never-sites');
+        return list?.firstElementChild ? list.textContent.includes('${NAMES.signup}') : null;`) ?? undefined, `${name} to show the Never list`);
+    if (pending) {
+        await until(async () => {
+            const list = await tab.neverSites();
+            return list?.inKeypaste && list.sites.length === 0 || undefined;
+        }, `${name} to finish transferring Never to keypaste`);
+        await tab.reload();
+    }
+    await until(async () => await tab.run(`return document.getElementById('never-in-keypaste')?.hidden === false
+        && document.getElementById('never-here')?.hidden === true && !document.getElementById('never-sites').textContent.includes('${NAMES.signup}');`) || undefined,
+        `${name}'s options page to show that keypaste has the list and no site is waiting`);
+    await tab.goto(`${signup}/signup`);
+    await iconsDrawn(2);
+    since = auditText().length;
+    const shown = await tab.state();
+    await presetName(`kim@${NAMES.signup}`);
+    await typePassword('typed-Pa55word-2');
+    await submit(NAMES.signup, '/accounts');
     await pause(QUIET_MS);
-    if (await ours() > shown || lines(since).some((line) => line.includes(origin(NAMES.signup)))) {
-        throw new Error(`${name}: keypaste's bar came back on ${NAMES.signup} after Never for this site`);
+    const suppressed = await tab.state();
+    if (suppressed.bar || suppressed.divs > shown.divs || auditText().slice(since).includes(signup)) {
+        throw new Error(`${name}: keypaste offered or recorded a login on ${NAMES.signup} after Never for this site`);
     }
 
-    // A changed password on a site with one login is offered as Update, which keeps the old one in history; Undo puts it back.
-    await tab.goto(at(NAMES.mail, '/change'));
+    // Update has Undo first. The original login must actually fill again after the vault has been saved.
+    const mailOrigin = origin(NAMES.mail);
+    await tab.goto(`${mailOrigin}/change`);
     await iconsDrawn(2);
-    since = auditText().length;
     await tab.run(`document.getElementById('current').value = ${JSON.stringify(mail.password)}; return true;`);
-    await typeInto('password', 'changed-Pa55word-3');
-    await typeInto('confirm', 'changed-Pa55word-3');
-    await tab.press('Enter');
-    await barShown(since, NAMES.mail);
-    await answerBar(0, since, 'update', NAMES.mail);
-    await answerBar(0, since, 'undo', NAMES.mail);
+    await typePassword('changed-Pa55word-3');
+    since = await submit(NAMES.mail, '/password');
+    await listed(name, since, mailOrigin, 1);
+    const updateReady = await barAfter();
+    const updated = await recorded(name, await pressBarButton(0), 'update', 'answered',
+        `updated the login's password; ${answered}, on ${mailOrigin}`, mail.title);
+    await undo(updated, mailOrigin, restored, updateReady);
+    await tab.goto(`${mailOrigin}/login`);
+    await atOnce(mailOrigin, 1, 1, mail);
 
-    // A code field, found by its label, offers the page's login, and a pick fills only its current code; one box per digit
-    // fills each box; the username field beside it stays empty.
-    for (const [ pagePath, read ] of [
-        [ '/code', `return document.getElementById('code').value;` ],
-        [ '/boxes', `return [ ...document.querySelectorAll('input') ].map((box) => box.value).join('');` ],
-    ]) {
-        await tab.goto(at(NAMES.codes, pagePath));
-        await iconsDrawn(1);
+    // The username can have its icon before the code has one. A split code's icon sits just beyond its last box.
+    const codes = origin(NAMES.codes);
+    for (const split of [ false, true ]) {
+        const pagePath = split ? '/boxes' : '/code';
+        const read = () => tab.run(`return [ ...document.querySelectorAll('${split ? 'input' : '#code'}') ].map((box) => box.value);`);
+        await tab.goto(`${codes}${pagePath}`);
+        const rect = await rectOf(split ? 'box5' : 'code');
+        const point = split ? { x: rect.left + rect.width + 15, y: rect.top + rect.height / 2 } : iconPoint(rect);
+        await until(async () => await tab.run(`return document.elementFromPoint(${point.x}, ${point.y})?.hasAttribute('data-keypaste-icon-ready');`) || undefined,
+            `${name} to place the code icon on ${pagePath}`);
         since = auditText().length;
         const unlisted = (await tab.state()).ready;
-        await tab.clickAt(fieldPoint(await rectOf(pagePath === '/code' ? 'code' : 'box0')));
-        await until(() => lines(since).find((line) => line.includes('"field":"list"') && line.includes(origin(NAMES.codes))), `${name} to list the code's login on ${pagePath}`);
+        await tab.clickAt(fieldPoint(await rectOf(split ? 'box0' : 'code')));
+        await listed(name, since, codes, 1);
         await readyAfter(tab, name, unlisted);
+        requireEmpty(name, await tab.state(), since);
+        if ((await read()).some(Boolean)) {
+            throw new Error(`${name}: a code appeared before the pick on ${pagePath}`);
+        }
         await tab.press('Enter');
-        await until(async () => /^\d{6}$/.test(await tab.run(read)) || undefined, `${name} to fill a one-time code on ${pagePath}`);
-        await recorded(since, 'code', NAMES.codes);
-        if (pagePath === '/code' && await valueOf('username')) {
-            throw new Error(`${name}: a code fill filled the username field`);
+        await until(async () => {
+            const value = await read();
+            if (split && !value.every((digit) => digit.length === 1)) {
+                return undefined;
+            }
+            return currentCodes(TOTP_SECRET).includes(value.join('')) || undefined;
+        }, `${name} to fill the current code on ${pagePath}`);
+        requireRelease(name, since, 'codes/Codes', 'code', 'picked', `${pickedCode}, on ${codes}`);
+        if (!split && await valueOf('username') !== '') {
+            throw new Error(`${name}: the username field did not stay empty during a code fill`);
         }
     }
 
@@ -1129,7 +1304,24 @@ const writeActs = async function(app, tab, ports, items, name) {
 };
 
 const requireAudit = function(items, ports) {
-    const log = auditText();
+    const log = fs.readFileSync(auditLog, 'utf8');
+    if (!log.endsWith('\n')) {
+        throw new Error("the owner's log ends with an incomplete record");
+    }
+    // This also catches a second list of a frame's containing page or a save outside the intervals watched above.
+    const acts = [ 'list', 'fill', 'code', 'generate', 'draft', 'discard', 'save', 'update', 'undo', 'trust' ];
+    for (const record of browserRecords()) {
+        if (acts.includes(record.args.field) && !checkedRecords.has(record.seq)) {
+            throw new Error(`unexpected browser ${record.args.field} in the owner's log at record ${record.seq}`);
+        }
+    }
+    // The JSON writer escapes punctuation a generated password can contain.
+    const decoded = log.split('\n').filter(Boolean).map((line) => JSON.stringify(JSON.parse(line))).join('\n');
+    for (const value of privateValues) {
+        if (log.includes(value) || decoded.includes(JSON.stringify(value).slice(1, -1))) {
+            throw new Error("the owner's log holds a password or one-time code seed");
+        }
+    }
     for (const item of items) {
         if (log.includes(item.password)) {
             throw new Error(`the owner's log holds ${item.title}'s password`);
@@ -1178,8 +1370,7 @@ const runChromiumFamily = async function(app, browser, ports, items, spki) {
         await pair(app, browser.identity, () => page.locator('#connect-button').click());
         await page.locator('#paired').waitFor({ state: 'visible' });
         const tab = new ChromiumTab(page, browser.id);
-        await fillActs(app, tab, ports, items, browser.name);
-        await writeActs(app, tab, ports, items, browser.name);
+        await browserActs(app, tab, ports, items, browser.name);
     } catch (error) {
         const shown = page ? await new ChromiumTab(page).state().then((state) => `${page.url()} ${JSON.stringify(state)}`, (reason) => `(${reason.message})`) : '(no page)';
         const status = page?.url().startsWith('chrome-extension://')
@@ -1191,7 +1382,7 @@ const runChromiumFamily = async function(app, browser, ports, items, spki) {
             [ `${browser.name}: the extension's status`, status ],
             [ `${browser.name}: the extension's console`, consoles.join('\n') ],
             [ `host manifests in ${manifestDirectory(browser.name)}`, listOr(manifestDirectory(browser.name)) ],
-            [ 'the owner\'s audit', auditText() ],
+            [ 'the owner\'s audit', readOr(auditLog) ],
             [ `${browser.name}'s log, with keypaste's standard error (${log})`, readOr(log) ],
         ]);
         throw error;
@@ -1237,8 +1428,7 @@ const runFirefox = async function(app, browser, ports, items) {
         await pair(app, browser.identity, press);
         await gecko.waitDisplayed('#paired');
         const tab = new FirefoxTab(gecko, uuid);
-        await fillActs(app, tab, ports, items, browser.name);
-        await writeActs(app, tab, ports, items, browser.name);
+        await browserActs(app, tab, ports, items, browser.name);
     } catch (error) {
         const shown = gecko?.id
             ? await new FirefoxTab(gecko).state().then(JSON.stringify, (reason) => `(${reason.message})`)
@@ -1247,7 +1437,7 @@ const runFirefox = async function(app, browser, ports, items) {
         report([
             [ `${browser.name}: the page`, shown ],
             [ `host manifests in ${manifestDirectory(browser.name)}`, listOr(manifestDirectory(browser.name)) ],
-            [ 'the owner\'s audit', auditText() ],
+            [ 'the owner\'s audit', readOr(auditLog) ],
             [ `geckodriver's and Firefox's log, with the add-on's console and keypaste's standard error (${log})`, readOr(log) ],
         ]);
         throw error;
@@ -1282,17 +1472,14 @@ const requireNoHostLeft = async function(name) {
     let code = 0;
     try {
         await app.held();
-        for (const browser of browsers) {
-            await app.browserOn(browser.name);
-            runsFirefoxAddOn(browser.name)
-                ? await runFirefox(app, browser, ports, items)
-                : await runChromiumFamily(app, browser, ports, items, spki);
-            await requireNoHostLeft(browser.name);
-            // Turned off again, so the next browser finds only the manifest keypaste writes for it.
-            await app.act(`browser-off ${browser.name}`, new RegExp(`^browser-off ${escape(browser.name)}`));
-            console.log(`${browser.name} filled and refused as keypaste's rules say`);
-        }
+        await app.browserOn(browser.name);
+        runsFirefoxAddOn(browser.name)
+            ? await runFirefox(app, browser, ports, items)
+            : await runChromiumFamily(app, browser, ports, items, spki);
+        await requireNoHostLeft(browser.name);
+        await app.act(`browser-off ${browser.name}`, new RegExp(`^browser-off ${escape(browser.name)}`));
         requireAudit(items, ports);
+        console.log(`${browser.name} filled and refused as keypaste's rules say`);
     } catch (error) {
         console.error(`::error::${error.message}`);
         code = 1;
