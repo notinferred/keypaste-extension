@@ -201,3 +201,77 @@ test('After a fill, a form the page draws anew has keypaste\'s icon and fills', 
     await r.tab.evaluate(form => (document.body.innerHTML = form), signIn('/login'));
     await r.fill();
 });
+
+// RubyGems' sign-up as its page writes it, in a window so low that the password popup stands above its field.
+const LONG_SIGN_UP = `<form method="get" action="/welcome">
+    <label for="user_full_name">Full name</label><input type="text" name="user[full_name]" id="user_full_name" ${FIELD}>
+    <label for="user_email">Email address</label><input required type="email" name="user[email]" id="user_email" ${FIELD}>
+    <label for="user_handle">Username</label><input required type="text" name="user[handle]" id="user_handle" ${FIELD}>
+    <label for="user_password">Password</label><input autocomplete="new-password" required type="password" name="user[password]" id="user_password" ${FIELD}>
+    <button id="go">Sign up</button></form>`;
+const MADE = 'made-up-by-keypaste';
+// keypaste's part as its app does it: a login saved is the site's draft where that has the same username or none, and else a second login,
+// which it does not save by itself.
+const signingUp = async (context: BrowserContext) => {
+    const r = await start(context, { 'https://site.test/join': { body: LONG_SIGN_UP }, 'https://site.test/welcome': { body: '<h1>Account created</h1><a href="/out">Sign out</a>' } }, { features: [ 'saves', 'email' ] });
+    await r.bg.evaluate(password => {
+        window.vault = [];
+        keepass.generatePassword = async () => ({ state: 'done', password, generated: 'history-1' });
+        keepass.writeLogin = async (_tab, [ action, , , { login, email, answer } ]) => {
+            const draft = window.vault.find(kept => kept.isDraft && [ '', login ].includes(kept.username));
+            if (action === kpActions.KEEP_DRAFT) {
+                window.vault.push({ username: login, isDraft: true });
+                window.draft = login;
+                return { state: 'done', written: 'drafted', uuid: 'd1' };
+            }
+            if (answer === 'automatic' && !draft && window.vault.length > 0) {
+                return { state: 'refused' };
+            }
+            window.vault = [ ...window.vault.filter(kept => kept !== draft), { username: login, email, answer } ];
+            return { state: 'done', written: 'saved', uuid: 'n1' };
+        };
+    }, MADE);
+    await r.tab.setViewportSize({ width: 800, height: 420 });
+    await r.open('https://site.test/join');
+    for (const [ id, typed ] of [ [ 'user_full_name', 'Dana Example' ], [ 'user_email', 'dana@site.test' ], [ 'user_handle', 'dana' ] ]) {
+        await r.tab.locator(`#${id}`).click();
+        await r.tab.keyboard.type(typed);
+    }
+    const apply = async () => {
+        await r.tab.locator('#user_password').click();
+        await expect(r.tab.locator('.kpxcPopup-value')).toBeVisible();
+        await settle(r.tab);
+        expect(await isCovered(r.tab, 'user_handle')).toBe(true);
+        await pressOnceSeen(r.tab, () => r.tab.getByRole('button', { name: message('generatorApply') }).click());
+        await expect(r.tab.locator('#user_password')).toHaveValue(MADE);
+        await expect(bar(r.tab)).toContainText(message('barDraftKept'));
+    };
+    const send = async () => {
+        await r.tab.locator('#go').click();
+        await expect(bar(r.tab)).toContainText(message('barSaved'));
+        return r.bg.evaluate(() => window.vault);
+    };
+    return { ...r, apply, send, draft: () => r.bg.evaluate(() => window.draft) };
+};
+const ONE_LOGIN = [ { username: 'dana', email: 'dana@site.test', answer: 'automatic' } ];
+
+test('A sign-up whose username is under the password popup keeps its draft with that username, and is saved by itself as one login', async ({ context }) => {
+    const r = await signingUp(context);
+    await r.apply();
+    expect(await r.draft()).toBe('dana');
+    expect(await r.send()).toEqual(ONE_LOGIN);
+});
+
+test('Where the page covers the username typed, the draft has none, and the sign-up is still saved as one login', async ({ context }) => {
+    const r = await signingUp(context);
+    await r.tab.evaluate(() => {
+        const { left, top, width, height } = document.getElementById('user_handle')!.getBoundingClientRect();
+        const cover = Object.assign(document.createElement('div'), { id: 'cover' });
+        cover.style.cssText = `position:fixed;background:#fff;left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+        document.body.append(cover);
+    });
+    await r.apply();
+    expect(await r.draft()).toBe('');
+    await r.tab.evaluate(() => document.getElementById('cover')!.remove());
+    expect(await r.send()).toEqual(ONE_LOGIN);
+});
