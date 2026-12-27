@@ -43,14 +43,14 @@ class UsernameFieldIcon extends Icon {
         this.beside = isBesideField(field, iconType);
 
         this.initField(field);
-        kpxcIcons.monitorIconPosition(this);
+        if (this.icon) {
+            kpxcIcons.monitorIconPosition(this);
+        }
     }
 
     switchIcon(state) {
         if (!this.icon) {
             return;
-        } else {
-            this.observer.disconnect();
         }
 
         const text = getIconText(state, this.iconType);
@@ -62,6 +62,8 @@ class UsernameFieldIcon extends Icon {
     removeIcon() {
         this.backgroundWatch?.abort();
         this.fieldWatch?.abort();
+        this.observer?.disconnect();
+        this.follower?.stop();
         this.sight?.stop();
         super.removeIcon();
     }
@@ -202,11 +204,14 @@ kpxcUsernameIcons.watchedUntil = 0;
 // Watches the icons while the person is there: from when they are drawn or the person does anything in the page, for WATCHED_AFTER_MS.
 kpxcUsernameIcons.watch = function() {
     kpxcUsernameIcons.watchedUntil = Date.now() + WATCHED_AFTER_MS;
+    kpxcUsernameIcons.startWatching();
+    kpxcUsernameIcons.watchTimer ??= setTimeout(kpxcUsernameIcons.rest, WATCHED_AFTER_MS);
+};
+
+kpxcUsernameIcons.startWatching = function() {
     if (kpxcUsernameIcons.icons.length <= MOST_WATCHED) {
         kpxcUsernameIcons.icons.forEach(icon => icon.watch());
     }
-
-    kpxcUsernameIcons.watchTimer ??= setTimeout(kpxcUsernameIcons.rest, WATCHED_AFTER_MS);
 };
 
 kpxcUsernameIcons.rest = function() {
@@ -235,6 +240,8 @@ UsernameFieldIcon.prototype.raise = function() {
 
 // Whether a trusted click on the icon may fill with no list; any other click opens the list, where the person picks.
 UsernameFieldIcon.prototype.mayFill = function(e) {
+    // The page may have moved the field since the last frame, which moves the icon and has it seen again.
+    this.follower.look();
     return this.sight.watching && this.sight.counts(e);
 };
 
