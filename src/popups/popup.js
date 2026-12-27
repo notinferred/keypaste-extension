@@ -250,7 +250,7 @@ const showSaves = async function(problem = '') {
 
     const act = { save: 'barSave', update: 'barUpdate', choose: 'barChoose' }[waiting?.offer];
     $('#saves').replaceChildren(
-        ...(waiting ? [ createSave(tr('popupNotSaved'), [ nameOf(waiting), waiting.refused ? tr('barRefused') : '' ],
+        ...(waiting ? [ createSave(tr('popupNotSaved'), [ nameOf(waiting), waiting.refused ? tr(waiting.refused) : '' ],
             waiting.refused ? [ [ 'notificationDismiss', answer('not-now') ] ] : [ [ act, answer(waiting.offer), true ], [ 'popupDontSave', answer('not-now') ] ]) ] : []),
         ...(saved ? [ createSave(nameOf(saved), [ saved.site, tr(saved.written === 'updated' ? 'popupUpdatedAt' : 'popupSavedAt', [ agoOf(saved.at) ]) ],
             [ ...(saved.written === 'saved' ? [ [ 'barEdit', edit ] ] : []), [ 'barUndo', undo ] ]) ] : []));

@@ -242,22 +242,31 @@ const OPENING_LOOK_MS = 2000;
 const LONGEST_EMAIL = 320;
 
 // Whether keypaste keeps this as a login's email: it refuses a save whose email it does not take.
-const isKeptEmail = (text) => text.length <= LONGEST_EMAIL && /^[^\s@:{}\p{Cc}]+@[^\s@:{}\p{Cc}]+$/u.test(text) && /@[^.].*\.(.*[^.])$/.test(text);
+const isKeptEmail = (text) => text.length <= LONGEST_EMAIL && !refusalToSave(text) && /^[^\s@:{}\p{Cc}]+@[^\s@:{}\p{Cc}]+$/u.test(text) && /@[^.].*\.(.*[^.])$/.test(text);
 
 // Refused in a username or password: a kp:// address, and these words in braces anywhere in it.
 const REFUSED_WORDS = /^kp:\/\/|\{(title|username|password|url|notes|uuid|totp|timeotp|db_dir|dt_[a-z_]+)\}/i;
 const REFUSED_OPENING = /\{(s|ref|url|t-conv|t-replace-rx):/i;
 // Refused as it was typed, wherever it stands and whether or not its braces close: what KeePass 2 carries out from a field.
 const REFUSED_COMMAND = /\{(cmd:|clipboard\}|clipboard-set:|c:|newpassword[:}]|hmacotp\}|pickchars[:}]|pickpasswordchars|pickfield\})/i;
+// Refused as it was typed too: what KeePass 2 fills in from around a login, such as its folder, its vault's file or a program's path.
+const REFUSED_SURROUNDING = /\{(base[:}]|(password_enc|group|group_?path|group_notes|group_sel|group_sel_?path|group_sel_notes|db_path|db_name|db_basename|db_ext|docdir|appdir|env_dirsep|env_programfiles_x86|internetexplorer|firefox|opera|googlechrome|safari|edge)\})/i;
+// The shapes of an environment variable's name between percent signs, which the percent signs of a password or an address seldom make.
+const REFUSED_VARIABLE = /%([A-Z]{4,}|[a-z]{4,}|[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]*)%/;
+// What XML, and so a vault's file, has no place for: half an emoji, and the control characters but tab and the line ends.
+const NOT_STORABLE = /[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/u;
 
-// Whether keypaste refuses to save this as a username or password. One written as \{…\} is judged by what is between, in plain braces,
-// and one that holds such a text inside braces is refused.
-const isRefusedValue = function(value) {
+// Whether this could be read as a link to another value or as a command, which keypaste saves from no page. One written as \{…\} is judged by what is
+// between, in plain braces, and one that holds such a text inside braces is refused.
+const standsForAnother = function(value) {
     const given = value.startsWith('\\{') && value.endsWith('\\}') ? `{${value.slice(2, -2)}}` : value;
     // Each opening and its end are looked for apart, since one pattern would take minutes over a long value that never closes.
     const closes = (opening, end) => opening >= 0 && given.lastIndexOf(end) > opening;
-    return REFUSED_COMMAND.test(value) || REFUSED_WORDS.test(given) || closes(given.search(REFUSED_OPENING), '}') || closes(given.indexOf('{\\{'), '\\}}');
+    return REFUSED_COMMAND.test(value) || REFUSED_SURROUNDING.test(value) || REFUSED_VARIABLE.test(value) || REFUSED_WORDS.test(given) || closes(given.search(REFUSED_OPENING), '}') || closes(given.indexOf('{\\{'), '\\}}');
 };
+
+// The message that says why keypaste refuses to save any of these as a username or password, and undefined when it takes them all.
+const refusalToSave = (...values) => values.some(value => NOT_STORABLE.test(value)) ? 'barNotStorable' : values.some(standsForAnother) ? 'barRefused' : undefined;
 
 // How many letters of a username the narrowest list has room for, and whether two may read the same once cut short.
 const SURE_TO_SHOW = 20;
@@ -274,8 +283,8 @@ if (typeof module === 'object') {
         elementsOverlap,
         fillFor,
         frameRequest,
-        isRefusedValue,
         matchesWithNodeName,
+        refusalToSave,
         siteMatch,
     };
 }

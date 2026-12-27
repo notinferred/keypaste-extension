@@ -192,7 +192,7 @@ test('An email is left out of an update, for a keypaste that doesn\'t keep it, a
 test('An email keypaste would not take is left out, and the login is saved without it', async ({ page }) => {
     const longest = `${'a'.repeat(310)}@site.test`;
     expect((await signUpSent(page, { email: longest }, 'save')).fields[0].email).toBe(longest);
-    for (const email of [ `a${longest}`, 'dana', '@site.test', 'dana@site', 'dana@.test', 'dana@site.', 'da na@site.test', 'dana@a@site.test', 'dana\u0007@site.test', 'da{na@site.test', 'mailto:dana@site.test' ]) {
+    for (const email of [ `a${longest}`, 'dana', '@site.test', 'dana@site', 'dana@.test', 'dana@site.', 'da na@site.test', 'dana@a@site.test', 'dana\u0007@site.test', 'da{na@site.test', '%API_KEY%@site.test', 'dana\uFFFE@site.test', 'mailto:dana@site.test' ]) {
         expect((await signUpSent(page, { email }, 'save')).fields, email.slice(0, 40)).toEqual([ { login: 'dana', password: 'typed-1', answer: 'save' } ]);
     }
 });
@@ -205,7 +205,7 @@ test('A username or password keypaste refuses to save is never sent to it, by an
             listLogins: async () => ({ state: 'unlocked', site: 'example.com', entries: window.entries }) });
         page.unlockForTab = async () => (asked.push('unlock'), 'unlocked');
         const offers = [];
-        for (const [ username, password ] of [ [ '{USERNAME}', 'typed-1' ], [ 'dana', '\\{PASSWORD\\}' ] ]) {
+        for (const [ username, password ] of [ [ '{USERNAME}', 'typed-1' ], [ 'dana', '\\{PASSWORD\\}' ], [ 'dana', '%API_KEY%' ], [ 'dana', 'typed\u0001' ] ]) {
             for (const [ answer, kind, entries ] of [ [ 'save', 'new', [] ], [ 'automatic', 'login', [] ], [ 'choose', 'change', [ { login: 'kim', uuid: 'a' }, { login: 'sam', uuid: 'b' } ] ],
                 [ 'update', 'new', [ { login: username, uuid: 'a' } ] ] ]) {
                 window.entries = entries;
@@ -231,8 +231,8 @@ test('A username or password keypaste refuses to save is never sent to it, by an
         await page.answerSaveOffer(TAB, [ id, 'save' ], SENDER);
         return { offers, states, refusals, logged, refused, sent: asked.map(args => args[3]?.password), drafts: page.drafts.size };
     }, { TAB, SENDER });
-    const offers = [ 'save', 'save', 'choose', 'update' ].map(offer => [ offer, true, undefined, false ]);
-    expect(result).toEqual({ offers: [ ...offers, ...offers ], states: Array(10).fill('refused'), refusals: 0, logged: [], refused: undefined, sent: [ '\\{x\\}' ], drafts: 0 });
+    const offers = (why: string) => [ 'save', 'save', 'choose', 'update' ].map(offer => [ offer, why, undefined, false ]);
+    expect(result).toEqual({ offers: [ ...offers('barRefused'), ...offers('barRefused'), ...offers('barRefused'), ...offers('barNotStorable') ], states: Array(18).fill('refused'), refusals: 0, logged: [], refused: undefined, sent: [ '\\{x\\}' ], drafts: 0 });
 });
 
 test('The Update bar names the matching login\'s username as keypaste listed it', async ({ page }) => {

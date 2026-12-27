@@ -755,13 +755,15 @@ test('The popup shows a login that waits to be saved and one just saved, each wi
     await expect(page.locator('.save')).toHaveCount(0);
 });
 
-test('The popup says that keypaste refuses a login, and offers no save', async ({ page }) => {
-    await openPopup(page, { get_status: STATUS(), popup_saves: { waiting: { ...SAVES.waiting, refused: true } }, answer_from_popup: { state: 'done' } });
-    await expect(page.locator('.save')).toContainText(message('barRefused'));
-    expect(await page.locator('.save button').allTextContents()).toEqual([ message('notificationDismiss') ]);
-    await page.getByRole('button', { name: message('notificationDismiss') }).click();
-    expect(await sentArgs(page, 'answer_from_popup')).toEqual([ [ 1, 'offer-1', 'not-now' ] ]);
-});
+for (const why of [ 'barRefused', 'barNotStorable' ]) {
+    test(`The popup says why keypaste refuses a login (${why}), and offers no save`, async ({ page }) => {
+        await openPopup(page, { get_status: STATUS(), popup_saves: { waiting: { ...SAVES.waiting, refused: why } }, answer_from_popup: { state: 'done' } });
+        await expect(page.locator('.save')).toContainText(message(why));
+        expect(await page.locator('.save button').allTextContents()).toEqual([ message('notificationDismiss') ]);
+        await page.getByRole('button', { name: message('notificationDismiss') }).click();
+        expect(await sentArgs(page, 'answer_from_popup')).toEqual([ [ 1, 'offer-1', 'not-now' ] ]);
+    });
+}
 
 test('The popup keeps a waiting login in sight while keypaste is locked, and says when it was not saved', async ({ page }) => {
     await openPopup(page, { get_status: STATUS({ databaseClosed: true }), popup_saves: { waiting: SAVES.waiting }, answer_from_popup: { state: 'locked' } });

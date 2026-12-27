@@ -473,7 +473,7 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         stayed: (sender?.frameId ?? 0) !== 0,
     };
     // One keypaste refuses to save is told of, and never sent.
-    submitted.refused = [ submitted.username, submitted.password ].some(isRefusedValue);
+    submitted.refused = refusalToSave(submitted.username, submitted.password);
     page.dropSubmitted(tab.id);
     page.submittedLogins.set(tab.id, submitted);
 
@@ -708,7 +708,7 @@ page.offerFor = async function(tab, submitted) {
         until: submitted.at + SUBMITTED_LOGIN_MS,
         state: answer.state,
         ...(submitted.unsent ? { asks: 'finished' } : {}),
-        ...(submitted.refused ? { refused: true } : {}),
+        ...(submitted.refused ? { refused: submitted.refused } : {}),
         ...(submitted.asked ? { length: submitted.password.length } : {}),
         site: answer.site || new URL(submitted.url).hostname,
         kind: submitted.kind,
@@ -763,7 +763,7 @@ page.forgetSiteNames = function() {
 // Has keypaste write, forgetting the names it gave before and any it gave while it wrote. A username or password it refuses is not sent.
 page.writeLogin = async function(tab, args) {
     const { login = '', password = '' } = args[3] ?? {};
-    if ([ login, password ].some(isRefusedValue)) {
+    if (refusalToSave(login, password)) {
         return { state: 'refused' };
     }
 
@@ -1035,7 +1035,7 @@ page.popupSaves = async function(_tab, [ tabId, shown ] = [], sender) {
     const tab = { id: tabId, url };
     const submitted = page.heldLogin(tabId);
     const offer = submitted?.waiting && page.isSameSite(url, submitted.url) ? await page.offerHeld(tab, submitted) : null;
-    const waiting = offer && (offer.offer === 'save' || !page.hasMoved(submitted, tab)) ? { id: offer.id, username: offer.username, offer: offer.offer, ...(offer.refused ? { refused: true } : {}) } : null;
+    const waiting = offer && (offer.offer === 'save' || !page.hasMoved(submitted, tab)) ? { id: offer.id, username: offer.username, offer: offer.offer, ...(offer.refused ? { refused: offer.refused } : {}) } : null;
     const write = keepass.features.includes(Feature.SAVES)
         ? [ ...page.lastWrites.values() ].filter(last => Date.now() - last.at <= UNDO_MS)
             .findLast(last => page.isSameSite(url, last.url) || isUnseen(last) || last.uuid === shown) : undefined;

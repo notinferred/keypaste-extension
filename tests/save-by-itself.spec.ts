@@ -494,14 +494,15 @@ test('A sign-up with an email and a username saves both by itself', async ({ con
     expect(r.received.join()).not.toContain('dana@site.test');
 });
 
-for (const [ what, user, pass ] of [ [ 'username', '{USERNAME}', 'made-up-1' ], [ 'password', 'dana', '{ref:p@t:Bank}' ] ]) {
+for (const [ what, user, pass, why ] of [ [ 'username', '{USERNAME}', 'made-up-1', 'barRefused' ], [ 'password', 'dana', '{ref:p@t:Bank}', 'barRefused' ],
+    [ 'password with a character no vault stores', 'dana', 'made\uFFFEup', 'barNotStorable' ] ]) {
     for (const state of [ 'unlocked', 'locked' ] as const) {
         test(`A ${what} keypaste refuses to save is said not to be saved while keypaste is ${state}, and never sent`, async ({ context }) => {
             const r = await begin(context, SIGN_UP, {}, { state });
             await r.typeIn(user, pass);
             await r.tab.locator('#go').click();
             await says(r, 'barNotSaved');
-            await says(r, 'barRefused');
+            await says(r, why);
             expect(await bar(r).locator('button').allTextContents()).toEqual([ message('notificationDismiss') ]);
             expect(r.received.join()).not.toContain(pass);
             await r.answer(message('notificationDismiss'));

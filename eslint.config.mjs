@@ -38,7 +38,7 @@ export default defineConfig([globalIgnores(["**/*.min.js"]), {
             isKeptEmail: "readonly",
             OPENING_LOOK_MS: "readonly",
             OPENING_MS: "readonly",
-            isRefusedValue: "readonly",
+            refusalToSave: "readonly",
             createStylesheet: "readonly",
             createSymbol: "readonly",
             CredentialAutocomplete: "readonly",
