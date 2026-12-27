@@ -342,7 +342,7 @@ class Autocomplete {
 
     /**
      * Keys while the list is open, focus staying in the page's field: ArrowDown and ArrowUp go through all it offers, Enter takes the
-     * one chosen, Escape closes. Nothing opens the list but the field icon.
+     * one chosen, Escape closes.
      */
     async keyDown(e) {
         if (!e.isTrusted || !this.isOpen()) {
@@ -486,6 +486,49 @@ document.addEventListener('click', function(e) {
 
     kpxcIcons.activate(field);
 }, true);
+
+/**
+ * A person who types in the page goes on without keypaste's list, which would lie over the field they go to next: it closes, or never opens
+ * where keypaste is still being asked. Only the browser's own events count, so a fill, whose events are a script's, is no typing.
+ */
+document.addEventListener('input', function(e) {
+    if (!e.isTrusted || kpxcUI.isOwn(e.target)) {
+        return;
+    }
+
+    kpxcIcons.typedPast = kpxcIcons.asked ?? kpxcIcons.typedPast;
+    kpxcIcons.asked = undefined;
+    fieldMenus().forEach(menu => menu.closeList());
+}, true);
+
+// What says that the page or the browser offers suggestions of its own in a box, which ArrowDown goes through.
+const OWN_SUGGESTIONS = '[role~=combobox i], [list], [aria-autocomplete]:not([aria-autocomplete=none i]), [aria-controls], [aria-haspopup=listbox i], [aria-expanded=true i]';
+
+// ArrowDown opens again what the person typed past in a one-line box, unless the box has suggestions of its own; anywhere else it is the page's.
+document.addEventListener('keydown', function(e) {
+    const { field, ...offer } = kpxcIcons.typedPast ?? {};
+    if (!e.isTrusted || e.key !== 'ArrowDown' || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !field || e.composedPath()[0] !== field) {
+        return;
+    }
+
+    if (!(field instanceof HTMLInputElement) || field.matches(OWN_SUGGESTIONS) || isCutOff() || !kpxcFields.isVisible(field)) {
+        return;
+    }
+
+    cancelEvent(e);
+    kpxcIcons.activate(field, offer);
+}, true);
+
+// The bar and the notification make way for the fields of a page the person is filling in. A press on either focuses its button, and one
+// that moved then would lose the click.
+for (const event of [ 'focusin', 'input' ]) {
+    document.addEventListener(event, e => {
+        if (e.isTrusted && !kpxcUI.isOwn(e.target)) {
+            kpxcSaveBar.makeWay();
+            kpxcUI.makeNotificationWay();
+        }
+    }, true);
+}
 
 window.addEventListener('resize', () => fieldMenus().forEach(menu => menu.updatePosition()));
 window.addEventListener('scroll', () => fieldMenus().forEach(menu => menu.updatePosition()), true);

@@ -32,7 +32,6 @@ page.currentRequest = {};
 page.isFirefox = false;
 page.manualFill = ManualFill.NONE;
 page.menuContexts = [ 'editable' ];
-page.passwordFilled = false;
 page.settings = Object.freeze({ ...defaultSettings });
 
 page.initBrowser = async function() {
@@ -49,7 +48,6 @@ page.clearCredentials = async function(tabId, complete, { locked } = {}) {
         return;
     }
 
-    page.passwordFilled = false;
     tabs.updateTabValues(tabId, { credentials: [] });
 
     if (complete) {
@@ -74,7 +72,6 @@ page.clearLogins = async function(tabId) {
     });
 
     page.currentRequest = {};
-    page.passwordFilled = false;
 };
 
 // Tells the popup, if it is open, that its logins may no longer be shown.

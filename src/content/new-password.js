@@ -374,6 +374,9 @@ const namesGivenBefore = function(passwordField, sent) {
         && input.value && kpxcForm.namesGiven.has(input) && kpxcForm.isNameKept(input));
 };
 
+// Whether a field asks for a person's own name.
+const isPersonsName = (input) => !saysUsername(input) && kpxcCodeFields.labelsOf(input).some(text => PERSON_WORDS.test(text));
+
 /**
  * The username a form sends with its password: the last name field before it. In a sign-up, one the person filled whose label or autocomplete
  * asks for the username comes first, one for a group's name counts only where there is no other, and an email address comes before a person's own name. In a sign-in
@@ -385,8 +388,18 @@ kpxcNewPassword.usernameFor = function(passwordField, { sent = false, kind = 'ne
     const nearest = names.filter(input => !signsUp || !isGroupsField(input)).at(-1) ?? names.at(-1);
     const given = namesGivenBefore(passwordField, sent);
     const saying = given.filter(input => saysUsername(input) && (signsUp || autocompleteOf(input).split(/\s+/).includes('username')));
-    const isPersonsName = signsUp && nearest && !saysUsername(nearest) && kpxcCodeFields.labelsOf(nearest).some(text => PERSON_WORDS.test(text));
-    return saying.filter(input => !isAddress(input.value)).at(-1) ?? saying.at(-1) ?? (isPersonsName ? given.filter(input => isAddress(input.value)).at(-1) : undefined) ?? nearest;
+    return saying.filter(input => !isAddress(input.value)).at(-1) ?? saying.at(-1) ?? (signsUp && nearest && isPersonsName(nearest) ? given.filter(input => isAddress(input.value)).at(-1) : undefined) ?? nearest;
+};
+
+/**
+ * The username a draft gets as keypaste's password goes in: the one the form would send now, or none when that is a person's own name or
+ * the person typed one that can't be seen. keypaste makes a draft with no username the login of any, and one with another a second login.
+ */
+kpxcNewPassword.draftNameFor = function(passwordField) {
+    const name = kpxcNewPassword.usernameFor(passwordField, { sent: true });
+    const isUnseen = kpxcForm.inputsOf(passwordField.form ?? document).some(input => isBelow(passwordField, input) && isNameField(input) && input.value
+        && kpxcForm.namesGiven.has(input) && saysUsername(input) && !kpxcForm.isShown(input) && !kpxcForm.isScrolledAway(input));
+    return name && !isUnseen && !isPersonsName(name) && kpxcForm.isNameKept(name) ? name.value : '';
 };
 
 // Whether a field is the last name field before a password, from which Enter sends a login outside every form.

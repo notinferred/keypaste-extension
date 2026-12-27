@@ -132,9 +132,13 @@ export const start = async (context: BrowserContext, sites: Record<string, Site>
         }
         deliver(key, { id, answer });
     });
+    // Chromium gives a tab's address only when it is another than before, Firefox also when the same page is loaded again.
+    let address = '';
     tab.on('framenavigated', f => {
         if (f === tab.mainFrame()) {
-            bg.evaluate(({ id, url }) => tabs.onUpdated(id, { url }, { id, url }), { id: TAB, url: f.url() }).catch(() => {});
+            const change = byRequest && f.url() === address ? {} : { url: f.url() };
+            address = f.url();
+            bg.evaluate(({ id, url, change }) => tabs.onUpdated(id, change, { id, url }), { id: TAB, url: address, change }).catch(() => {});
         }
     });
 

@@ -662,7 +662,6 @@ class PasswordOffer extends Autocomplete {
             return;
         }
 
-        const username = kpxcNewPassword.usernameFor(form.newField)?.value ?? '';
         this.closeList();
         if (!this.stillFills(form, password)) {
             await this.tellNotIn('page-changed', form, offer);
@@ -685,7 +684,7 @@ class PasswordOffer extends Autocomplete {
             return;
         }
 
-        const kept = await sendMessage('keep_draft', [ username, generated ]);
+        const kept = await sendMessage('keep_draft', [ kpxcNewPassword.draftNameFor(form.newField), generated ]);
         kpxcSaveBar.showDraft(kept?.state === 'done' && kept.written === 'drafted');
     }
 

@@ -24,6 +24,11 @@
     z-index: 2147483646;
 }
 
+.kpxc-notification--below {
+    bottom: 16px;
+    top: auto;
+}
+
 .kp-icon {
     fill: none;
     flex: none;
