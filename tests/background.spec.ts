@@ -131,6 +131,104 @@ test('Only keypaste\'s own word marks a login as having no one-time code', async
     expect(listed).toEqual([ [ undefined, true, undefined, undefined ], [ undefined, undefined, undefined, undefined ] ]);
 });
 
+test('Whether a site lacks a code is asked quietly: one request, a yes or no, and nothing else of the extension changed', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const asked = [];
+        const changes = [];
+        const note = (what) => () => { changes.push(what); };
+        Object.assign(keepass, { features: [ 'codes', 'has-code' ], isConnected: true, isKeypasteAvailable: true, isDatabaseClosed: false, databaseHash: 'hash', associated: { value: true, hash: 'hash' },
+            updateLastUsed: note('use'), clearErrorMessage: note('error'), handleError: note('error'), updateToolbar: note('toolbar'), testAssociation: note('check'), reconnect: note('reconnect') });
+        browserAction.showDefault = note('toolbar');
+        browserAction.show = note('toolbar');
+        tabs.updateTabValues = note('tab');
+        browser.storage.local.set = note('storage');
+        const ask = async (answered, { sender = SENDER, ...state } = {}) => {
+            page.lookups.clear();
+            const before = { ...keepass };
+            Object.assign(keepass, state);
+            keepass.ask = async (action, _tab, data, unlock) => (asked.push([ action, data, unlock ]), answered);
+            const answer = await page.lacksCode(TAB, [], sender);
+            Object.assign(keepass, before);
+            return answer;
+        };
+        const no = { message: { hasCode: 'false' } };
+        const sure = await ask(no);
+        const requests = asked.splice(0);
+        const unsure = [];
+        for (const answered of [ { message: { hasCode: 'true' } }, { message: {} }, { message: { hasCode: false } }, ...[ '1', '6', '8', '12', '14' ].map(errorCode => ({ errorCode })) ]) {
+            unsure.push(await ask(answered));
+        }
+        asked.length = 0;
+        // Not asked at all: locked, unpaired, out of reach, an older keypaste that marks codes in its list, and another site's frame.
+        const unasked = [ await ask(no, { isDatabaseClosed: true }), await ask(no, { associated: { value: false, hash: null } }), await ask(no, { isConnected: false }), await ask(no, { features: [ 'codes' ] }),
+            await ask(no, { sender: { url: 'https://evil.test/', frameId: 3 } }) ];
+        const without = asked.length;
+        page.lookups.clear();
+        keepass.ask = async () => (asked.push('again'), no);
+        const loads = [];
+        for (let i = 0; i < 6; i++) {
+            loads.push(await page.lacksCode(TAB, [], SENDER));
+        }
+        return { sure, requests, unsure, unasked, without, loads, asks: asked.length, changes, saves: page.mayLookUp(TAB.id, TAB.url) };
+    }, { TAB, SENDER });
+    expect(result).toEqual({ sure: true, requests: [ [ 'has-code', { action: 'has-code', url: TAB.url }, false ] ],
+        unsure: Array(8).fill(false), unasked: Array(5).fill(false), without: 0, loads: Array(6).fill(true), asks: 3, changes: [], saves: true });
+});
+
+test('Past three askings a minute a tab\'s last answer about codes stands, until the vaults, the pairing or the minute change', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        let pairing = 'one';
+        let no = true;
+        let asks = 0;
+        const timers = [];
+        window.setTimeout = (act, ms) => timers.push([ act, ms ]);
+        Object.assign(keepass, { features: [ 'has-code' ], isConnected: true, isDatabaseClosed: false, isAssociated: () => true, getCryptoKey: () => [ 'Chrome', pairing ], lacksCode: async () => (asks++, no) });
+        const ask = (tab = TAB) => page.lacksCode(tab, [], { ...SENDER, tab });
+        const after = async (change, answers = [ true, true, true ]) => {
+            page.lookups.clear();
+            page.codeAnswers.clear();
+            timers.length = 0;
+            for (no of answers) { await ask(); }
+            asks = 0;
+            await change();
+            const answer = await ask();
+            pairing = 'one';
+            keepass.isDatabaseClosed = false;
+            return [ answer, asks ];
+        };
+        const results = {
+            kept: await after(() => {}),
+            lastYes: await after(() => {}, [ true, true, false ]),
+            lastNo: await after(() => {}, [ false, false, true ]),
+            lastUnanswered: await after(() => {}, [ true, true, undefined ]),
+            neverAnswered: await after(() => {}, [ undefined, undefined, undefined ]),
+            vaults: await after(() => page.forgetSiteAnswers()),
+            pairing: await after(() => { pairing = 'two'; }),
+            locked: await after(() => { keepass.isDatabaseClosed = true; }),
+            closedTab: await after(() => page.forgetTab(TAB.id)),
+            minute: await after(() => { timers.forEach(([ act ]) => act()); }),
+            earlierTimer: await after(() => { timers.slice(0, 2).forEach(([ act ]) => act()); }),
+        };
+        // An answer on its way while the vaults change is not kept.
+        const late = await after(async () => {
+            page.lookups.clear();
+            let answerNow;
+            const { lacksCode } = keepass;
+            keepass.lacksCode = () => new Promise(resolve => { answerNow = resolve; });
+            const asking = [ ask(), ask(), ask() ];
+            page.forgetSiteAnswers();
+            answerNow(true);
+            await asking[2];
+            keepass.lacksCode = lacksCode;
+        });
+        no = false;
+        const otherTab = await ask({ ...TAB, id: TAB.id + 1 });
+        return { ...results, late, otherTab, waits: [ ...new Set(timers.map(([ , ms ]) => ms)) ] };
+    }, { TAB, SENDER });
+    expect(result).toEqual({ kept: [ true, 0 ], lastYes: [ false, 0 ], lastNo: [ true, 0 ], lastUnanswered: [ true, 0 ], neverAnswered: [ false, 0 ], vaults: [ false, 0 ], pairing: [ false, 0 ], locked: [ false, 0 ], closedTab: [ false, 0 ],
+        minute: [ false, 0 ], earlierTimer: [ true, 0 ], late: [ false, 0 ], otherTab: false, waits: [ 60000 ] });
+});
+
 test('A sign-up whose generated password keypaste keeps as a draft is offered Save, which makes the draft the login', async ({ page }) => {
     const offered = await page.evaluate(async ({ TAB, SENDER }) => {
         keepass.writeLogin = async () => ({ state: 'done', written: 'drafted', uuid: 'draft-1' });
@@ -1565,7 +1663,7 @@ test('A login pressed to be saved is asked about where keypaste has its username
     const pressed = (url: string) => page.evaluate(async ({ TAB, SENDER, url }) => {
         const written = [];
         page.submittedLogins.clear();
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
         browser.tabs.get = async () => ({ id: TAB.id, url });
         keepass.isKeypasteRunning = false;
         keepass.writeLogin = async (_tab, args) => (written.push(args), { state: 'done', written: 'saved', uuid: 'uuid-2' });
@@ -1616,7 +1714,7 @@ test('Save pressed on an older offer is asked about where keypaste has meanwhile
         // Unlocked elsewhere, and the page asked again.
         window.unlocked = true;
         keepass.isDatabaseClosed = false;
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
         const now = await page.takeSaveOffer(TAB, [ { stayed: true, again: true } ], SENDER);
         const answer = await page.answerSaveOffer(TAB, [ old.id, 'save' ]);
         return { old: old.offer, now: now.offer, answer: answer.state, asks: answer.offer?.offer, written, unlocks, held: page.submittedLogins.has(TAB.id) };
@@ -1631,7 +1729,7 @@ const pressLocked = (page: Page, { kind, held = [], heldAfter = held, answer, no
         const written = [];
         let logins = held;
         page.lookups.clear();
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
         const names = () => ({ state: 'unlocked', site: 'example.com', entries: logins.map(login => ({ login, name: 'App', uuid: `uuid-${login}` })) });
         keepass.isDatabaseClosed = false;
         keepass.isKeypasteRunning = true;
@@ -1694,7 +1792,7 @@ test('After an unlock the press caused, the site\'s logins are looked up again t
         const written = [];
         const key = `${TAB.id} ${new URL(TAB.url).origin}`;
         page.lookups.clear();
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
         keepass.isDatabaseClosed = false;
         keepass.isKeypasteRunning = true;
         let logins = [];

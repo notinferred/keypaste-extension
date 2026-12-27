@@ -61,6 +61,27 @@ for (const [ when, locked ] of [ [ 'started locked', true ], [ 'locked while thi
     });
 }
 
+test('A page that loads with keypaste locked keeps its code icon until the unlock, whose no takes it off without a word to the person', async ({ context, page }) => {
+    const bg = await context.newPage();
+    await background(bg, page, { hasCode: 'false' });
+    await loadSite(page, `<input id="code" autocomplete="one-time-code" ${FIELD}>`);
+    await page.exposeFunction('toBackground', (m: { action: string }) => bg.evaluate(m => window.ask(m), m));
+    await page.evaluate(async () => {
+        const local = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = async m => ([ 'load_settings', 'open_options' ].includes(m.action) ? local(m) : (await window.toBackground(m)) ?? undefined);
+        await kpxc.updateDatabaseState();
+        await kpxcIcons.initIcons();
+    });
+    await expect(page.locator('.kpxc-username-icon')).toHaveCount(1);
+    expect((await state(bg)).log).not.toContain('has-code');
+    await bg.evaluate(async () => { unlockApp(); await keepass.testAssociation(null, [ true ]); });
+    await expect(page.locator('.kpxc-username-icon')).toHaveCount(0);
+    const { log, held, knocks } = await state(bg);
+    expect(log.filter(line => line.startsWith('has-code'))).toEqual([ 'has-code' ]);
+    expect(log).not.toContain('get-logins');
+    expect([ held.length, knocks ]).toEqual([ 0, 0 ]);
+});
+
 test('Open keypaste in the list opens a closed keypaste, which shows the logins once it is unlocked', async ({ context, page }) => {
     const bg = await context.newPage();
     await background(bg, page, { running: false });

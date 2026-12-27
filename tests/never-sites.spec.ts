@@ -10,7 +10,11 @@ const state = (bg: Page) => bg.evaluate(async () => {
     await neverSites.queue;
     return { kept: (stored.neverSave ?? []).map(({ url }) => url), copy: stored.keypasteNeverSave?.sites, asked: relay.never.splice(0), listed: relay.sites };
 });
-const check = (bg: Page) => bg.evaluate(async () => { await keepass.testAssociation(null, [ true ]); });
+// Looked for rather than awaited: Chromium's debugger can drop a promise it waits on as memory is cleared ("Promise was collected"), though the check ends.
+const check = async (bg: Page) => {
+    await bg.evaluate(() => { window.checked = false; keepass.testAssociation(null, [ true ]).finally(() => { window.checked = true; }); });
+    await expect.poll(() => bg.evaluate(() => window.checked)).toBe(true);
+};
 const covers = (bg: Page, ...urls: string[]) => bg.evaluate(urls => Promise.all(urls.map(url => neverSites.has(url))), urls);
 const chosen = (bg: Page, url: string) => bg.evaluate(url => neverSites.add(url), url);
 

@@ -665,3 +665,26 @@ Response message data (success, decrypted): `sites` has the last added first, an
 ```
 
 Error 6 is an address or time keypaste can't take, a full list or one it can't read, error 8 a pairing not proven, error 1 a locked keypaste and error 12 one that doesn't know the message. The extension keeps the choice itself on every error. A site covers its own host and those under it; a single label or an address covers itself alone. No message takes a site off the list, which only the person does in keypaste. On a listed site, `set-login` with `automatic` writes nothing and is answered with `written` as `none`, and is refused with error 6 when the list can't be read, so the extension asks.
+
+### has-code (keypaste)
+Asks whether a login of the page has a one-time code, so that a code field gets no icon where none has. It needs feature `has-code` and the pairing the last `test-associate` proved, and never asks for an unlock or shows anything. `url` is the tab's address as the browser reports it. The extension sends it once for a page of the tab's own site that shows a one-time code field, again after a vault locked or unlocked, and again when the person returns to a page that was told `"false"`, as keypaste sends no word of a code saved meanwhile; at most three times a minute for a tab's site, past which that tab's last answer for the site stands.
+
+Unencrypted message:
+```json
+{
+    "action": "has-code",
+    "url": "<the tab's address>"
+}
+```
+
+Response message data (success, decrypted):
+```json
+{
+    "hasCode": "false",
+    "nonce": "<incremented nonce>",
+    "success": "true",
+    "version": "2.6.0"
+}
+```
+
+`hasCode` is `"true"` when a login `get-logins` would list for the address has a code, as its own `hasCode` says, `"false"` when none has, and is left out when none was found but keypaste couldn't look in every open vault, as one that is locked. Error 1 is a locked keypaste, error 6 an address that is no web page or a request with `topUrl`, error 8 a pairing not proven, error 12 a keypaste that doesn't know the message and error 14 a request without `url`. Only `"false"` leaves the field without its icon: without `hasCode`, on every error and with no answer within a second, the field has it. The person's own shortcut, menu and toolbar work there either way. The page's script is given that yes or no alone, never a name or a number.
