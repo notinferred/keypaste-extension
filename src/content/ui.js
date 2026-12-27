@@ -315,6 +315,9 @@ const styleResets = new WeakMap();
 // What takes each host away from a page that will not leave its style alone.
 const giveUps = new WeakMap();
 
+// Whether an event's target is something keypaste draws, whose shadow root the page's document sees only by its host.
+kpxcUI.isOwn = (target) => giveUps.has(target) || target !== undefined && target === notificationWrapper;
+
 // Observe and prevent style changes to wrapper div elements
 kpxcUI.createWrapperObserver = function() {
     kpxcUI.wrapperObserver = new MutationObserver(function(mutations, obs) {

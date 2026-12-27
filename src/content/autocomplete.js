@@ -492,7 +492,7 @@ document.addEventListener('click', function(e) {
  * where keypaste is still being asked. Only the browser's own events count, so a fill, whose events are a script's, is no typing.
  */
 document.addEventListener('input', function(e) {
-    if (!e.isTrusted || fieldMenus().some(menu => menu.wrapper === e.target)) {
+    if (!e.isTrusted || kpxcUI.isOwn(e.target)) {
         return;
     }
 
@@ -501,14 +501,17 @@ document.addEventListener('input', function(e) {
     fieldMenus().forEach(menu => menu.closeList());
 }, true);
 
-// ArrowDown opens again what the person typed past in a field, unless the page has a list of its own open there.
+// What says that the page or the browser offers suggestions of its own in a box, which ArrowDown goes through.
+const OWN_SUGGESTIONS = '[role~=combobox i], [list], [aria-autocomplete]:not([aria-autocomplete=none i]), [aria-controls], [aria-haspopup=listbox i], [aria-expanded=true i]';
+
+// ArrowDown opens again what the person typed past in a one-line box, unless the box has suggestions of its own; anywhere else it is the page's.
 document.addEventListener('keydown', function(e) {
     const { field, ...offer } = kpxcIcons.typedPast ?? {};
     if (!e.isTrusted || e.key !== 'ArrowDown' || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !field || e.composedPath()[0] !== field) {
         return;
     }
 
-    if (isCutOff() || !kpxcFields.isVisible(field) || field.getAttribute('aria-expanded') === 'true') {
+    if (!(field instanceof HTMLInputElement) || field.matches(OWN_SUGGESTIONS) || isCutOff() || !kpxcFields.isVisible(field)) {
         return;
     }
 
@@ -516,10 +519,11 @@ document.addEventListener('keydown', function(e) {
     kpxcIcons.activate(field, offer);
 }, true);
 
-// The bar and the notification make way for the fields of a page the person is filling in.
+// The bar and the notification make way for the fields of a page the person is filling in. A press on either focuses its button, and one
+// that moved then would lose the click.
 for (const event of [ 'focusin', 'input' ]) {
     document.addEventListener(event, e => {
-        if (e.isTrusted) {
+        if (e.isTrusted && !kpxcUI.isOwn(e.target)) {
             kpxcSaveBar.makeWay();
             kpxcUI.makeNotificationWay();
         }

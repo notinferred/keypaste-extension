@@ -75,7 +75,7 @@ test('Typing closes the password popup too, so the confirmation under it takes t
     await expect(page.locator('#new')).toHaveValue('made-up-2');
 });
 
-test('After typing, Down and the icon open the list again, and Down stays the page\'s where it has a list of its own open', async ({ page }) => {
+test('After typing, Down and the icon open the list again, and Down stays the page\'s where the box has suggestions of its own', async ({ page }) => {
     await loadSite(page, SIGN_IN, { list_logins: LOGINS, fill_login: { uuid: 'u0', login: 'dana', password: 's3cret', name: 'Site' } });
     // A field keypaste was not asked in keeps its Down.
     await page.locator('#user').focus();
@@ -93,16 +93,35 @@ test('After typing, Down and the icon open the list again, and Down stays the pa
     await expect(list(page)).toHaveCount(0);
 
     const asked = (await sentWith(page, 'list_logins')).length;
-    await page.evaluate(() => document.getElementById('user').setAttribute('aria-expanded', 'true'));
-    await page.keyboard.press('ArrowDown');
-    await afterAnswers(page);
-    expect((await sentWith(page, 'list_logins')).length).toBe(asked);
+    for (const [ name, value ] of [ [ 'role', 'combobox' ], [ 'list', 'names' ], [ 'aria-autocomplete', 'list' ], [ 'aria-controls', 'names' ], [ 'aria-haspopup', 'listbox' ], [ 'aria-expanded', 'true' ] ]) {
+        await page.evaluate(([ name, value ]) => document.getElementById('user').setAttribute(name, value), [ name, value ]);
+        await page.keyboard.press('ArrowDown');
+        await afterAnswers(page);
+        expect((await sentWith(page, 'list_logins')).length, name).toBe(asked);
+        await page.evaluate(name => document.getElementById('user').removeAttribute(name), name);
+    }
 
-    await page.evaluate(() => document.getElementById('user').removeAttribute('aria-expanded'));
     await page.keyboard.press('ArrowDown');
     await expect(list(page)).toBeVisible();
     await pressOnceSeen(page, () => page.keyboard.press('Enter'));
     await expect(page.locator('#pass')).toHaveValue('s3cret');
+});
+
+test('In a comment box a password was made for, Down after typing moves the caret and opens nothing', async ({ page }) => {
+    await loadSite(page, '<textarea id="note" rows="4">one\ntwo</textarea>', { generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g' } });
+    await page.locator('#note').click({ button: 'right' });
+    await page.evaluate(() => window.runtimeListeners.forEach(listener => listener({ action: 'act_from_menu', act: 'make-password' })));
+    await expect(list(page)).toBeVisible();
+    await page.locator('#note').focus();
+    await page.evaluate(() => (document.getElementById('note') as HTMLTextAreaElement).setSelectionRange(0, 0));
+    await page.keyboard.type('a');
+    await expect(list(page)).toHaveCount(0);
+
+    await page.keyboard.press('ArrowDown');
+    await afterAnswers(page);
+    await expect(list(page)).toHaveCount(0);
+    await page.keyboard.type('b');
+    await expect(page.locator('#note')).toHaveValue('aone\ntbwo');
 });
 
 test('A value a script or a fill puts in the field is no typing, and leaves the list open', async ({ page }) => {
@@ -150,6 +169,27 @@ test('The bar makes way for a form that comes under it once the person is in the
     await page.keyboard.type('typed');
     await expect(page.locator('#note')).toHaveValue('typed');
     expect((await bar(page).boundingBox())!.y).toBeGreaterThan(before!.y);
+});
+
+test('A press on the bar\'s button counts though a field has come under it', async ({ page }) => {
+    await loadSite(page, '');
+    await page.evaluate(offer => kpxcSaveBar.offerSave(offer), OFFER);
+    await settle(page);
+    await page.evaluate(corner => document.body.insertAdjacentHTML('beforeend', corner), CORNER('note'));
+    expect(await isCovered(page, 'note')).toBe(true);
+    await pressOnceSeen(page, () => page.getByRole('button', { name: message('barNotNow'), exact: true }).click());
+    await expect(bar(page)).toHaveCount(0);
+    expect(await sentWith(page, 'answer_save_offer')).toEqual([ [ 'offer-1', 'not-now' ] ]);
+});
+
+test('A press on the notification\'s button closes it though a field has come under it', async ({ page }) => {
+    await loadSite(page, '');
+    await page.evaluate(() => kpxcUI.createNotification('warning', 'keypaste did not fill this login.'));
+    await expect(notice(page)).toBeVisible();
+    await page.evaluate(corner => document.body.insertAdjacentHTML('beforeend', corner), CORNER('under', 'top:24px;left:500px'));
+    expect(await isCovered(page, 'under')).toBe(true);
+    await page.getByRole('button', { name: message('notificationDismiss') }).click();
+    await expect(notice(page)).toHaveCount(0, { timeout: 2000 });
 });
 
 test('Where a field lies at both its places, the bar keeps its corner, and with no field there it never leaves it', async ({ page }) => {
