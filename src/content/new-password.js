@@ -147,9 +147,9 @@ const USERNAME_WORDS = /user|log.?in|e.?mail|phone|mobile/i;
 kpxcNewPassword.isMarkedUsername = (input) => /\b(username|email|tel)\b/.test(autocompleteOf(input))
     || [ 'email', 'tel' ].includes(input.getLowerCaseAttribute('type')) || USERNAME_WORDS.test(kpxcForm.namesOf(input).join(' '));
 
-// What a label that asks for an email says, and what one says that asks for something else, or for either.
+// What a label that asks for an email says, and what one says that asks for something else, or for either, as a slash between words does.
 const EMAIL_LABEL = /\be ?mail|\bmail ?adres|courriel|correo electr|\be ?post(a|adress?e?)?\b|(электронн|эл\.? ?)[\p{L}]* ?почт|メール|이메일|邮箱|邮件|電子郵件|電郵|電子信箱/iu;
-const OTHER_NAME_LABEL = new RegExp([ 'user', 'phone', 'mobil', 'skype', '(?<!\\p{L})(cell|tel|id|number|handle|nick ?name|or|oder|ou|eller|lub|veya)(?!\\p{L})', '(?<!\\p{L})o(?!\\p{L}| (seu|teu|e.?mail|endere))', '/ ?log ?in\\b', '\\blog ?in ?/', 'login name', 'nummer', 'num[ée]r', 'número', 't[eé]l[eéè]fon', 'celular',
+const OTHER_NAME_LABEL = new RegExp([ 'user', 'phone', 'mobil', 'skype', '(?<!\\p{L})(cell|tel|id|number|handle|nick ?name|or|oder|ou|eller|lub|veya)(?!\\p{L})', '(?<!\\p{L})o(?!\\p{L}| (seu|teu|e.?mail|endere))', '\\p{L}\\s*[/／|]\\s*\\p{L}', 'login name', 'nummer', 'num[ée]r', 'número', 't[eé]l[eéè]fon', 'celular',
     'móvil', 'handy', 'identifi', 'usu[aá]rio', 'utilisateur', 'utilizador', 'nutzer', 'anmeldename', 'utente', 'gebruiker', 'użytkownik', 'användar', 'bruger', 'bruker', 'kullanıcı', 'пользовател', 'логин', 'телефон', 'номер', 'или',
     'ユーザー?', '電話', '携帯', '番号', 'または', '아이디', '사용자', '전화', '휴대', '또는', '用户', '用戶', '使用者', '手机', '手機', '电话', '账号', '帳號', '或' ].join('|'), 'iu');
 

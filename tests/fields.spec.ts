@@ -1715,6 +1715,8 @@ const EMAIL_BOXES: [ string, string, boolean ][] = [
     [ 'labelled as either in German', '<label for="box">E-Mail-Adresse oder Benutzername</label><input id="box" type="email">', false ],
     [ 'labelled as either in Spanish', '<label for="box">Correo electrónico o teléfono</label><input id="box" type="email">', false ],
     [ 'labelled as either in Japanese', '<label for="box">メールアドレスまたは電話番号</label><input id="box" type="email">', false ],
+    ...[ 'E-mail / CPF', 'CPF/E-mail', 'Email / Member no.', 'Email / Alias', 'メールアドレス / 会員ID' ]
+        .map((label): [ string, string, boolean ] => [ `labelled ${label}`, `<label for="box">${label}</label><input id="box" type="email">`, false ]),
     [ 'labelled as a login or an email', '<label for="box">E-mail / login</label><input id="box" type="email">', false ],
     [ 'only named as an email in the page\'s code', '<input id="box" name="email">', false ],
     [ 'labelled as a username', '<label for="box">Username</label><input id="box">', false ],
