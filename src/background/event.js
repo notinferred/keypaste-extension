@@ -105,14 +105,6 @@ kpxcEvent.onIframeDetected = async function(tab, detected) {
     tabs.updateTabValues(tab?.id, { iframeDetected: detected });
 };
 
-kpxcEvent.passwordGetFilled = async function() {
-    return page.passwordFilled;
-};
-
-kpxcEvent.passwordSetFilled = async function(tab, state) {
-    page.passwordFilled = state;
-};
-
 // The setup page's status, which reaches again for a keypaste that only now allowed this browser, or whose host exited.
 kpxcEvent.onGetSetupStatus = async function(tab) {
     // A second connection opened beside one still being replaced would cut its key exchange short.
@@ -220,8 +212,6 @@ kpxcEvent.messageHandlers = {
     'page_set_autosubmit_performed': page.setAutoSubmitPerformed,
     'page_set_login_id': page.setLoginId,
     'page_set_manual_fill': page.setManualFill,
-    'password_get_filled': kpxcEvent.passwordGetFilled,
-    'password_set_filled': kpxcEvent.passwordSetFilled,
     'popup_listed_for': page.popupListedFor,
     'popup_logins': page.popupLogins,
     'reconnect': kpxcEvent.onReconnect,

@@ -46,7 +46,10 @@ class SaveBar {
         this.wrapper = kpxcUI.createElement('div');
         this.wrapper.style.all = 'unset';
         this.wrapper.style.display = 'none';
-        styleSheet.addEventListener('load', () => this.wrapper.style.display = 'block');
+        styleSheet.addEventListener('load', () => {
+            this.wrapper.style.display = 'block';
+            this.makeWay();
+        });
 
         this.container = kpxcUI.createElement('div', 'kpxc-bar', { popover: 'manual', role: 'region', 'aria-label': tr('popupTitle') });
         this.container.style.margin = 0;
@@ -136,11 +139,18 @@ class SaveBar {
             this.container.showPopover();
         }
         this.container.classList.add('kpxc-bar--visible');
+        this.makeWay();
         // A bar with nothing to press, such as Saving…, never becomes ready, so a ready bar is always one that takes an answer.
         if (buttons.length > 0) {
             this.sight.start();
         } else {
             this.sight.stop();
+        }
+    }
+
+    makeWay() {
+        if (this.isShown()) {
+            kpxcUI.keepOffFields(this.container, 'kpxc-bar--below');
         }
     }
 
@@ -158,7 +168,7 @@ class SaveBar {
             return;
         }
 
-        this.container.classList.remove('kpxc-bar--visible');
+        this.container.classList.remove('kpxc-bar--visible', 'kpxc-bar--below');
         this.container.replaceChildren();
         if (kpxcFields.popoverSupported && this.container.matches(':popover-open')) {
             this.container.hidePopover();

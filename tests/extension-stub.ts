@@ -121,7 +121,7 @@ export const loadSite = async (page: Page, body: string, answers: Record<string,
     await page.route('https://site.test/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8',
         body: `<!doctype html><html><head>${first}<title>Site</title></head><body style="margin:0;padding:24px">${body}</body></html>` }));
     await stubExtension(page, { load_settings: SETTINGS, get_status: { keypasteAvailable: true }, is_connected: true, is_iframe_allowed: true,
-        password_get_filled: false, ...answers }, {}, extension);
+        ...answers }, {}, extension);
     await page.addInitScript(() => {
         const attach = Element.prototype.attachShadow;
         Element.prototype.attachShadow = function(init: ShadowRootInit) {

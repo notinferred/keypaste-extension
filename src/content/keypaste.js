@@ -235,21 +235,6 @@ kpxc.reportLoginCount = function() {
     }
 };
 
-/**
- * Handle passwordFilled() with possible exceptions, e.g. Protonmail's mailbox password
- * where we actually need two passwords for a successful login.
- * If an exception is found, act like password is not yet filled.
- * @param {Object} currentForm  A login field combination
- * @returns {boolean}           True if password has been already filled
- */
-kpxc.passwordFilledWithExceptions = async function(currentForm) {
-    if (currentForm.password && kpxcSites.exceptionFound(currentForm.password.id)) {
-        return false;
-    }
-
-    return await sendMessage('password_get_filled');
-};
-
 // How long keypaste has to answer what a click asked.
 const ANSWER_MS = 5000;
 
@@ -281,10 +266,6 @@ kpxc.listLogins = async function({ askTrust = true, unlock = false } = {}) {
     kpxc.credentials = answer.entries ?? [];
     kpxc.reportLoginCount();
     return answer;
-};
-
-kpxc.setPasswordFilled = async function(state) {
-    await sendMessage('password_set_filled', state);
 };
 
 // Updates database status and icons when tab is activated again

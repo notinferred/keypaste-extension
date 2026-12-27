@@ -261,7 +261,6 @@ kpxcFill.fillLogin = async function(combination, login, part) {
             giving.withheld = !takesPassword();
             return !giving.withheld;
         });
-        await kpxc.setPasswordFilled(combination.password.value === login.password);
     } else if (hasPassword) {
         given.push({ ...kpxcFill.giving(combination.password, login.password, FillPart.PASSWORD), withheld: true });
     }

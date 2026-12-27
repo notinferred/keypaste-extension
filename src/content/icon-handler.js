@@ -10,6 +10,9 @@ const ICON_GAP = 4;
  */
 const kpxcIcons = {};
 kpxcIcons.icons = [];
+// What was asked for last, { field, iconType, chosen }, until the person clicks elsewhere or types, and what they last typed past.
+kpxcIcons.asked = undefined;
+kpxcIcons.typedPast = undefined;
 // What a field's key icon, and a trusted click in the field, offers: the page's logins, a generated password or a one-time code.
 kpxcIcons.iconTypes = {
     DEFAULT: 0,
@@ -179,7 +182,8 @@ kpxcIcons.offerOf = async function(field) {
  * filled or showed anything, or the person called it off.
  */
 kpxcIcons.activate = async function(field, { iconType, direct = false, reaching = false, chosen = false } = {}) {
-    const asked = kpxcIcons.asked = { field };
+    const asked = kpxcIcons.asked = { field, iconType, chosen };
+    kpxcIcons.typedPast = undefined;
     iconType ??= kpxcIcons.iconTypeOf(field) ?? await kpxcIcons.offerOf(field);
     const openSince = direct && kpxc.databaseState === DatabaseState.UNLOCKED ? kpxc.databaseChanges : undefined;
     await kpxc.reconnect();
@@ -238,34 +242,28 @@ kpxcIcons.isOpenFor = function(field) {
 };
 
 // Adds all icons from a form struct
-kpxcIcons.addIconsFromForm = async function(form) {
+kpxcIcons.addIconsFromForm = function({ form, username, password, passwordInputs }) {
+    if (!kpxc.settings.showLoginFormIcon) {
+        return;
+    }
+
     // A code field left without its icon gets no login's either.
     const addLoginIcon = (field) => !kpxcCodeFields.isCodeField(field) && kpxcIcons.addIcon(field, kpxcIcons.iconTypes.DEFAULT);
-    const addUsernameIcons = async function(c) {
-        if (kpxc.settings.showLoginFormIcon && await kpxc.passwordFilledWithExceptions(c) === false) {
-            // Special case where everything else has been hidden, but a single password field is now displayed.
-            // For example PayPal and Amazon is handled like this.
-            if (c.username && !c.password && c.passwordInputs.length === 1) {
-                // Use password input directly from form if found (Epicgames)
-                const passwordField = c.form?.querySelector('input[type=password]');
-                if (c.form && passwordField) {
-                    addLoginIcon(passwordField);
-                } else {
-                    addLoginIcon(c.passwordInputs[0]);
-                }
-            }
-            const usernameFieldVisible = c.username && kpxcFields.isVisible(c.username);
 
-            if (c.username && !c.username.readOnly && usernameFieldVisible && !kpxcCodeFields.isCodeField(c.username)) {
-                addLoginIcon(c.username);
-            } else if (c.password && (!c.username || (c.username && (c.username.readOnly || !usernameFieldVisible)))) {
-                // Single password field, or username field is hidden (e.g. two-step login)
-                addLoginIcon(c.password);
-            }
-        }
-    };
+    // Special case where everything else has been hidden, but a single password field is now displayed.
+    // For example PayPal and Amazon is handled like this.
+    if (username && !password && passwordInputs.length === 1) {
+        // Use password input directly from form if found (Epicgames)
+        addLoginIcon(form?.querySelector('input[type=password]') ?? passwordInputs[0]);
+    }
 
-    await addUsernameIcons(form);
+    const takesUsername = username && !username.readOnly && kpxcFields.isVisible(username);
+    if (takesUsername && !kpxcCodeFields.isCodeField(username)) {
+        addLoginIcon(username);
+    } else if (password && !takesUsername) {
+        // Single password field, or username field is hidden (e.g. two-step login)
+        addLoginIcon(password);
+    }
 };
 
 kpxcIcons.calculateIconOffset = function(field, size) {
@@ -319,7 +317,7 @@ kpxcIcons.initIcons = async function(combinations = []) {
     kpxcIcons.addPurposeIcons();
 
     for (const c of combinations) {
-        await kpxcIcons.addIconsFromForm(c);
+        kpxcIcons.addIconsFromForm(c);
     }
 };
 

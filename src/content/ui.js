@@ -132,6 +132,31 @@ const relativeLuminance = function([ red, green, blue ]) {
     return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 };
 
+// What a person clicks to type or choose in; a button is none.
+const PAGE_FIELDS = 'input:not([type=hidden], [type=submit], [type=button], [type=image], [type=reset]), textarea, select';
+
+// Whether an element of keypaste's lies over a field the page shows. Another site's frame keeps its fields to itself.
+const coversField = function(element) {
+    const own = element.getBoundingClientRect();
+    return [ ...document.querySelectorAll(PAGE_FIELDS), ...kpxc.inputs ].some(field => {
+        const rect = field.getBoundingClientRect();
+        return rect.width > 0 && rect.left < own.right && rect.right > own.left && rect.top < own.bottom && rect.bottom > own.top
+            && (field.checkVisibility?.({ checkVisibilityCSS: true }) ?? true);
+    });
+};
+
+// Moves an element of keypaste's between the window's upper and lower edge where it lies over a field, unless it would there too.
+kpxcUI.keepOffFields = function(element, below) {
+    if (coversField(element)) {
+        element.classList.toggle(below);
+        if (coversField(element)) {
+            element.classList.toggle(below);
+        }
+    }
+};
+
+kpxcUI.makeNotificationWay = () => {};
+
 const NOTIFICATION_ICONS = {
     success: 'circle-check',
     info: 'info',
@@ -205,7 +230,10 @@ kpxcUI.createNotification = async function(type, message) {
     notificationWrapper = notificationWrapper || document.createElement('div');
     notificationWrapper.style.all = 'unset';
     notificationWrapper.style.display = 'none';
-    styleSheet.addEventListener('load', () => notificationWrapper.style.display = 'block');
+    styleSheet.addEventListener('load', () => {
+        notificationWrapper.style.display = 'block';
+        kpxcUI.makeNotificationWay();
+    });
     this.shadowRoot = notificationWrapper.attachShadow({ mode: 'closed' });
     if (!this.shadowRoot) {
         return;
@@ -213,6 +241,7 @@ kpxcUI.createNotification = async function(type, message) {
 
     this.shadowRoot.append(colorStyleSheet, styleSheet, notification);
     document.body.append(notificationWrapper);
+    kpxcUI.makeNotificationWay = () => notification.isConnected && kpxcUI.keepOffFields(notification, 'kpxc-notification--below');
 
     if (notificationTimeout) {
         clearTimeout(notificationTimeout);

@@ -49,6 +49,15 @@
     gap: 12px;
 }
 
+.kpxc-bar--below {
+    inset: auto 8px 10px auto;
+}
+
+.kpxc-bar--below::before,
+.kpxc-bar--below::after {
+    content: none;
+}
+
 .kpxc-bar__head {
     align-items: flex-start;
     display: flex;
