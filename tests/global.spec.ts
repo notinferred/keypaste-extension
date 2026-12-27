@@ -1,10 +1,12 @@
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
 import {
     continuesOn,
     elementsOverlap,
     fillFor,
     frameRequest,
     matchesWithNodeName,
+    refusalToSave,
     siteMatch
 } from '../src/common/global.js';
 
@@ -152,4 +154,35 @@ test('Test continuesOn()', async () => {
     expect(continuesOn('google.com.evil.test', 'google.com')).toBe(false);
     expect(continuesOn('google.com', '')).toBe(false);
     expect(continuesOn('', 'google.com')).toBe(false);
+});
+
+// keypaste tests its own check with the same values. The extension's may refuse more than keypaste's, never less.
+const VALUES = JSON.parse(fs.readFileSync('tests/refused-values.json', 'utf8'));
+
+test('A username or password that is a kp:// address, or holds a placeholder, a reference, a command or a character no vault stores, is refused, and any other is not', () => {
+    const { refused, allowed, refusedByTheExtensionAlone } = VALUES;
+    expect([ ...refused, ...refusedByTheExtensionAlone ].filter(value => !refusalToSave(value))).toEqual([]);
+    expect(allowed.filter(value => refusalToSave(value))).toEqual([]);
+});
+
+test('What KeePass fills in from around a login is refused in any case, and percent signs and braces that name nothing are not', () => {
+    const names = [ 'BASE', 'PASSWORD_ENC', 'GROUP', 'GROUP_PATH', 'GROUPPATH', 'GROUP_NOTES', 'GROUP_SEL', 'GROUP_SEL_PATH', 'GROUP_SELPATH', 'GROUP_SEL_NOTES', 'DB_PATH', 'DB_NAME', 'DB_BASENAME', 'DB_EXT',
+        'DOCDIR', 'APPDIR', 'ENV_DIRSEP', 'ENV_PROGRAMFILES_X86', 'INTERNETEXPLORER', 'FIREFOX', 'OPERA', 'GOOGLECHROME', 'SAFARI', 'EDGE' ];
+    const refused = [ ...names.flatMap(name => [ `{${name}}`, `a{${name.toLowerCase()}}b` ]), '{BASE:HOST}', '%PATH%', 'x%username%y', '50%off%Api_Key%' ];
+    expect(refused.filter(value => refusalToSave(value) !== 'barRefused')).toEqual([]);
+    const taken = [ '{group_id}/{clipboards}/{"base":1}', '{GROUP', '{ GROUP }', 'GROUP', '%Y%m%d-%H%M%S', 'caf%C3%A9t%C3%A9%20au%20lait', '%{MESSAGE}%n %d%s', 'x%Kq7vT%9%aB%', '100%', '%Path%', '%API_KEY' ];
+    expect(taken.filter(value => refusalToSave(value))).toEqual([]);
+});
+
+test('A character no vault stores is told apart from a link or a command, and an emoji, a tab and a line end are stored', () => {
+    const unstored = [ 'a\u0001b', 'p\uFFFEw', 'p\uD83Dw', 'sam\uDE00', '\u0000', '\uFFFF', '{PASS\u0001WORD}', '{PASSWORD}\u0001' ];
+    expect(unstored.filter(value => refusalToSave(value) !== 'barNotStorable')).toEqual([]);
+    expect([ 'key-\u{1F511}', 'a\tb\r\nc', '\u007F\u0085', '\uFFFD' ].filter(value => refusalToSave(value))).toEqual([]);
+    expect([ refusalToSave('{TITLE}', 'a\u0001b'), refusalToSave('dana', '{TITLE}'), refusalToSave('dana', 'typed-1') ]).toEqual([ 'barNotStorable', 'barRefused', undefined ]);
+});
+
+test('A long value is judged at once', () => {
+    const started = performance.now();
+    expect([ '{s:', '{dt_a', '{ref:', '\\{', '{\\{', '{cmd', '{pickchars', '{group', '%', '%a', '%A' ].map(part => refusalToSave(part.repeat(300000)))).toEqual(Array(11).fill(undefined));
+    expect(performance.now() - started).toBeLessThan(2000);
 });
