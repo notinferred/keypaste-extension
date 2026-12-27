@@ -1697,3 +1697,56 @@ test('A password named new by aria-labelledby gets no saved password', async ({ 
     await loadSite(page, `<form><span id="words">New password</span>${password('fresh', 'aria-labelledby="words"')}</form>`, CHANGES_FILL);
     expect(await page.evaluate(() => kpxcNewPassword.takesLogin(document.getElementById('fresh')))).toBe(false);
 });
+
+const EMAIL_BOXES: [ string, string, boolean ][] = [
+    [ 'typed as an email', '<input id="box" type="email">', true ],
+    [ 'marked as an email', '<input id="box" autocomplete="section-a email">', true ],
+    [ 'typed as an email and marked as the username', '<input id="box" type="email" autocomplete="username">', true ],
+    [ 'labelled as an email', '<label for="box">Email address</label><input id="box" name="login">', true ],
+    [ 'with an email as its hint', '<input id="box" placeholder="Enter your e-mail">', true ],
+    [ 'with an example address as its hint', '<input id="box" type="email" placeholder="user@example.com">', true ],
+    [ 'asking for an email ID', '<input id="box" aria-label="Email ID">', true ],
+    ...[ 'E-Mail-Adresse', 'Adresse e-mail', 'Correo electrónico', 'Indirizzo e-mail', 'Endereço de email', 'Informe o seu e-mail', 'E-mailadres', 'Адрес электронной почты', 'メールアドレス', '이메일', '电子邮箱' ]
+        .map((label): [ string, string, boolean ] => [ `labelled ${label}`, `<label for="box">${label}</label><input id="box">`, true ]),
+    [ 'labelled as either', '<label for="box">Email or username</label><input id="box">', false ],
+    [ 'typed as an email and labelled as either', '<label for="box">Phone or email</label><input id="box" type="email">', false ],
+    [ 'marked as an email with a username as its hint', '<input id="box" autocomplete="email" placeholder="Username">', false ],
+    [ 'labelled as an email with a phone as its title', '<label for="box">Email</label><input id="box" title="Or your phone number">', false ],
+    [ 'labelled as either in German', '<label for="box">E-Mail-Adresse oder Benutzername</label><input id="box" type="email">', false ],
+    [ 'labelled as either in Spanish', '<label for="box">Correo electrónico o teléfono</label><input id="box" type="email">', false ],
+    [ 'labelled as either in Japanese', '<label for="box">メールアドレスまたは電話番号</label><input id="box" type="email">', false ],
+    [ 'labelled as a login or an email', '<label for="box">E-mail / login</label><input id="box" type="email">', false ],
+    [ 'only named as an email in the page\'s code', '<input id="box" name="email">', false ],
+    [ 'labelled as a username', '<label for="box">Username</label><input id="box">', false ],
+    [ 'saying nothing', '<input id="box">', false ],
+];
+for (const [ how, box, asks ] of EMAIL_BOXES) {
+    test(`A box ${how} is filled ${asks ? 'as one that asks only for an email' : 'with the username'}`, async ({ page }) => {
+        await loadSite(page, `<form onsubmit="event.preventDefault()">${box.replace('id="box"', `id="box" ${FIELD}`)}<input id="password" type="password" ${FIELD}></form>`, {
+            get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'fill-email' ] },
+            list_logins: LOGINS,
+            fill_login: { ...LOGINS.entries[0], login: 'dana@site.test', password: 's3cret' },
+        });
+        await page.evaluate(() => kpxc.updateDatabaseState());
+        await page.locator('#password').click();
+        await settle(page);
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#box')).toHaveValue('dana@site.test');
+        const [ args ] = await sentWith(page, 'fill_login');
+        expect([ args[2], args[4] === true ]).toEqual([ 'both', asks ]);
+    });
+}
+
+test('A pick in the toolbar popup says that a box asks only for an email, and a password asked for alone does not', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="box" type="email" ${FIELD}><input id="password" type="password" ${FIELD}></form>`, {
+        get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'fill-email' ] },
+        fill_login: { ...LOGINS.entries[0], login: 'dana@site.test', password: 's3cret' },
+    });
+    const listedFor = { origin: 'https://site.test', formOrigin: '' };
+    await page.evaluate(listedFor => kpxcFill.fillFromPopup('0123456789abcdef0123456789abcdef', listedFor), listedFor);
+    await expect(page.locator('#box')).toHaveValue('dana@site.test');
+    await page.evaluate(() => kpxcFill.fillPicked({ username: null, password: document.getElementById('password') }, '0123456789abcdef0123456789abcdef'));
+    const [ picked, alone ] = await sentWith(page, 'fill_login');
+    expect(picked.slice(2)).toEqual([ 'both', listedFor, true ]);
+    expect([ alone[2], alone[4] ]).toEqual([ 'password', undefined ]);
+});

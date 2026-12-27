@@ -141,7 +141,7 @@ keepass.listLogins = async function(tab, args = []) {
  */
 keepass.getLogin = async function(tab, args = []) {
     try {
-        const [ url, submitUrl, uuid, { fill, continued = false, topUrl } = {} ] = args;
+        const [ url, submitUrl, uuid, { fill, continued = false, emailOnly = false, topUrl } = {} ] = args;
         const [ dbid ] = keepass.getCryptoKey();
         const messageData = { action: kpActions.GET_LOGIN, id: dbid, url: url, uuid: uuid, keys: keepass.getCryptoKeys() };
         if (submitUrl) {
@@ -149,6 +149,9 @@ keepass.getLogin = async function(tab, args = []) {
         }
         if (fill && keepass.features.includes(Feature.FILL)) {
             messageData.fill = fill;
+            if (emailOnly && keepass.features.includes(Feature.FILL_EMAIL)) {
+                messageData.emailOnly = 'true';
+            }
         } else if (continued) {
             return {};
         }

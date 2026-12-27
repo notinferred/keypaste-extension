@@ -1813,3 +1813,103 @@ test('After an unlock the press caused, the site\'s logins are looked up again t
     expect(await press(true, false)).toEqual({ state: 'locked', written: [], looks: [ 3, 3 ] });
     expect((await press(false, true)).looks).toEqual([ 3, 3 ]);
 });
+
+test('keypaste is told that a box asks only for an email with the pick of a login alone, and only when it offers that', async ({ page }) => {
+    const asked = await page.evaluate(async ({ TAB, SENDER }) => {
+        const messages = [];
+        keepass.getCryptoKey = () => [ 'Chrome', 'key' ];
+        keepass.getCryptoKeys = () => [];
+        keepass.ask = async (_action, _tab, message) => (messages.push(message), { message: { entries: [ { uuid: 'uuid-1', login: 'dana@site.test' } ], continueSite: 'example.com', continueSeconds: 120 } });
+        const fill = (...args) => kpxcEvent.onMessage({ action: 'fill_login', args: [ 'uuid-1', '', ...args ] }, { ...SENDER, tab: TAB });
+        keepass.features = [ 'fill', 'continued', 'fill-email' ];
+        await fill('username', null, true);
+        await kpxcEvent.onMessage({ action: 'continue_login', args: [ 'password', '' ] }, { ...SENDER, tab: TAB });
+        await fill('both');
+        await fill('both', null, 'true');
+        keepass.features = [ 'fill', 'continued' ];
+        await fill('both', null, true);
+        return messages.map(({ fill, continued, emailOnly }) => [ fill, continued ?? null, emailOnly ?? null ]);
+    }, { TAB, SENDER });
+    expect(asked).toEqual([ [ 'username', null, 'true' ], [ 'password', 'true', null ], [ 'both', null, null ], [ 'both', null, null ], [ 'both', null, null ] ]);
+});
+
+test('A filled email is remembered only for its tab and in memory, until its sign-in is over', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB, SENDER }) => {
+        const logged = [];
+        const sent = [];
+        const timers = [];
+        window.logError = (text) => logged.push(text);
+        window.debugLogMessage = (...texts) => logged.push(...texts);
+        browser.tabs.sendMessage = async (...message) => { sent.push(message); };
+        window.setTimeout = (act, ms) => timers.push([ act, ms ]);
+        window.clearTimeout = (id) => { timers[id - 1] = [ () => {}, 0 ]; };
+        keepass.testAssociation = async () => false;
+        keepass.updateDatabaseHashToContent = async () => {};
+        keepass.cancelWaiting = async () => {};
+        browser.runtime.lastError = null;
+        const listeners = [];
+        browser.runtime.connectNative = () => ({ disconnect: () => {}, onMessage: { addListener: () => {} }, onDisconnect: { addListener: (listener) => listeners.push(listener) } });
+        const port = keepassClient.nativeConnect();
+        tabs.tabList = new Map([ [ TAB.id, {} ] ]);
+        const names = { state: 'unlocked', site: 'example.com', entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ] };
+        keepass.listLogins = async () => names;
+        keepass.getLogin = async (_tab, [ , , uuid, { fill } ]) => ({ uuid, login: uuid === 'uuid-1' ? 'dana@site.test' : 'sam', password: fill === 'both' ? 'made-up-1' : '' });
+        const fill = (uuid, part) => page.fillLogin(TAB, [ uuid, '', part, null, true ], SENDER);
+        // What a sign-in with the email and a typed password would be asked about, after what ends the memory of it.
+        const offerAfter = async (end, part = 'username') => {
+            keepass.features = [ 'fill', 'fill-email', 'saves' ];
+            keepass.isDatabaseClosed = false;
+            keepass.keyRing = { hash: { id: 'Chrome', key: 'key', created: 1 } };
+            page.lookups.clear();
+            timers.length = 0;
+            await fill('uuid-1', part);
+            await end();
+            keepass.features = [ 'fill', 'fill-email', 'saves' ];
+            keepass.isDatabaseClosed = false;
+            await page.rememberSubmittedLogin(TAB, [ { username: 'Dana@site.test', password: 'typed-1', kind: 'login', submitUrl: '' } ], SENDER);
+            const offer = await page.takeSaveOffer(TAB, [], SENDER);
+            page.forgetTab(TAB.id);
+            return offer?.offer ?? null;
+        };
+        const runTimers = () => timers.splice(0).forEach(([ act ]) => act());
+        const results = {
+            kept: await offerAfter(() => {}),
+            samePage: await offerAfter(() => {}, 'both'),
+            sameSite: await offerAfter(() => page.forgetOnOtherSite(TAB.id, 'https://app.example.com/password')),
+            waiting: await offerAfter(runTimers),
+            tabCloses: await offerAfter(() => page.forgetTab(TAB.id)),
+            otherSite: await offerAfter(() => page.forgetOnOtherSite(TAB.id, 'https://other.test/')),
+            locks: await offerAfter(() => keepassClient.onNativeMessage({ action: 'database-locked' })),
+            unpaired: await offerAfter(() => keepass.unpair(TAB, { id: 'Chrome', created: 1 })),
+            passwordFilledLongAgo: await offerAfter(runTimers, 'both'),
+            sentLongAgo: await offerAfter(async () => {
+                await page.rememberSubmittedLogin(TAB, [ { username: 'dana@site.test', password: 'typed-0', kind: 'login', submitUrl: '' } ], SENDER);
+                runTimers();
+            }),
+            otherLoginFilled: await offerAfter(() => fill('uuid-2', 'username')),
+            disconnected: await offerAfter(() => listeners.forEach(listener => listener(port))),
+        };
+        await fill('uuid-1', 'username');
+        const otherTab = page.loginFilledAs({ ...TAB, id: TAB.id + 1 }, [ 'dana@site.test' ]);
+        return { results, otherTab, told: JSON.stringify([ stored, logged, sent, broadcast ]).includes('@site.test') };
+    }, { TAB, SENDER });
+    expect(result).toEqual({
+        results: { kept: null, samePage: null, sameSite: null, waiting: null, tabCloses: 'save', otherSite: 'save', locks: 'save', unpaired: 'save', passwordFilledLongAgo: 'save', sentLongAgo: 'save',
+            otherLoginFilled: 'save', disconnected: 'save' },
+        otherTab: '',
+        told: false,
+    });
+});
+
+test('A changed password after a filled email is offered to the login it was filled from, by its username', async ({ page }) => {
+    const offer = await page.evaluate(async ({ TAB, SENDER }) => {
+        keepass.features = [ 'fill', 'fill-email', 'saves' ];
+        keepass.listLogins = async () => ({ state: 'unlocked', site: 'example.com', entries: [ { login: 'dana', name: 'App', uuid: 'uuid-1' } ] });
+        keepass.getLogin = async () => ({ uuid: 'uuid-1', login: 'dana@site.test', password: 'made-up-1' });
+        await page.fillLogin(TAB, [ 'uuid-1', '', 'both', null, true ], SENDER);
+        await page.rememberSubmittedLogin(TAB, [ { username: 'dana@site.test', password: 'typed-1', kind: 'change', submitUrl: '' } ], SENDER);
+        const { offer, username } = await page.takeSaveOffer(TAB, [], SENDER);
+        return { offer, username, uuid: page.submittedLogins.get(TAB.id).uuid };
+    }, { TAB, SENDER });
+    expect(offer).toEqual({ offer: 'update', username: 'dana', uuid: 'uuid-1' });
+});

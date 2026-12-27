@@ -1110,3 +1110,31 @@ test('The page is read again only after it changed, and seldom while a code is a
     expect(await looks(false)).toBe(0);
     expect(await looks(true)).toBeLessThanOrEqual(4);
 });
+
+const EMAIL_BOX = `<input id="email" type="email" autocomplete="username" ${F}>`;
+const EMAIL_SIGN_INS = {
+    'on one page': [ `<form action="/welcome">${EMAIL_BOX}${SECOND}</form>`, '' ],
+    'on two pages': [ `<form action="/password">${EMAIL_BOX}<button id="next">Next</button></form>`, `<form action="/welcome"><p>dana@site.test</p>${SECOND}</form>` ],
+};
+for (const [ how, [ first, second ] ] of Object.entries(EMAIL_SIGN_INS)) {
+    test(`A sign-in ${how} with the email keypaste filled and a typed password is known as the login it was filled from`, async ({ context }) => {
+        const r = await begin(context, first, second ? { [`${HOME}/password`]: { body: second } } : {}, { features: [ 'saves', 'fill', 'continued', 'fill-email' ], logins: [ 'dana' ] });
+        await r.bg.evaluate(() => { keepass.getLogin = async (_tab, [ , , uuid, { emailOnly } ]) => ({ uuid, login: emailOnly ? 'dana@site.test' : 'dana', password: '', name: 'Site' }); });
+        await r.tab.locator('#email').click();
+        await settle(r.tab);
+        await r.tab.keyboard.press('Enter');
+        await expect(r.tab.locator('#email')).toHaveValue('dana@site.test');
+        expect(await r.tab.evaluate(() => [ ...document.querySelectorAll('*') ].some(({ attributes }) => [ ...attributes ].some(({ value }) => value.includes('dana@'))))).toBe(false);
+        if (second) {
+            await pressWhole(r.tab, r.tab.locator('#next'));
+            await r.tab.waitForURL('**/password*');
+            await r.tab.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
+        }
+        await r.tab.locator('#pass').fill('made-up-1');
+        await r.tab.locator('#go').click();
+        await r.tab.waitForURL('**/welcome*');
+        await expect.poll(() => r.held(), { timeout: 15000 }).toBe(false);
+        await expect(bar(r)).toHaveCount(0);
+        expect(await written(r)).toEqual([]);
+    });
+}
