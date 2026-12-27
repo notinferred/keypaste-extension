@@ -414,10 +414,13 @@ kpxcIcons.updateFromIntersectionObserver = function(iconClass, entries) {
         return;
     }
 
-    // Its field may have moved while it was out of view, when nothing says so.
-    kpxcIcons.updateIconPosition(iconClass);
+    // Its field may have moved while it was out of view, when nothing says so, and is followed from where it now is.
+    iconClass.follower.look();
     iconClass.icon.style.display = 'block';
-    kpxcUsernameIcons.watch();
+    // The page brought it back, not the person, so it is watched only for what is left of the time they were last there.
+    if (kpxcUsernameIcons.watchTimer) {
+        kpxcUsernameIcons.startWatching();
+    }
 
     // Wait for possible DOM animations
     setTimeout(() => {

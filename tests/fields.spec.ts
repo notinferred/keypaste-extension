@@ -1880,3 +1880,80 @@ for (const [ where, open, close ] of [ [ 'the page', '', '<div style="height:200
         await expect.poll(() => fromField(page, '.kpxc-username-icon')).toEqual(stood);
     });
 }
+
+test('An icon goes on following its field after the field was out of view in a box and came back', async ({ page }) => {
+    await loadSite(page, `<div style="height:140px;overflow:hidden"><div id="above"></div>${SIGN_IN}</div>`, { list_logins: LOGINS });
+    const icon = page.locator('.kpxc-username-icon');
+    await expect(icon).toBeVisible();
+    await page.waitForTimeout(700);
+    const stood = await fromField(page, '.kpxc-username-icon');
+    const set = (height: number) => page.evaluate(height => (document.getElementById('above').style.height = `${height}px`), height);
+    await set(300);
+    await expect(icon).toBeHidden();
+    // Long enough away that the browser has said all it says of it there.
+    await page.waitForTimeout(700);
+    for (const height of [ 36, 60, 0 ]) {
+        await set(height);
+        await expect(icon).toBeVisible();
+        // Past what places an icon again on its own just after it is shown.
+        await page.waitForTimeout(700);
+        expect([ height, await fromField(page, '.kpxc-username-icon') ]).toEqual([ height, stood ]);
+    }
+});
+
+test('An icon stands at its field in a panel that leaves on one side, enters on the other and is moved again', async ({ page }) => {
+    await loadSite(page, `<div style="width:400px;overflow:hidden"><div id="panel">${SIGN_IN}</div></div>`, { list_logins: LOGINS });
+    const icon = page.locator('.kpxc-username-icon');
+    await expect(icon).toBeVisible();
+    await page.waitForTimeout(700);
+    const stood = await fromField(page, '.kpxc-username-icon');
+    const slide = (from: number, to: number, duration: number) => page.evaluate(([ from, to, duration ]) => {
+        const panel = document.getElementById('panel');
+        panel.getAnimations().forEach(animation => animation.cancel());
+        return panel.animate([ { transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` } ], { duration, fill: 'forwards' }).finished.then(() => true);
+    }, [ from, to, duration ]);
+    await slide(0, -500, 300);
+    await expect(icon).toBeHidden();
+    await page.waitForTimeout(700);
+    await slide(500, 60, 1500);
+    await expect(icon).toBeVisible();
+    await expect.poll(() => fromField(page, '.kpxc-username-icon')).toEqual(stood);
+    await page.waitForTimeout(700);
+    await slide(60, 20, 1);
+    await expect.poll(() => fromField(page, '.kpxc-username-icon')).toEqual(stood);
+});
+
+test('A click on an icon whose field the page moved away during the press fills nothing', async ({ page }) => {
+    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="password" type="password" autocomplete="current-password" ${FIELD}></form><input id="other" ${FIELD}>`, CONTINUES);
+    await page.evaluate(() => kpxc.updateDatabaseState());
+    await iconSettled(page);
+    // As the button goes up and before the click it makes, so no frame comes between.
+    await page.evaluate(() => window.addEventListener('pointerup', () => {
+        document.getElementById('password').style.transform = 'translateY(36px)';
+        document.getElementById('other').style.transform = 'translateY(-36px)';
+    }, { capture: true, once: true }));
+    await page.locator('.kpxc-username-icon').click();
+    await expect.poll(() => listOpened(page)).toBe(1);
+    expect(await sentWith(page, 'continue_login')).toEqual([]);
+    expect(await page.evaluate(() => [ ...document.querySelectorAll('input') ].map(input => input.value))).toEqual([ '', '' ]);
+});
+
+test('An icon the page takes out of view and brings back is not watched once the person has been away', async ({ page }) => {
+    await loadSite(page, `<div style="height:140px;overflow:hidden"><div id="above"></div>${SIGN_IN}</div>`, { list_logins: LOGINS });
+    const icon = page.locator('.kpxc-username-icon');
+    await expect(icon).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.evaluate(() => {
+        clearTimeout(kpxcUsernameIcons.watchTimer);
+        kpxcUsernameIcons.watchedUntil = 0;
+        kpxcUsernameIcons.rest();
+    });
+    const watched = () => page.evaluate(() => kpxcUsernameIcons.icons.map(({ sight }) => sight.watching));
+    for (const height of [ 300, 0 ]) {
+        await page.evaluate(height => (document.getElementById('above').style.height = `${height}px`), height);
+        await expect(icon).toBeVisible({ visible: height === 0 });
+    }
+    expect(await watched()).toEqual([ false ]);
+    await page.mouse.move(30, 300);
+    await expect.poll(watched).toEqual([ true ]);
+});
