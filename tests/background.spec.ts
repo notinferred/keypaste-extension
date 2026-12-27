@@ -1255,6 +1255,7 @@ test('The page\'s list tells the toolbar how many logins it showed and nothing o
 });
 
 // The background's own start, over a browser whose events the test raises.
+// Done once the start's own connection to keypaste has been made, so a test that counts connections counts only those after it.
 const startBackground = (page: Page) => page.evaluate(() => {
     const opened: string[] = [];
     const listeners: Record<string, any> = {};
@@ -1271,10 +1272,13 @@ const startBackground = (page: Page) => page.evaluate(() => {
     });
     browser.tabs.create = async ({ url }: { url: string }) => opened.push(url);
     Object.assign(browserAction, { useScheme: () => {}, restoreInk: async () => {} });
+    window.connected = false;
+    keepass.reconnect = async () => (window.connected = true);
 }).then(async () => {
     for (const script of [ 'event.js', 'init.js' ]) {
         await page.addScriptTag({ path: `src/background/${script}` });
     }
+    await page.waitForFunction(() => window.connected);
 });
 
 test('The setup page opens once, on the first install, and never on an update of the extension or the browser', async ({ page }) => {
