@@ -262,7 +262,7 @@ test('A sign-up while keypaste is locked waits for the unlock, and unlocking sav
     await r.bg.evaluate(() => (kpxcEvent.messageHandlers.unlock_keypaste = async () => {
         keepass.isDatabaseClosed = false;
         keepass.testAssociation = async () => true;
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
         return 'unlocked';
     }));
     await r.answer(message('popupUnlock'));
@@ -276,7 +276,7 @@ test('Unlocking for a sign-up whose username keypaste turns out to have asks bef
     await r.bg.evaluate(() => (kpxcEvent.messageHandlers.unlock_keypaste = async () => {
         keepass.isDatabaseClosed = false;
         keepass.testAssociation = async () => true;
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
     }));
     await r.answer(message('popupUnlock'));
     await says(r, 'barUpdateTitle');
@@ -287,7 +287,7 @@ test('Unlocking for a sign-up whose username keypaste turns out to have asks bef
 const opens = (r: Run, features: string[] = []) => r.bg.evaluate(features => (page.unlockForTab = kpxcEvent.messageHandlers.unlock_keypaste = async () => {
     window.opened = (window.opened ?? 0) + 1;
     Object.assign(keepass, { features, isKeypasteRunning: true, isDatabaseClosed: false, testAssociation: async () => true });
-    page.forgetSiteNames();
+    page.forgetSiteAnswers();
     return 'unlocked';
 }), features);
 const opened = (r: Run) => r.bg.evaluate(() => window.opened ?? 0);
@@ -354,7 +354,7 @@ test('A bar told again shows what has changed: keypaste unlocked meanwhile, or a
     await says(r, 'barLocked');
     await r.bg.evaluate(() => {
         Object.assign(keepass, { isDatabaseClosed: false, testAssociation: async () => true });
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
     });
     await tellAgain(r);
     await says(r, 'barSaveTitle');
@@ -378,7 +378,7 @@ test('A sign-in offered before keypaste closed is asked about once it opens with
     await r.bg.evaluate(() => {
         Object.assign(keepass, { isKeypasteRunning: false, isDatabaseClosed: true, testAssociation: async () => false });
         keepass.ask = async () => ({ message: { site: 'site.test', entries: [ { login: 'dana', name: 'Site', uuid: 'u0', password: '' } ] } });
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
     });
     await r.open(`${HOME}/welcome`);
     await says(r, 'barOpenToSave');

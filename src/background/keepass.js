@@ -42,6 +42,7 @@ const kpActions = {
     DISCARD_DRAFT: 'discard-draft',
     UNDO_LOGIN: 'undo-login',
     NEVER_SITES: 'never-sites',
+    HAS_CODE: 'has-code',
     DATABASE_LOCKED: 'database-locked',
     DATABASE_UNLOCKED: 'database-unlocked'
 };
@@ -61,6 +62,20 @@ keepass.ask = async function(kpAction, tab, messageData, triggerUnlock = false, 
     const response = await keepassClient.sendNativeMessage(request, timeoutMs > 0, timeoutMs || undefined);
     const message = keepassClient.handleResponse(response, keepassClient.incrementedNonce(nonce), tab);
     return { message, errorCode: response?.errorCode, error: response?.error };
+};
+
+// Whether keypaste can say if a page's logins have codes: the person pressed nothing for it, so only one that is unlocked, paired and knows the question.
+keepass.tellsCodes = () => keepass.features.includes(Feature.HAS_CODE) && keepass.isConnected && !keepass.isDatabaseClosed && keepass.isAssociated();
+
+// Whether keypaste is sure that no login of a page has a one-time code: anything but its plain no is false, and no answer at all undefined.
+keepass.lacksCode = async function(url) {
+    try {
+        const { message } = await keepass.ask(kpActions.HAS_CODE, null, { action: kpActions.HAS_CODE, url: url }, false, LIST_TIMEOUT_MS);
+        return message && message.hasCode === 'false';
+    } catch (err) {
+        logError(`lacksCode failed: ${err}`);
+        return undefined;
+    }
 };
 
 // The names of a page's logins: keypaste sends each with an empty password, which never reaches the page. Without askTrust, a

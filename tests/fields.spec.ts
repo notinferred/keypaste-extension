@@ -611,6 +611,248 @@ test('A code field lists the logins that have a code or may have one, and says s
     }
 });
 
+const codeIcons = (page: Page) => page.locator('.kpxc-username-icon');
+const askedForCodes = async (page: Page) => (await sentWith(page, 'lacks_code')).length;
+
+test('A code field has no icon where no login has a code, and keypaste is asked once however often the page changes', async ({ page }) => {
+    await loadSite(page, CODE_FIELD, { ...codeAnswers([], [ 'has-code' ]), lacks_code: true });
+    expect(await askedForCodes(page)).toBe(1);
+    for (let i = 0; i < 5; i++) {
+        await page.evaluate(async field => {
+            document.body.insertAdjacentHTML('beforeend', field);
+            await kpxcIcons.initIcons(kpxc.combinations);
+        }, `<input autocomplete="one-time-code" ${FIELD}>`);
+    }
+    await afterAnswers(page);
+    await expect(codeIcons(page)).toHaveCount(0);
+    expect(await askedForCodes(page)).toBe(1);
+
+    // Its own click stays quiet too.
+    await page.locator('#code').click();
+    await afterAnswers(page);
+    expect(await listOpened(page)).toBe(0);
+
+    // Another vault opened may have one.
+    await page.evaluate(async () => {
+        kpxc.databaseChanges++;
+        await kpxcIcons.initIcons(kpxc.combinations);
+    });
+    expect(await askedForCodes(page)).toBe(2);
+});
+
+test('A password field that takes a code gets no login\'s icon in place of the code\'s', async ({ page }) => {
+    await loadSite(page, `<form><input id="user" autocomplete="username" readonly value="dana" ${FIELD}><input type="password" name="otp" placeholder="One-time code" ${FIELD}></form>`,
+        { ...codeAnswers([], [ 'has-code' ]), lacks_code: true });
+    await afterAnswers(page);
+    await expect(codeIcons(page)).toHaveCount(0);
+});
+
+test('A code field has its icon where a login has a code, and as before where keypaste can\'t say; only an unlocked keypaste that knows the question is asked', async ({ page }) => {
+    for (const [ status, lacksCode, asked ] of [
+        [ { features: [ 'has-code' ] }, false, 1 ],
+        [ { features: [ 'has-code' ] }, undefined, 1 ],
+        [ { features: [ 'codes' ] }, true, 0 ],
+        [ { features: [ 'has-code' ], databaseClosed: true }, true, 0 ],
+        [ { features: [ 'has-code' ], keypasteAvailable: false }, true, 0 ],
+    ] as const) {
+        await loadSite(page, CODE_FIELD, { get_status: { keypasteAvailable: true, ...status }, lacks_code: lacksCode });
+        await expect(codeIcons(page)).toHaveCount(1);
+        expect(await askedForCodes(page)).toBe(asked);
+    }
+});
+
+test('A page with no code field on screen has keypaste asked nothing', async ({ page }) => {
+    await loadSite(page, `${SIGN_IN}<input autocomplete="one-time-code" style="display:none">`, { ...codeAnswers([], [ 'has-code' ]), lacks_code: true });
+    await afterAnswers(page);
+    expect(await askedForCodes(page)).toBe(0);
+});
+
+test('An answer that comes late leaves the icon, which then stays', async ({ page }) => {
+    await loadSite(page, '<p>Site</p>', codeAnswers([], [ 'has-code' ]));
+    await page.evaluate(field => {
+        const send = browser.runtime.sendMessage;
+        browser.runtime.sendMessage = m => (m.action === 'lacks_code' ? new Promise(resolve => (window.answerLate = () => resolve(true))) : send(m));
+        document.body.insertAdjacentHTML('beforeend', field);
+        kpxcIcons.initIcons();
+    }, CODE_FIELD);
+    await expect(codeIcons(page)).toHaveCount(1);
+    await page.evaluate(async () => {
+        window.answerLate();
+        await kpxcIcons.initIcons();
+    });
+    await afterAnswers(page);
+    await expect(codeIcons(page)).toHaveCount(1);
+});
+
+// Every change of the page's own that adds or drops an icon, from before the first.
+const watchIcons = (page: Page) => page.evaluate(() => {
+    window.iconCounts = [];
+    for (const name of [ 'addIcon', 'removeIcons' ]) {
+        const change = kpxcIcons[name];
+        kpxcIcons[name] = (...args) => {
+            const before = kpxcIcons.icons.length;
+            const done = change(...args);
+            if (kpxcIcons.icons.length !== before) { window.iconCounts.push(kpxcIcons.icons.length); }
+            return done;
+        };
+    }
+});
+
+for (const lacksCode of [ true, false ]) {
+    test(`A code field shows no icon while the answer is awaited, and ${lacksCode ? 'none after a no' : 'one, once, after a yes'}`, async ({ page }) => {
+        await loadSite(page, '<p>Site</p>', codeAnswers([], [ 'has-code' ]));
+        await watchIcons(page);
+        await page.evaluate(({ field, lacksCode }) => {
+            const send = browser.runtime.sendMessage;
+            browser.runtime.sendMessage = m => (m.action === 'lacks_code' ? new Promise(resolve => (window.answerNow = () => resolve(lacksCode))) : send(m));
+            document.body.insertAdjacentHTML('beforeend', field);
+            kpxcIcons.initIcons();
+        }, { field: CODE_FIELD, lacksCode });
+        await page.waitForTimeout(300);
+        await expect(codeIcons(page)).toHaveCount(0);
+        await page.evaluate(() => window.answerNow());
+        await page.waitForTimeout(1100);
+        expect(await page.evaluate(() => window.iconCounts)).toEqual(lacksCode ? [] : [ 1 ]);
+    });
+}
+
+test('An icon drawn while keypaste was locked goes once it is unlocked and says no login has a code, and a login\'s icon stays', async ({ page }) => {
+    await loadSite(page, SIGN_IN + CODE_FIELD, { get_status: { keypasteAvailable: true, databaseClosed: true, features: [] }, lacks_code: true, load_settings: { showLoginFormIcon: true, showNotifications: true, useObserver: true } });
+    const before = await page.evaluate(() => kpxcIcons.icons.map(({ iconType }) => iconType).sort());
+    expect(before).toContain(2);
+    await page.evaluate(async () => {
+        window.answers.get_status = { keypasteAvailable: true, features: [ 'has-code' ] };
+        await kpxc.detectDatabaseChange({ hash: { old: '', new: 'hash' }, connected: true });
+    });
+    await expect.poll(() => page.evaluate(() => kpxcIcons.icons.map(({ iconType }) => iconType).sort())).toEqual(before.filter(type => type !== 2));
+    await expect(codeIcons(page)).toHaveCount(before.length - 1);
+});
+
+// The browser's own events for a page left and returned to, which a headless page never gets and a test can't make trusted.
+const loadLeavable = async (page: Page, body: string, lacksCode: unknown) => {
+    await page.addInitScript(() => {
+        const acts = [];
+        for (const target of [ window, document ]) {
+            const add = target.addEventListener;
+            target.addEventListener = function(type, act, ...rest) {
+                if ([ 'blur', 'focus', 'visibilitychange' ].includes(type)) { acts.push([ type, act ]); }
+                return add.call(this, type, act, ...rest);
+            };
+        }
+        const happens = (type, isTrusted = true) => { acts.filter(([ t ]) => t === type).forEach(([ , act ]) => act({ type, isTrusted, target: document })); };
+        const state = { focused: true, visibility: 'visible' };
+        document.hasFocus = () => state.focused;
+        Object.defineProperty(document, 'visibilityState', { get: () => state.visibility });
+        window.happens = happens;
+        window.leave = ({ hidden = false } = {}) => {
+            Object.assign(state, { focused: false, visibility: hidden ? 'hidden' : 'visible' });
+            happens('blur');
+            if (hidden) { happens('visibilitychange'); }
+        };
+        window.comeBack = () => {
+            const wasHidden = state.visibility === 'hidden';
+            Object.assign(state, { focused: true, visibility: 'visible' });
+            if (wasHidden) { happens('visibilitychange'); }
+            happens('focus');
+        };
+    });
+    await loadSite(page, body, { ...codeAnswers([], [ 'has-code' ]), lacks_code: lacksCode });
+    await afterAnswers(page);
+};
+const goAndReturn = async (page: Page, change: { lacks_code?: unknown } = {}, options = {}) => {
+    await page.evaluate(async ({ change, options }) => {
+        leave(options);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        Object.assign(window.answers, change);
+        comeBack();
+    }, { change, options });
+    await afterAnswers(page);
+};
+
+for (const hidden of [ false, true ]) {
+    test(`A code saved while the page was ${hidden ? 'hidden' : 'left for another window'} brings the icon as the person returns, and nothing is asked after that`, async ({ page }) => {
+        await loadLeavable(page, CODE_FIELD, true);
+        await expect(codeIcons(page)).toHaveCount(0);
+        await goAndReturn(page, {}, { hidden });
+        expect(await askedForCodes(page)).toBe(2);
+        await expect(codeIcons(page)).toHaveCount(0);
+
+        await goAndReturn(page, { lacks_code: false }, { hidden });
+        await expect(codeIcons(page)).toHaveCount(1);
+        expect(await askedForCodes(page)).toBe(3);
+        await goAndReturn(page, { lacks_code: true }, { hidden });
+        await expect(codeIcons(page)).toHaveCount(1);
+        expect(await askedForCodes(page)).toBe(3);
+    });
+}
+
+test('A return to a page that was told yes, or that keypaste can\'t say, asks nothing', async ({ page }) => {
+    for (const lacksCode of [ false, undefined ]) {
+        await loadLeavable(page, CODE_FIELD, lacksCode);
+        await goAndReturn(page);
+        await expect(codeIcons(page)).toHaveCount(1);
+        expect(await askedForCodes(page)).toBe(1);
+    }
+});
+
+test('A return to a page whose code field is gone asks nothing until the field is back', async ({ page }) => {
+    await loadLeavable(page, CODE_FIELD, true);
+    await page.evaluate(() => document.getElementById('code').remove());
+    await goAndReturn(page, { lacks_code: false });
+    await goAndReturn(page);
+    expect(await askedForCodes(page)).toBe(1);
+
+    await page.evaluate(async field => {
+        document.body.insertAdjacentHTML('beforeend', field);
+        await kpxcIcons.initIcons(kpxc.combinations);
+    }, CODE_FIELD);
+    await expect(codeIcons(page)).toHaveCount(1);
+    expect(await askedForCodes(page)).toBe(2);
+});
+
+test('Focus that moves within the page, and a page\'s own events, are no return', async ({ page }) => {
+    await loadLeavable(page, CODE_FIELD, true);
+    await page.evaluate(async () => {
+        const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+        for (const type of [ 'blur', 'focus', 'blur', 'focus' ]) { happens(type); await pause(); }
+        leave();
+        await pause();
+        happens('focus', false);
+    });
+    await afterAnswers(page);
+    expect(await askedForCodes(page)).toBe(1);
+});
+
+test('A keypaste locked and unlocked while the page was hidden brings no icon on the return where it still says no', async ({ page }) => {
+    await loadLeavable(page, CODE_FIELD, true);
+    await page.evaluate(() => { leave({ hidden: true }); kpxc.detectDatabaseChange({ hash: { old: '', new: 'hash' }, connected: true }); });
+    await afterAnswers(page);
+    await watchIcons(page);
+    await goAndReturn(page, {}, { hidden: true });
+    expect(await page.evaluate(() => window.iconCounts)).toEqual([]);
+    expect(await askedForCodes(page)).toBe(2);
+});
+
+const MASKED_CODE = `<form><input id="user" autocomplete="username" readonly value="dana" ${FIELD}><input id="code" type="password" name="otp" placeholder="One-time code" ${FIELD}></form>`;
+for (const [ kind, field ] of [ [ 'code field', CODE_FIELD ], [ 'masked code field', MASKED_CODE ] ]) {
+    for (const [ way, press ] of [
+        [ 'shortcut', (page: Page) => page.evaluate(() => { document.getElementById('code').focus(); return kpxc.openFromShortcut(); }) ],
+        [ 'shortcut with the field given', (page: Page) => page.evaluate(() => kpxcIcons.activate(document.getElementById('code'), { direct: true })) ],
+        [ 'menu', (page: Page) => page.evaluate(() => kpxcIcons.activate(document.getElementById('code'), { iconType: kpxcIcons.iconTypes.ONE_TIME_CODE, direct: true, chosen: true })) ],
+    ] as const) {
+        test(`The person's ${way} still fills a code in a ${kind} left without its icon`, async ({ page }) => {
+            await loadSite(page, field, { ...codeAnswers([ [ 'dana' ], [ 'sam' ] ], [ 'has-code', 'codes' ]), lacks_code: true, fill_totp: { state: 'done', totp: '482913' } });
+            await afterAnswers(page);
+            await expect(codeIcons(page)).toHaveCount(0);
+            await press(page);
+            await settle(page);
+            await expect(page.locator('.kpxcAutocomplete--chosen .kpxcAutocomplete-item__hint')).toHaveText(message('fillHintCode'));
+            await page.keyboard.press('Enter');
+            await expect(page.locator('#code')).toHaveValue('482913');
+        });
+    }
+}
+
 test('A login without a code is still listed on a username field', async ({ page }) => {
     await loadSite(page, SIGN_IN, codeAnswers([ [ 'dana', true ] ], [ 'codes' ]));
     await page.locator('#username').click();

@@ -223,7 +223,8 @@ kpxc.initCredentialFields = async function() {
         return;
     }
 
-    // Only the field icon is drawn: the page's logins are asked for when the person clicks it, never as the page loads.
+    // Only the field icon is drawn: the page's logins are asked for when the person clicks it, never as the page loads. A code field alone
+    // has keypaste asked whether any has a code.
     await kpxcIcons.initIcons(kpxc.combinations);
 };
 

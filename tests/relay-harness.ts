@@ -4,7 +4,7 @@ export const SITE_URL = 'https://site.test/';
 
 // The real background scripts with real boxes, over a relay that answers as keypaste 1.0.2's does: one request at a time, database-unlocked before the first answer after a lock, _paired kept over a lock.
 // With sites, keypaste keeps a never-save list too, as its relay reads one: both members strings, the address a scheme and host alone.
-export const background = async (bg: Page, site: Page | null, { locked = true, running = true, tabUrl = SITE_URL, sites, kept = {} }: { locked?: boolean, running?: boolean, tabUrl?: string, sites?: string[], kept?: object } = {}) => {
+export const background = async (bg: Page, site: Page | null, { locked = true, running = true, tabUrl = SITE_URL, sites, hasCode, kept = {} }: { hasCode?: string, locked?: boolean, running?: boolean, tabUrl?: string, sites?: string[], kept?: object } = {}) => {
     await bg.route('https://background.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>b</title>' }));
     await bg.goto('https://background.test/');
     await bg.exposeFunction('toTab', async (m: unknown) => site?.evaluate(m => { window.runtimeListeners.forEach(l => l(m)); }, m));
@@ -26,7 +26,7 @@ export const background = async (bg: Page, site: Page | null, { locked = true, r
     for (const s of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'never-sites.js', 'event.js' ]) {
         await bg.addScriptTag({ path: `src/background/${s}` });
     }
-    await bg.evaluate(async ({ locked, running, sites }) => {
+    await bg.evaluate(async ({ locked, running, sites, hasCode }) => {
         const r = relay, b64 = nacl.util.encodeBase64, un = nacl.util.decodeBase64;
         r.locked = locked;
         r.running = running;
@@ -57,7 +57,7 @@ export const background = async (bg: Page, site: Page | null, { locked = true, r
                 r.paired = null;
                 if (!attach()) { return err(1); }
                 r.paired = { id: inner.id };
-                return seal({ hash: 'H', id: inner.id, features: [ 'fill', 'continued', 'frames', ...(r.sites ? [ 'never-sites' ] : []) ], ...lists() });
+                return seal({ hash: 'H', id: inner.id, features: [ 'fill', 'continued', 'frames', ...(r.sites ? [ 'never-sites' ] : []), ...(hasCode ? [ 'has-code' ] : []) ], ...lists() });
             }
             if (inner.what === 'start' && r.start) { return seal({}); }
             if (r.paired === null && knock && inner.id && inner.key) {
@@ -73,6 +73,7 @@ export const background = async (bg: Page, site: Page | null, { locked = true, r
             }
             if (r.paired === null) { return err(8); }
             if (!attach()) { if (knock) { r.knocks++; } return err(1); }
+            if (m.action === 'has-code') { return hasCode ? seal({ hasCode }) : err(12); }
             if (m.action === 'never-sites') {
                 const { url, added } = inner;
                 r.never.push(url ?? 'read');
@@ -96,5 +97,5 @@ export const background = async (bg: Page, site: Page | null, { locked = true, r
         await new Promise(res => setTimeout(res, 20));
         await keepass.reconnect(null, 5000);
         await keepass.updateDatabase();
-    }, { locked, running, sites });
+    }, { locked, running, sites, hasCode });
 };

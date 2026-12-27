@@ -48,12 +48,101 @@ kpxcIcons.addPurposeIcons = function(root = document) {
         }
     }
 
-    for (const group of kpxcCodeFields.find(root)) {
-        const anchor = group.at(-1);
-        if (!group.some(field => kpxcIcons.hasIcon(field))) {
-            kpxcIcons.addIcon(anchor, kpxcIcons.iconTypes.ONE_TIME_CODE);
-        }
+    kpxcIcons.addCodeIcons(kpxcCodeFields.find(root));
+};
+
+// How long a code field waits for keypaste's word that no login has a code before it gets its icon.
+const CODE_ANSWER_MS = 1000;
+
+// Draws the icon in each code field, unless an open keypaste says that no login of the site has a code, which also takes off those drawn before
+// it was unlocked. A field waits without its icon for the answer, so none comes and goes, and one whose answer was late keeps it.
+kpxcIcons.addCodeIcons = function(groups, { again = false } = {}) {
+    const isIconless = (group) => !group.some(field => kpxcIcons.hasIcon(field));
+    const iconless = groups.filter(group => isIconless(group) && kpxcUsernameIcons.isValid(group.at(-1), kpxcIcons.iconTypes.ONE_TIME_CODE));
+    const drawn = groups.map(group => group.at(-1)).filter(field => kpxcIcons.hasIcon(field, kpxcIcons.iconTypes.ONE_TIME_CODE));
+    if (iconless.length + drawn.length === 0) {
+        return;
     }
+
+    const draw = () => iconless.filter(isIconless).forEach(group => kpxcIcons.addIcon(group.at(-1), kpxcIcons.iconTypes.ONE_TIME_CODE));
+    if (!kpxc.features.includes(Feature.HAS_CODE) || kpxc.databaseState !== DatabaseState.UNLOCKED) {
+        draw();
+        return;
+    }
+
+    // Asked once for the page, and again after a vault locked or unlocked or, told no, when the person returns to it.
+    const isNews = again || kpxcIcons.codeAsked?.since !== kpxc.databaseChanges;
+    if (isNews) {
+        const late = new Promise(resolve => setTimeout(resolve, CODE_ANSWER_MS, false));
+        kpxcIcons.codeAsked = { since: kpxc.databaseChanges, lacksCode: Promise.race([ sendMessage('lacks_code').catch(() => false), late ]) };
+    }
+    const asked = kpxcIcons.codeAsked;
+    const { since, lacksCode } = asked;
+    lacksCode.then(lacks => {
+        asked.saidNo = lacks === true;
+        if (asked.saidNo) {
+            kpxcIcons.watchReturns();
+        }
+        if (!lacks) {
+            draw();
+        } else if (isNews && since === kpxc.databaseChanges) {
+            kpxcIcons.removeIcons(kpxcUsernameIcons.icons.filter(icon => drawn.includes(icon.inputField)));
+        }
+    });
+};
+
+// Asks again whether a login has a code when the person returns to a page told that none has, as keypaste gives no word of one saved meanwhile.
+// Only the browser's own word that the page lost the focus or was hidden counts, so a page moving its focus about has nothing asked.
+kpxcIcons.watchReturns = function() {
+    if (kpxcIcons.isWatchingReturns) {
+        return;
+    }
+    kpxcIcons.isWatchingReturns = true;
+
+    // The whole page's, as focus moves between a page and its frames too; another site's frame can't read it and goes by its own.
+    let whole = window;
+    try {
+        whole = window.top.document.defaultView;
+    } catch (_err) {
+        // Another site's frame
+    }
+    const isAway = () => document.visibilityState === 'hidden' || !whole.document.hasFocus();
+    let left = isAway();
+    const note = async function(e) {
+        if (!e.isTrusted) {
+            return;
+        } else if (e.type === 'blur' || document.visibilityState === 'hidden') {
+            // Once the event is over, as a browser may still count the page as focused during it.
+            setTimeout(() => {
+                left ||= isAway();
+            });
+        } else if (left) {
+            left = false;
+            await kpxcIcons.askCodesAgain();
+        }
+    };
+    for (const target of new Set([ window, whole ])) {
+        target.addEventListener('blur', note);
+        target.addEventListener('focus', note);
+    }
+    document.addEventListener('visibilitychange', note);
+};
+
+kpxcIcons.askCodesAgain = async function() {
+    if (!kpxcIcons.codeAsked?.saidNo) {
+        return;
+    }
+
+    // keypaste may have locked or unlocked while the page was hidden.
+    await kpxc.updateDatabaseState();
+    const groups = kpxcCodeFields.find(document);
+    if (groups.length === 0) {
+        // A code field that comes later asks for itself.
+        kpxcIcons.codeAsked = undefined;
+        return;
+    }
+
+    kpxcIcons.addCodeIcons(groups, { again: true });
 };
 
 // What a field offers when its icon, or a trusted click in it, asks; undefined for a field keypaste drew no icon in.
@@ -70,10 +159,11 @@ kpxcIcons.iconTypeOf = function(field) {
 
 // What a field keypaste drew no icon in offers when the person asks there by the shortcut or the menu.
 kpxcIcons.offerOf = async function(field) {
-    if (await kpxcFields.getCombination(field)) {
-        return kpxcIcons.iconTypes.DEFAULT;
-    } else if (kpxcCodeFields.isCodeField(field)) {
+    // First, as its icon goes before a login's: a masked code field can be the password of a form's login too.
+    if (kpxcCodeFields.isCodeField(field)) {
         return kpxcIcons.iconTypes.ONE_TIME_CODE;
+    } else if (await kpxcFields.getCombination(field)) {
+        return kpxcIcons.iconTypes.DEFAULT;
     }
 
     return kpxcNewPassword.isNewPasswordField(field) ? kpxcIcons.iconTypes.NEW_PASSWORD : kpxcIcons.iconTypes.DEFAULT;
@@ -149,6 +239,8 @@ kpxcIcons.isOpenFor = function(field) {
 
 // Adds all icons from a form struct
 kpxcIcons.addIconsFromForm = async function(form) {
+    // A code field left without its icon gets no login's either.
+    const addLoginIcon = (field) => !kpxcCodeFields.isCodeField(field) && kpxcIcons.addIcon(field, kpxcIcons.iconTypes.DEFAULT);
     const addUsernameIcons = async function(c) {
         if (kpxc.settings.showLoginFormIcon && await kpxc.passwordFilledWithExceptions(c) === false) {
             // Special case where everything else has been hidden, but a single password field is now displayed.
@@ -157,18 +249,18 @@ kpxcIcons.addIconsFromForm = async function(form) {
                 // Use password input directly from form if found (Epicgames)
                 const passwordField = c.form?.querySelector('input[type=password]');
                 if (c.form && passwordField) {
-                    kpxcIcons.addIcon(passwordField, kpxcIcons.iconTypes.DEFAULT);
+                    addLoginIcon(passwordField);
                 } else {
-                    kpxcIcons.addIcon(c.passwordInputs[0], kpxcIcons.iconTypes.DEFAULT);
+                    addLoginIcon(c.passwordInputs[0]);
                 }
             }
             const usernameFieldVisible = c.username && kpxcFields.isVisible(c.username);
 
             if (c.username && !c.username.readOnly && usernameFieldVisible && !kpxcCodeFields.isCodeField(c.username)) {
-                kpxcIcons.addIcon(c.username, kpxcIcons.iconTypes.DEFAULT);
+                addLoginIcon(c.username);
             } else if (c.password && (!c.username || (c.username && (c.username.readOnly || !usernameFieldVisible)))) {
                 // Single password field, or username field is hidden (e.g. two-step login)
-                kpxcIcons.addIcon(c.password, kpxcIcons.iconTypes.DEFAULT);
+                addLoginIcon(c.password);
             }
         }
     };
@@ -184,6 +276,15 @@ kpxcIcons.calculateIconOffset = function(field, size) {
 // Delete all icons that have been hidden from the page view
 kpxcIcons.deleteAllHiddenIcons = function() {
     kpxcIcons.deleteIcons(kpxcUsernameIcons.icons);
+};
+
+// Takes icons off fields that stay in the page.
+kpxcIcons.removeIcons = function(icons) {
+    for (const icon of icons) {
+        icon.removeIcon();
+        kpxcUsernameIcons.icons.splice(kpxcUsernameIcons.icons.indexOf(icon), 1);
+        kpxcIcons.icons.splice(kpxcIcons.icons.findIndex(({ field }) => field === icon.inputField), 1);
+    }
 };
 
 // Delete hidden icons from the list

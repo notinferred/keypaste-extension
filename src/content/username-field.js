@@ -277,8 +277,9 @@ const isBesideField = function(field, iconType) {
     return iconType === kpxcIcons.iconTypes.ONE_TIME_CODE && kpxcCodeFields.groupOf(field).length > 1;
 };
 
-// The library's icon for what a new-password or code field offers; a login field has keypaste's own symbol. Each is the same whether or
-// not keypaste has anything for the site: an icon that came only with a login would tell the page that there is one.
+// The library's icon for what a new-password or code field offers; a login field has keypaste's own symbol. A login's
+// and a new password's are drawn whether or not keypaste has anything for the site, since an icon that came only with a login would tell the page
+// that there is one. A code's is not drawn where no login has a code, which a page can notice.
 const ICON_KINDS = { 1: 'wand-2', 2: 'one-time-code' };
 
 const ICON_TEXTS = {

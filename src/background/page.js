@@ -137,6 +137,36 @@ page.listLogins = async function(tab, args = [], sender) {
     return { ...withReach(answer), site: answer.site || new URL(request.url).hostname, otherSite: Boolean(request.topUrl) };
 };
 
+// Whether a page's code field gets no icon, as no login of the tab's own site has a code: that alone, never a name or a number.
+page.lacksCode = async function(tab, _args, sender) {
+    const url = pageUrlOf(tab, sender);
+    if (!url || !tab?.id || !keepass.tellsCodes()) {
+        return false;
+    }
+
+    const site = `${tab.id} ${originOf(url)}`;
+    const pairing = keepass.getCryptoKey().join(' ');
+    const { codeAnswers } = page;
+    if (!page.mayLookUp(`codes ${tab.id}`, url)) {
+        const kept = codeAnswers.get(site);
+        return kept?.pairing === pairing && kept.lacksCode;
+    }
+
+    const lacksCode = await keepass.lacksCode(url);
+    if (lacksCode === undefined) {
+        return false;
+    }
+
+    const answer = { pairing: pairing, lacksCode: lacksCode };
+    codeAnswers.set(site, answer);
+    setTimeout(() => {
+        if (codeAnswers.get(site) === answer) {
+            codeAnswers.delete(site);
+        }
+    }, LOOKUP_WINDOW_MS);
+    return lacksCode;
+};
+
 // Whether a message came from the toolbar popup, by the browser's word for its sender, which no page or content script can give.
 const isFromPopup = (sender) => sender?.url === browser.runtime.getURL('popups/popup.html');
 
@@ -725,6 +755,8 @@ const LOOKUP_WINDOW_MS = 60 * 1000;
 page.lookups = new Map();
 // Each tab's last answer with its site's login names, { origin, answer }, kept a minute to stand in once the tab may not ask again.
 page.siteNames = new Map();
+// Whether each tab's site lacks a code, { pairing, lacksCode }, by tab and origin and kept the same way.
+page.codeAnswers = new Map();
 
 // The names of the site's logins: asked of keypaste while the tab may, and otherwise those it gave within the last minute.
 page.namesFor = async function(tab, submitted) {
@@ -752,9 +784,10 @@ page.namesFor = async function(tab, submitted) {
     return answer;
 };
 
-// Drops the names kept for every tab, and the unanswered offers made from them, since what keypaste holds has changed.
-page.forgetSiteNames = function() {
+// Drops the names and code answers kept for every tab, and the unanswered offers made from the names, since what keypaste holds has changed.
+page.forgetSiteAnswers = function() {
     page.siteNames = new Map();
+    page.codeAnswers = new Map();
     for (const submitted of page.submittedLogins.values()) {
         submitted.offering = undefined;
     }
@@ -767,9 +800,9 @@ page.writeLogin = async function(tab, args) {
         return { state: 'refused' };
     }
 
-    page.forgetSiteNames();
+    page.forgetSiteAnswers();
     const result = await keepass.writeLogin(tab, args);
-    page.forgetSiteNames();
+    page.forgetSiteAnswers();
     return result;
 };
 
@@ -789,11 +822,12 @@ page.mayLookUp = function(tabId, url) {
 page.forgetSubmittedLogins = function() {
     [ ...page.submittedLogins.keys() ].forEach(page.dropSubmitted);
     page.typedNames.clear();
-    page.forgetSiteNames();
+    page.forgetSiteAnswers();
 };
 
-// Drops what the extension holds for a closed tab: its submitted login, its site's names and its draft.
+// Drops what the extension holds for a closed tab: its submitted login, its sites' names and code answers, and its draft.
 page.forgetTab = function(tabId) {
+    [ ...page.codeAnswers.keys() ].filter(site => site.startsWith(`${tabId} `)).forEach(site => page.codeAnswers.delete(site));
     page.siteNames.delete(tabId);
     page.continuations.delete(tabId);
     page.submittedLogins.delete(tabId);
@@ -950,7 +984,7 @@ page.checkAnswer = async function(tab, submitted, answer, sender) {
         if (state !== 'unlocked') {
             return withRunning({ state });
         }
-        page.forgetSiteNames();
+        page.forgetSiteAnswers();
         // Names from before the unlock must not decide a save. Only an unlock the press caused allows the look again, never the page.
         if (wasClosed) {
             page.lookups.delete(`${tab.id} ${originOf(submitted.url)}`);

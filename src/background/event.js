@@ -180,6 +180,7 @@ kpxcEvent.messageHandlers = {
     'is_connected': kpxcEvent.getIsKeypasteAvailable,
     'is_iframe_allowed': page.isIframeAllowed,
     'list_logins': page.listLogins,
+    'lacks_code': page.lacksCode,
     'unlock_keypaste': page.unlockForTab,
     'fill_login': page.fillLogin,
     'fill_totp': page.fillTotp,
