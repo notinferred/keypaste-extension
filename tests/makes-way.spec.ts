@@ -44,6 +44,8 @@ test('Typing closes the list, so the next click reaches the password box that wa
 test('Typing while keypaste is still being asked keeps the list from opening over the next box', async ({ page }) => {
     await loadSite(page, SIGN_IN);
     await page.evaluate(logins => {
+        // As in a browser, where no answer comes before the click that asked is over: that click would call the list off itself.
+        window.answers.is_connected = { then: (resolve: (connected: boolean) => void) => setTimeout(resolve, 0, true) };
         window.answers.list_logins = new Promise(resolve => (window.answerNow = () => resolve(logins)));
     }, LOGINS);
     await clickAt(page, 'user');
