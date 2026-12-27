@@ -223,6 +223,9 @@ page.unlockForTab = async function(tab, [ tabId = tab?.id ] = []) {
         if (!keepass.isConnected || !keepass.serverPublicKey) {
             await keepass.reconnect(tab);
         }
+        if (keepass.isDatabaseClosed) {
+            await keepass.connectForPress(tab, keepass.unlockWaits);
+        }
         await keepass.getDatabaseHash(tab, [ false, true ]);
         return keepass.isDatabaseClosed ? 'locked' : 'unlocked';
     }

@@ -200,7 +200,12 @@ keepass.askUnlocking = async function(kpAction, tab, messageData, { unlock = tru
     }
 
     try {
-        if (waitsOnUnlock) {
+        const connection = waitsOnUnlock ? await keepass.connectForPress(tab, keepass.unlockWaits - 1) : Connection.KEPT;
+        if (connection === Connection.LOST) {
+            return { message: undefined, errorCode: String(kpErrors.TIMEOUT_OR_NOT_CONNECTED) };
+        }
+
+        if (waitsOnUnlock && connection === Connection.KEPT) {
             // keypaste 1.0.2's relay holds a request only while it has no pairing proven, and keeps one proven before keypaste locked
             // until the next check, which a locked keypaste refuses at once.
             await keepass.ask(kpActions.TEST_ASSOCIATE, tab, { action: kpActions.TEST_ASSOCIATE, id: pairing.id, key: pairing.key,
@@ -220,6 +225,21 @@ keepass.askUnlocking = async function(kpAction, tab, messageData, { unlock = tru
             keepass.updateDatabaseHashToContent();
         }
     }
+};
+
+const Connection = { KEPT: 'kept', NEW: 'new', LOST: 'lost' };
+
+/**
+ * Opens a new connection for a press that has keypaste ask for the unlock. On Windows only a host the browser has just started can let
+ * keypaste's unlock have the keyboard, and only until the person's next key or click. The connection stays where others still wait on it,
+ * and on other systems, which need none.
+ */
+keepass.connectForPress = async function(tab, others) {
+    if (others > 0 || (await browser.runtime.getPlatformInfo()).os !== 'win') {
+        return Connection.KEPT;
+    }
+
+    return await exchangeKeysAnew(tab, KEY_EXCHANGE_TIMEOUT_MS) ? Connection.NEW : Connection.LOST;
 };
 
 // Tells the popup, if it is open, that a request started or stopped waiting on an unlock.
@@ -535,6 +555,7 @@ keepass.waitForUnlock = async function(tab, pairing) {
     const isEnded = () => keepass.pairing !== pairing;
     keepass.setUnlockWaits(keepass.unlockWaits + 1);
     try {
+        await keepass.connectForPress(tab, keepass.unlockWaits - 1);
         await keepass.getDatabaseHash(tab, [ false, true ]);
         const deadline = Date.now() + PAIRING_UNLOCK_WAIT_MS;
         while (!isEnded() && keepass.isDatabaseClosed && keepass.isConnected && keepass.isKeypasteRunning && Date.now() < deadline) {
@@ -954,7 +975,8 @@ keepass.getCryptoKeys = function() {
 // Connection
 //--------------------------------------------------------------------------
 
-keepass.reconnect = async function(tab = null, connectionTimeout = KEY_EXCHANGE_TIMEOUT_MS) {
+// Replaces the connection and has its host make the keys all it answers is sealed with.
+const exchangeKeysAnew = async function(tab, connectionTimeout) {
     const keyExchange = keepass.keyExchange = (async () => {
         await keepassClient.replaceNative();
         keepass.features = [];
@@ -967,8 +989,12 @@ keepass.reconnect = async function(tab = null, connectionTimeout = KEY_EXCHANGE_
         keepass.keyExchange = null;
     }
 
+    return keyChangeResult;
+};
+
+keepass.reconnect = async function(tab = null, connectionTimeout = KEY_EXCHANGE_TIMEOUT_MS) {
     // Change public keys timeout
-    if (!keyChangeResult) {
+    if (!await exchangeKeysAnew(tab, connectionTimeout)) {
         return false;
     }
 

@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
                     get: (defaults = {}) => Promise.resolve({ ...defaults, ...stored }),
                     set: (items) => Promise.resolve(Object.assign(stored, items)),
                 } },
-                runtime: { getURL: (path) => `chrome-extension://keypaste/${path}`, getManifest: () => ({ version: '1.0.0' }), sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
+                runtime: { getURL: (path) => `chrome-extension://keypaste/${path}`, getManifest: () => ({ version: '1.0.0' }), getPlatformInfo: async () => ({ os: 'linux' }), sendMessage: (message) => (broadcast.push(message), Promise.resolve()) },
                 tabs: { sendMessage: () => Promise.resolve(), query: () => Promise.resolve([]) },
                 webNavigation: { getAllFrames: () => Promise.resolve([]) },
             },
@@ -1291,6 +1291,50 @@ test('An unlock cancelled while its first question to keypaste is out asks for n
         return { sent, state: (await unlocking).state, waits: keepass.unlockWaits };
     }, { TAB });
     expect(result).toEqual({ sent: [ 'test-associate' ], state: 'disconnected', waits: 0 });
+});
+
+for (const { os, others, sent } of [
+    { os: 'win', others: 0, sent: [ 'connect', 'change-public-keys', 'get-logins true' ] },
+    { os: 'win', others: 1, sent: [ 'test-associate false', 'get-logins true' ] },
+    { os: 'mac', others: 0, sent: [ 'test-associate false', 'get-logins true' ] },
+]) {
+    test(`A press on Unlock ${sent[0] === 'connect' ? 'opens a new connection' : 'keeps the connection'} on ${os} with ${others} others waiting`, async ({ page }) => {
+        const result = await page.evaluate(async ({ TAB, os, others }) => {
+            const sent = [];
+            browser.runtime.getPlatformInfo = async () => ({ os });
+            keepass.keyRing = { hash: { id: 'Chrome', key: 'identification-key' } };
+            keepass.isConnected = keepass.isDatabaseClosed = true;
+            keepass.serverPublicKey = 'server-key';
+            keepass.unlockWaits = others;
+            keepass.testAssociation = async () => false;
+            keepassClient.replaceNative = async () => sent.push('connect');
+            keepass.changePublicKeys = async () => (sent.push('change-public-keys'), true);
+            keepass.ask = async (action, _tab, _data, unlock = false) => (sent.push(`${action} ${unlock}`), {});
+            await keepass.listLogins(TAB, [ TAB.url, undefined, undefined, { unlock: true } ]);
+            return { sent, waits: keepass.unlockWaits };
+        }, { TAB, os, others });
+        expect(result).toEqual({ sent, waits: others });
+    });
+}
+
+test('On Windows a list nobody pressed Unlock for keeps the connection, and an unlock over a page that is no website opens a new one', async ({ page }) => {
+    const result = await page.evaluate(async ({ TAB }) => {
+        const sent = [];
+        browser.runtime.getPlatformInfo = async () => ({ os: 'win' });
+        browser.tabs.get = async () => ({ url: 'chrome://newtab/' });
+        keepass.keyRing = { hash: { id: 'Chrome', key: 'identification-key' } };
+        keepass.isConnected = keepass.isDatabaseClosed = true;
+        keepass.serverPublicKey = 'server-key';
+        keepass.testAssociation = async () => false;
+        keepassClient.replaceNative = async () => sent.push('connect');
+        keepass.changePublicKeys = async () => true;
+        keepass.getDatabaseHash = async (_tab, [ , unlock ] = []) => (sent.push(`hash ${unlock}`), '');
+        await keepass.listLogins(TAB, [ TAB.url ]);
+        const quiet = sent.splice(0);
+        await page.unlockForTab(TAB);
+        return { quiet, sent };
+    }, { TAB });
+    expect(result).toEqual({ quiet: [], sent: [ 'connect', 'hash true' ] });
 });
 
 test('Cancel lets go of a pairing keypaste is asking about, and the browser stays unpaired', async ({ page }) => {

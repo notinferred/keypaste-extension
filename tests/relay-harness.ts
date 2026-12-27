@@ -17,7 +17,7 @@ export const background = async (bg: Page, site: Page | null, { locked = true, r
             nativeListeners: listeners, relay: { locked: true, paired: null, told: false, held: [], knocks: 0, log: [], queue: Promise.resolve() },
             browser: {
                 storage: { local: { get: async d => ({ ...(typeof d === 'object' ? d : {}), ...stored }), set: async i => Object.assign(stored, i) } },
-                runtime: { getURL: p => 'chrome-extension://keypaste/' + p, getManifest: () => ({ version: '1.0.3' }), lastError: null, sendMessage: async () => {},
+                runtime: { getURL: p => 'chrome-extension://keypaste/' + p, getManifest: () => ({ version: '1.0.3' }), getPlatformInfo: async () => ({ os: 'linux' }), lastError: null, sendMessage: async () => {},
                     connectNative: () => ({ postMessage: r => window.relayTake(r), disconnect() {}, onMessage: { addListener: l => listeners.push(l) }, onDisconnect: { addListener() {} } }) },
                 tabs: { get: async id => ({ id, url: tabUrl }), sendMessage: async (id, m) => { await window.toTab(m); }, query: async q => (q.currentWindow ? [ { id: 7 } ] : []) },
             },
