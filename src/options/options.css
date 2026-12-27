@@ -99,6 +99,28 @@ summary .kp-icon {
     color: var(--kp-text2);
 }
 
+#never-waiting {
+    margin-top: 8px;
+}
+
+#never-in-keypaste {
+    margin-top: 18px;
+}
+
+.link {
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--kp-accent-text);
+    font: inherit;
+    min-height: 24px;
+    padding: 0 4px;
+}
+
+.link:hover {
+    text-decoration: underline;
+}
+
 .setting {
     flex: 1;
 }

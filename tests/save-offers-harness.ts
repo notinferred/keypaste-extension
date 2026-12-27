@@ -5,7 +5,7 @@ import { contentScripts, message, settle, settleAfter, showing } from './extensi
 // Joins the real content scripts, in every frame of a real navigating tab, to the real background scripts, as the browser does:
 // only the browser's own API and keypaste's answers are stand-ins.
 const TAB = 7;
-const BACKGROUND = [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js' ];
+const BACKGROUND = [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'never-sites.js', 'event.js' ];
 const code = contentScripts().map(script => fs.readFileSync(`src/${script}`, 'utf8')).join('\n;\n');
 const messages = JSON.parse(fs.readFileSync('src/_locales/en/messages.json', 'utf8'));
 

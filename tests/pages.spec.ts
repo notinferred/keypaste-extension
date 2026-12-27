@@ -602,13 +602,59 @@ test('The settings page shows the pairing as rows and offers pairing only while 
 });
 
 test('The settings page lists the sites set to Never for this site, and Remove takes one off', async ({ page }) => {
-    await openOptions(page, { get_pairing: null, get_never_sites: [ { site: 'app.example.com', added: Date.parse('2026-11-02T10:14:00') } ], remove_never_site: true });
+    await openOptions(page, { get_pairing: null, get_never_sites: { sites: [ { site: 'app.example.com', added: Date.parse('2026-11-02T10:14:00') } ] }, remove_never_site: true });
     await expect(page.locator('#never-sites')).toContainText('app.example.com');
-    await page.evaluate(() => (window.answers.get_never_sites = []));
+    await page.evaluate(() => (window.answers.get_never_sites = { sites: [] }));
     await page.getByRole('button', { name: `${message('optionsNeverRemove')} app.example.com` }).click();
     expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'remove_never_site').map(m => m.args))).toEqual([ [ 'app.example.com' ] ]);
     await expect(page.locator('#never-sites')).toContainText(message('optionsNeverNone'));
     await expect(page.getByRole('status')).toHaveText(message('optionsNeverRemoved', [ 'app.example.com' ]));
+});
+
+test('Once keypaste keeps the list, the settings page says where it is, and shows only the sites still kept here', async ({ page }) => {
+    const sites = [ { site: 'app.example.com', added: Date.parse('2026-11-02T10:14:00') } ];
+    await openOptions(page, { get_pairing: PAIRING, get_never_sites: { sites, inKeypaste: true }, remove_never_site: true, open_keypaste: { state: 'locked', reason: '' } });
+    await expect(page.locator('#never-here')).toContainText(message('optionsNeverWaiting'));
+    await page.evaluate(() => (window.answers.get_never_sites = { sites: [], inKeypaste: true }));
+    await page.getByRole('button', { name: `${message('optionsNeverRemove')} app.example.com` }).click();
+    await expect(page.locator('#never-here')).toBeHidden();
+    await expect(page.locator('#never-in-keypaste')).toContainText(message('optionsNeverInKeypaste'));
+    const open = page.getByRole('button', { name: message('loginListOpenKeypaste'), exact: true });
+    await expect(open).toBeFocused();
+    await open.click();
+    await expect(page.locator('#never-problem')).toHaveText(message('loginListKeypasteLocked'));
+    expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'open_keypaste').map(m => m.args))).toEqual([ [ 'open' ] ]);
+});
+
+for (const inKeypaste of [ false, true ]) {
+    test(`Remove comes up with the pointer or the keyboard on its row, and takes the site off with either, with keypaste ${inKeypaste ? 'keeping a list' : 'older'}`, async ({ page }) => {
+        const [ one, two ] = [ 'one.test', 'two.test' ].map(site => ({ site, added: 1 }));
+        await openOptions(page, { get_pairing: PAIRING, get_never_sites: { sites: [ one, two ], inKeypaste }, remove_never_site: true });
+        const remove = (site: string) => page.locator('#never-sites button').and(page.getByRole('button', { name: `${message('optionsNeverRemove')} ${site}` }));
+        await expect(remove('one.test')).toHaveCSS('opacity', '0');
+        await page.getByText('one.test', { exact: true }).hover();
+        await expect(remove('one.test')).toHaveCSS('opacity', '1');
+        await expect(remove('two.test')).toHaveCSS('opacity', '0');
+        await page.evaluate(left => (window.answers.get_never_sites = left), { sites: [ two ], inKeypaste });
+        await remove('one.test').click();
+        await expect(remove('one.test')).toHaveCount(0);
+
+        await page.mouse.move(0, 0);
+        await expect(remove('two.test')).toHaveCSS('opacity', '0');
+        await page.keyboard.press('Tab');
+        await expect(remove('two.test')).toBeFocused();
+        await expect(remove('two.test')).toHaveCSS('opacity', '1');
+        await page.evaluate(left => (window.answers.get_never_sites = left), { sites: [], inKeypaste });
+        await page.keyboard.press('Enter');
+        await expect(remove('two.test')).toHaveCount(0);
+        expect(await page.evaluate(() => window.sentMessages.filter(m => m.action === 'remove_never_site').map(m => m.args[0]))).toEqual([ 'one.test', 'two.test' ]);
+    });
+}
+
+test('A site keypaste took as Remove was pressed is not said to be removed', async ({ page }) => {
+    await openOptions(page, { get_pairing: PAIRING, get_never_sites: { sites: [ { site: 'example.com', added: 1 } ], inKeypaste: true }, remove_never_site: false });
+    await page.getByRole('button', { name: `${message('optionsNeverRemove')} example.com` }).click();
+    await expect(page.getByRole('status')).toHaveText(message('optionsNeverTaken', [ 'example.com' ]));
 });
 
 test('The settings page pairs with the code keypaste shows, and says so when keypaste did not', async ({ page }) => {
@@ -628,7 +674,7 @@ test('The settings page pairs with the code keypaste shows, and says so when key
 
 for (const [ name, file, button, answers ] of [
     [ 'setup', 'welcome/welcome.html', '#pair-button', { get_setup_status: { keypasteAvailable: true, keypasteRunning: true, databaseClosed: false, paired: false, associated: false } } ],
-    [ 'settings', 'options/options.html', '#connect-button', { get_pairing: null, get_never_sites: [] } ],
+    [ 'settings', 'options/options.html', '#connect-button', { get_pairing: null, get_never_sites: { sites: [] } } ],
 ] as const) {
     const open = async (page: Page, pairing: Record<string, unknown>) => {
         await stubExtension(page, { ...answers, ...pairing });
@@ -950,7 +996,7 @@ const OWN_PAGES: [ string, string, Record<string, unknown> ][] = [
     [ 'setup, closed', 'welcome/welcome.html', { get_setup_status: SETUP_CLOSED } ],
     [ 'setup, pairing', 'welcome/welcome.html', { get_setup_status: SETUP_UNPAIRED, begin_pairing: { code: '472 913' }, associate: 'pending' } ],
     [ 'setup, ready', 'welcome/welcome.html', { get_setup_status: SETUP_PAIRED } ],
-    [ 'settings, paired', 'options/options.html', { get_pairing: { ...PAIRING, id: 'a-very-long-name-with-no-space-in-it-that-a-person-gave-0123456' }, get_never_sites: [ { site: 'a-rather-long-subdomain-name.example.com', added: PAIRING.created } ] } ],
+    [ 'settings, paired', 'options/options.html', { get_pairing: { ...PAIRING, id: 'a-very-long-name-with-no-space-in-it-that-a-person-gave-0123456' }, get_never_sites: { sites: [ { site: 'a-rather-long-subdomain-name.example.com', added: PAIRING.created } ], inKeypaste: true } } ],
     [ 'settings, not paired', 'options/options.html', { get_pairing: null } ],
 ];
 

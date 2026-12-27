@@ -404,6 +404,9 @@
     "optionsNeverHeading": {
         "message": "Never save on these sites"
     },
+    "optionsNeverInKeypaste": {
+        "message": "Sites never to save on are in keypaste, in Settings › Browser."
+    },
     "optionsNeverNone": {
         "message": "None. Never save on this site in keypaste's bar adds a site here."
     },
@@ -555,6 +558,12 @@
     },
     "optionsCancel": {
         "message": "Cancel"
+    },
+    "optionsNeverTaken": {
+        "message": "This browser no longer kept $1"
+    },
+    "optionsNeverWaiting": {
+        "message": "Kept in this browser until keypaste adds them to its list."
     },
     "optionsNeverRemoved": {
         "message": "$1 removed"

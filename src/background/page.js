@@ -439,7 +439,7 @@ page.rememberSubmittedLogin = async function(tab, args = [], sender) {
         await page.newPasswordGiven(tab, [], sender);
     }
 
-    if (!sent.asked && await page.isNeverSite(url)) {
+    if (!sent.asked && await neverSites.has(url)) {
         return false;
     }
 
@@ -878,7 +878,7 @@ page.answerSaveOffer = async function(tab, args = [], sender) {
 
     if (answer === 'never') {
         page.dropSubmitted(tab.id);
-        await page.addNeverSite(submitted.url);
+        await neverSites.add(submitted.url);
         return { state: 'done', written: 'none' };
     }
 
@@ -1020,7 +1020,7 @@ page.undoLogin = async function(tab, [ uuid ] = [], sender) {
 page.neverSaveHere = async function(tab, _args, sender) {
     const url = pageUrlOf(tab, sender);
     if (url) {
-        await page.addNeverSite(url);
+        await neverSites.add(url);
     }
 };
 
@@ -1070,42 +1070,6 @@ page.fillTotp = async function(tab, args = [], sender) {
         page.keepContinuation(tab, code, [ FillPart.TOTP ]);
     }
     return withReach(code);
-};
-
-// The sites where the person chose Never for this site, each with when, kept in the extension and listed on its settings page.
-page.getNeverSites = async function() {
-    const { neverSave = [] } = await browser.storage.local.get({ neverSave: [] });
-    // Entries kept before the list held registrable domains name a full host, which this moves to its domain.
-    const sites = [];
-    for (const entry of neverSave) {
-        const site = registrableDomain(entry.site);
-        if (!sites.some(kept => kept.site === site)) {
-            sites.push({ ...entry, site: site });
-        }
-    }
-
-    if (sites.some((entry, i) => entry.site !== neverSave[i]?.site) || sites.length !== neverSave.length) {
-        await browser.storage.local.set({ neverSave: sites });
-    }
-    return sites;
-};
-
-page.isNeverSite = async function(url) {
-    const site = registrableDomain(hostOf(url));
-    return (await page.getNeverSites()).some(entry => entry.site === site);
-};
-
-page.addNeverSite = async function(url) {
-    const site = registrableDomain(hostOf(url));
-    const neverSave = (await page.getNeverSites()).filter(entry => entry.site !== site);
-    neverSave.push({ site: site, added: Date.now() });
-    await browser.storage.local.set({ neverSave: neverSave });
-};
-
-page.removeNeverSite = async function(tab, args = []) {
-    const [ site ] = args;
-    await browser.storage.local.set({ neverSave: (await page.getNeverSites()).filter(entry => entry.site !== site) });
-    return true;
 };
 
 // Suffixes under which each name is a site of its own: country codes' second levels such as co.uk, shared hosts,

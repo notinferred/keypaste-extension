@@ -9,12 +9,13 @@ const ASKED = [ { id: 'Chrome on laptop', created: 1 } ];
  * The whole background over a keypaste that speaks the sealed protocol. window.ask sends a message as a sender would, window.seen
  * holds each request keypaste got, window.hold names an action it answers only at window.release(), window.mute one it never answers, window.slowness how many ms an answer takes, and storage writes land late, in order.
  */
-const startBackground = async (page: Page, { locked = false, paired = true, toolbar = false } = {}) => {
+const startBackground = async (page: Page, { locked = false, paired = true, toolbar = false, kept = {}, menuFails = false }: { locked?: boolean, paired?: boolean, toolbar?: boolean, kept?: object, menuFails?: boolean } = {}) => {
     await page.route('https://background.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Background</title>' }));
     await page.goto('https://background.test/');
     await page.addScriptTag({ path: 'src/common/global.js' });
-    await page.evaluate(({ paired, locked }) => {
+    await page.evaluate(({ paired, locked, kept, menuFails }) => {
         const stored: Record<string, any> = paired ? { keyRing: { h1: { id: 'Chrome on laptop', key: 'OLD-KEY', hash: 'h1', created: 1, lastUsed: 2 } } } : {};
+        Object.assign(stored, kept);
         const listeners: Record<string, any> = {};
         const event = (name: string) => ({ addListener: (listener: unknown) => (listeners[name] = listener) });
         Object.assign(window, { stored, locked, listeners, seen: [], hold: '', failWrites: false, tr: (key: string) => key, logError: () => {}, debugLogMessage: () => {},
@@ -82,7 +83,7 @@ const startBackground = async (page: Page, { locked = false, paired = true, tool
                 onActivated: event('activated'), onCreated: event('created'), onRemoved: event('removed'), onUpdated: event('updated') },
             webNavigation: { onCommitted: event('committed') },
             commands: { onCommand: event('command') },
-            contextMenus: { onClicked: event('clicked'), removeAll: async () => {}, create: async () => {} },
+            contextMenus: { onClicked: event('clicked'), removeAll: async () => { if (menuFails) { throw new Error('No menu'); } }, create: async () => {} },
         } });
         window.ask = (action: string, sender: object, args?: unknown[]) => listeners.message({ action, args }, structuredClone(sender));
         window.until = async (holds: () => boolean) => {
@@ -90,7 +91,7 @@ const startBackground = async (page: Page, { locked = false, paired = true, tool
                 await new Promise(resolve => setTimeout(resolve, 5));
             }
         };
-    }, { paired, locked });
+    }, { paired, locked, kept, menuFails });
     if (toolbar) {
         // The real toolbar: window.icons holds each icon it was given, window.toolbar each tab's now and window.counts its text.
         await page.evaluate(() => {
@@ -108,11 +109,16 @@ const startBackground = async (page: Page, { locked = false, paired = true, tool
             window.stored.toolbarInk = 'dark';
         });
     }
-    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', ...(toolbar ? [ 'browserAction.js' ] : []), 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js', 'init.js' ]) {
+    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', ...(toolbar ? [ 'browserAction.js' ] : []), 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'never-sites.js', 'event.js', 'init.js' ]) {
         await page.addScriptTag({ path: `src/background/${script}` });
     }
     await page.waitForFunction((locked) => keepass.serverPublicKey && (locked ? window.seen.length > 0 : keepass.databaseHash) && !keepassClient.isWaiting(), locked);
 };
+
+test('Never-save choices of an earlier version are upgraded though a later step of the start fails', async ({ page }) => {
+    await startBackground(page, { kept: { neverSave: [ { site: 'old.test', added: 1 } ] }, menuFails: true });
+    expect(await page.evaluate(() => window.stored.neverSave)).toEqual([ { site: 'old.test', added: 1, url: 'https://old.test' } ]);
+});
 
 // The names of the pairings held once every connection and write has settled.
 const held = async (page: Page) => {

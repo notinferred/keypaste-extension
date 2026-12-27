@@ -41,6 +41,7 @@ const kpActions = {
     KEEP_DRAFT: 'keep-draft',
     DISCARD_DRAFT: 'discard-draft',
     UNDO_LOGIN: 'undo-login',
+    NEVER_SITES: 'never-sites',
     DATABASE_LOCKED: 'database-locked',
     DATABASE_UNLOCKED: 'database-unlocked'
 };
@@ -606,6 +607,7 @@ keepass.testAssociation = async function(tab, args = []) {
         } else {
             keepass.isEncryptionKeyUnrecognized = false;
             keepass.clearErrorMessage(tab);
+            neverSites.follow(response.neverSites);
         }
 
         return keepass.isAssociated();
@@ -859,7 +861,7 @@ keepass.unpair = async function(tab, { id, created } = {}) {
         .catch(err => logError(`unpair failed to reconnect: ${err}`));
 
     try {
-        await browser.storage.local.set({ 'keyRing': {} });
+        await browser.storage.local.set({ 'keyRing': {}, 'keypasteNeverSave': null });
     } catch (err) {
         // A pairing made since the write began stands in its place.
         if (Object.keys(keepass.keyRing).length === 0) {
@@ -938,6 +940,7 @@ keepass.reconnect = async function(tab = null, connectionTimeout = KEY_EXCHANGE_
     const keyExchange = keepass.keyExchange = (async () => {
         await keepassClient.replaceNative();
         keepass.features = [];
+        neverSites.forgetSession();
         keepass.generateNewKeyPair();
         return keepass.changePublicKeys(tab, !!connectionTimeout, connectionTimeout);
     })().catch(() => false);
@@ -1091,6 +1094,7 @@ keepass.updateDatabase = async function({ locked } = {}) {
     keepass.associated.value = false;
     keepass.associated.hash = null;
     keepass.features = [];
+    neverSites.forgetSession();
     page.clearAllLogins({ locked });
 
     await keepass.testAssociation(null, [ true ]);

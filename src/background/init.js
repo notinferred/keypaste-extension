@@ -89,6 +89,8 @@ const initContextMenuItems = async function() {
 };
 
 const initialized = (async () => {
+    // On its own, so nothing that fails below leaves it undone.
+    await neverSites.upgrade().catch(err => logError(`Never-save list not upgraded: ${err}`));
     try {
         await keepass.migrateKeyRing();
         await page.initBrowser();

@@ -164,10 +164,11 @@ const Feature = Object.freeze({
     SAVES: 'saves',
     EMAIL: 'email',
     CODES: 'codes',
+    NEVER_SITES: 'never-sites',
 });
 
 // What an older keypaste goes without, and the extension with it, with no word to the person.
-const QUIET_FEATURES = [ Feature.SAVES, Feature.EMAIL, Feature.CODES ];
+const QUIET_FEATURES = [ Feature.SAVES, Feature.EMAIL, Feature.CODES, Feature.NEVER_SITES ];
 
 // The parts of a login one fill can release; the one-time code comes from get-totp, never with the username and password.
 const FillPart = Object.freeze({

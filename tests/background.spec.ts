@@ -30,7 +30,7 @@ test.beforeEach(async ({ page }) => {
             },
         });
     });
-    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'event.js' ]) {
+    for (const script of [ 'nacl.min.js', 'nacl-util.min.js', 'client.js', 'keepass.js', 'tabs.js', 'page.js', 'never-sites.js', 'event.js' ]) {
         await page.addScriptTag({ path: `src/background/${script}` });
     }
 });
@@ -105,9 +105,9 @@ test('Not now drops the login unsaved, and Never for this site keeps the site in
         const notNow = await page.answerSaveOffer(TAB, [ (await offerOnce()).id, 'not-now' ]);
         await page.answerSaveOffer(TAB, [ (await offerOnce()).id, 'never' ]);
         const remembered = await page.rememberSubmittedLogin(TAB, [ { username: 'dana', password: 'typed-2', kind: 'new' } ], SENDER);
-        const never = await page.getNeverSites();
-        await page.removeNeverSite(TAB, [ 'example.com' ]);
-        return { notNow, written, remembered, never: never.map(entry => entry.site), after: await page.getNeverSites() };
+        const never = (await neverSites.list()).sites;
+        await neverSites.remove(TAB, [ 'example.com' ]);
+        return { notNow, written, remembered, never: never.map(entry => entry.site), after: (await neverSites.list()).sites };
     }, { TAB, SENDER });
 
     expect(result.notNow).toEqual({ state: 'done', written: 'none' });
@@ -514,7 +514,8 @@ test('Never for this site keeps the registrable domain, so its subdomains are no
         const other = { id: 8, url: 'https://login.example.com/' };
         const remembered = await page.rememberSubmittedLogin(other, [ { username: 'dana', password: 'typed-1', kind: 'new' } ], { url: other.url, frameId: 0 });
         stored.neverSave = [ { site: 'www.shop.co.uk', added: 1 }, { site: 'alice.github.io', added: 2 } ];
-        return { remembered, sites: (await page.getNeverSites()).map(entry => entry.site) };
+        await neverSites.upgrade();
+        return { remembered, sites: (await neverSites.list()).sites.map(entry => entry.site) };
     }, { TAB, SENDER });
     expect(result.remembered).toBe(false);
     expect(result.sites).toEqual([ 'shop.co.uk', 'alice.github.io' ]);
@@ -1295,12 +1296,12 @@ test('A page is told the pairing\'s name and times and never its key', async ({ 
     expect(pairing).toEqual({ id: 'Chrome', created: 1, lastUsed: 2 });
 });
 
-test('Unpair forgets the pairing, what is held under it and nothing else, and only when the extension\'s own page asks', async ({ page }) => {
+test('Unpair forgets the pairing, what is held under it and keypaste\'s never-save list, and nothing else, and only when the extension\'s own page asks', async ({ page }) => {
     await startBackground(page);
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
         const keyRing = { hash: { id: 'Chrome', key: 'identification-key', hash: 'hash', created: 1, lastUsed: 2 } };
-        const neverSave = [ { site: 'example.com', added: 3 } ];
-        Object.assign(window.stored, { keyRing, neverSave });
+        const neverSave = [ { site: 'example.com', added: 3, url: 'https://example.com' } ];
+        Object.assign(window.stored, { keyRing, neverSave, keypasteNeverSave: { fingerprint: '0123456789abcdef', sites: [ 'shop.example' ] } });
         keepass.keyRing = keyRing;
         keepass.databaseHash = 'hash';
         keepass.associated = { value: true, hash: 'hash' };
@@ -1319,7 +1320,8 @@ test('Unpair forgets the pairing, what is held under it and nothing else, and on
     }, { TAB, SENDER });
     expect(result).toMatchObject({ refused: true, kept: true, done: true, heldBefore: 1, held: 0, keyRing: {}, associated: false, reconnected: 1 });
     expect(result.stored.keyRing).toEqual({});
-    expect(result.stored.neverSave).toEqual([ { site: 'example.com', added: 3 } ]);
+    expect(result.stored.neverSave).toEqual([ { site: 'example.com', added: 3, url: 'https://example.com' } ]);
+    expect(result.stored.keypasteNeverSave).toBeNull();
 });
 
 test('The setup page\'s status reaches for keypaste again only once no connection is left to answer', async ({ page }) => {
@@ -1589,7 +1591,7 @@ for (const answer of [ 'not-now', 'never' ]) {
             window.unlocked = true;
             window.unlockNow();
             const { state } = await saving;
-            return { answered: answered.state, state, written, never: (await page.getNeverSites()).map(({ site }) => site) };
+            return { answered: answered.state, state, written, never: (await neverSites.list()).sites.map(({ site }) => site) };
         }, { TAB, SENDER, answer });
         expect(result).toEqual({ answered: 'done', state: 'refused', written: [], never: answer === 'never' ? [ 'example.com' ] : [] });
     });
@@ -1658,9 +1660,9 @@ for (const no of [ 'not-now', 'never' ]) {
     test(`The answer ${no} drops a login offered before keypaste locked, while its save, update or choice waits for the unlock`, async ({ page }) => {
         const dropped = { said: 'done', state: 'refused', written: [], held: false };
         expect(await pressLocked(page, { kind: 'new', answer: 'save', no })).toMatchObject({ offered: 'save', ...dropped });
-        await page.evaluate(() => page.removeNeverSite({}, [ 'example.com' ]));
+        await page.evaluate(() => neverSites.remove({}, [ 'example.com' ]));
         expect(await pressLocked(page, { kind: 'change', held: [ 'dana' ], answer: 'update', no })).toMatchObject({ offered: 'update', ...dropped });
-        await page.evaluate(() => page.removeNeverSite({}, [ 'example.com' ]));
+        await page.evaluate(() => neverSites.remove({}, [ 'example.com' ]));
         expect(await pressLocked(page, { kind: 'change', held: [ 'dana', 'sam' ], answer: 'choose', no })).toMatchObject({ offered: 'choose', ...dropped });
     });
 }

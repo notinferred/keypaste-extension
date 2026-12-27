@@ -57,6 +57,22 @@ test('A site that swaps its form for the signed-in page in place is a clear sign
     expect(await written(r)).toEqual(SAVED);
 });
 
+test('A sign-in on a site of keypaste\'s never-save list is neither saved nor asked about, and is asked about when keypaste cannot read the list', async ({ context }) => {
+    for (const [ answer, asks ] of [ [ { state: 'done', written: 'none', uuid: '', vault: '' }, false ], [ { state: 'refused' }, true ] ] as const) {
+        const r = await begin(context, FORM);
+        await r.bg.evaluate(answer => { keepass.writeLogin = async (_tab, args) => (window.written.push(args), answer); }, answer);
+        await send(r);
+        await expect.poll(() => written(r), { timeout: 15000 }).toEqual(SAVED);
+        if (asks) {
+            await says(r, 'barSaveTitle');
+        } else {
+            await expect.poll(() => r.held()).toBe(false);
+            await r.tab.waitForTimeout(500);
+            await expect(bar(r)).toHaveCount(0);
+        }
+    }
+});
+
 // What each site shows for a wrong password, by the page the form leads to.
 const REJECTIONS = {
     'the form again': `<p>Wrong password</p>${FORM}`,
@@ -211,7 +227,7 @@ test('After Undo the notice says the login is removed, and Never save on this si
     await r.answer(message('barUndo'));
     await says(r, 'barRemoved');
     await r.answer(message('barNever'));
-    await expect.poll(() => r.bg.evaluate(async () => (await page.getNeverSites()).map(entry => entry.site))).toEqual([ 'site.test' ]);
+    await expect.poll(() => r.bg.evaluate(async () => (await neverSites.list()).sites.map(entry => entry.site))).toEqual([ 'site.test' ]);
     await r.open(`${HOME}/`);
     await send(r);
     await r.tab.waitForTimeout(3500);
