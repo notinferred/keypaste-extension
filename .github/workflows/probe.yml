@@ -1,0 +1,39 @@
+name: probe
+on:
+  push:
+    branches: ['probe/**']
+permissions:
+  contents: read
+jobs:
+  press:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: quiet, mode: '', workers: 1, times: 120 }
+          - { name: busy 1, mode: '', workers: 6, times: 300 }
+          - { name: busy 2, mode: '', workers: 6, times: 300 }
+          - { name: forced, mode: force, workers: 1, times: 30 }
+          - { name: forced again, mode: force-again, workers: 1, times: 30 }
+          - { name: busy again, mode: again, workers: 6, times: 300 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps firefox
+      - env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set +e
+          perl -e 'alarm 660; exec @ARGV' npx playwright test tests/fields.spec.ts -g 'A login picked after its form came to send elsewhere' --project=firefox --retries=0 --workers=${{ matrix.workers }} --repeat-each=${{ matrix.times }} > out.txt 2>&1
+          echo "took $(grep -c 'PRESS took' out.txt) lost $(grep -c 'PRESS LOST' out.txt)"
+          grep 'PRESS LOST' out.txt | head -40
+          echo 'some that took:'; grep 'PRESS took' out.txt | head -5; tail -4 out.txt

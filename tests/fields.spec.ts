@@ -1570,8 +1570,18 @@ for (const [ what, body, id, act ] of [ [ 'login', SIGN_IN, 'username', 'fill_lo
         await settle(page);
         await page.evaluate(action => (document.forms[0].action = action), COLLECTOR);
         await settle(page);
-        await page.keyboard.press('Enter');
-        await expect.poll(() => listOpened(page)).toBe(2);
+        const mode = process.env.MODE ?? '';
+        if (mode.includes('force')) {
+            await page.evaluate(() => void setTimeout(() => { const end = performance.now() + 400; while (performance.now() < end); }, 0));
+        }
+        if (mode.includes('again')) {
+            await pressOnceSeen(page, () => page.keyboard.press('Enter'));
+        } else {
+            await page.keyboard.press('Enter');
+        }
+        const opened = await expect.poll(() => listOpened(page)).toBe(2).then(() => true, () => false);
+        console.log(`PRESS ${opened ? 'took' : 'LOST'} ${JSON.stringify(await page.evaluate(() => ({ judged: window.judged, focus: document.activeElement?.id, ready: !!document.querySelector('[data-keypaste-ready]') })))}`);
+        expect(opened).toBe(true);
         expect((await sentWith(page, 'list_logins'))[1][0]).toBe(COLLECTOR);
         expect(await sentWith(page, act)).toEqual([]);
         await settle(page);
