@@ -35,6 +35,42 @@ test.beforeEach(async ({ page }) => {
     }
 });
 
+// Goes to each tab in turn over a clearing time short enough to wait out, and gives the tabs whose page was told to clear.
+const clearedAfter = (page: Page, visits: { id: number, status: string, answersAfter?: number }[]) => page.evaluate(async (visits) => {
+    const cleared: number[] = [];
+    page.settings = { clearCredentialsTimeout: 0.1 };
+    const status = new Map(visits.map(({ id, status }) => [ id, status ]));
+    let after = 0;
+    browser.tabs.get = async (id) => {
+        const info = { id, status: status.get(id) };
+        await new Promise(resolve => setTimeout(resolve, after));
+        return info;
+    };
+    browser.tabs.sendMessage = (id, { action }) => (action === 'clear_credentials' && cleared.push(id), Promise.resolve());
+    for (const { id, status: now, answersAfter = 0 } of visits) {
+        await tabs.createTabEntry(id);
+        status.set(id, now);
+        after = answersAfter;
+        const done = tabs.onActivated({ tabId: id });
+        if (!answersAfter) {
+            await done;
+        }
+    }
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return cleared;
+}, visits);
+
+test('A tab left for another is cleared, and one the person is back on is not, whether or not its page has loaded', async ({ page }) => {
+    const [ away, back, loading ] = [ { id: 2, status: 'complete' }, { id: 1, status: 'complete' }, { id: 1, status: 'loading' } ];
+    expect(await clearedAfter(page, [ back, away ])).toEqual([ 1 ]);
+    expect(await clearedAfter(page, [ back, away, back ])).toEqual([ 2 ]);
+    expect(await clearedAfter(page, [ back, away, loading ])).toEqual([ 2 ]);
+    // Leaving the same tab twice leaves no earlier clearing behind.
+    expect(await clearedAfter(page, [ back, away, back, away, back ])).toEqual([ 2 ]);
+    // The browser's word of a tab the person has already left again changes nothing.
+    expect(await clearedAfter(page, [ back, { ...away, status: 'loading', answersAfter: 50 }, back ])).toEqual([ 2 ]);
+});
+
 // What the bar offers for a login sent as kind, over the names keypaste lists for the site.
 // Each in a tab of its own, as the extension's lookups are limited per tab and site.
 let tabIds = 100;
