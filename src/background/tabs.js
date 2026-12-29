@@ -96,6 +96,9 @@ tabs.initOpenedTabs = async function() {
  * @param {object} activeInfo
  */
 tabs.onActivated = async function(activeInfo) {
+    // Before the browser is asked anything, whose answers can come late or out of order, and whether or not the page has loaded: a
+    // clearing begun as the person left this tab would close the list they open on coming back.
+    tabs.leaveFor(activeInfo.tabId);
     try {
         const info = await browser.tabs.get(activeInfo.tabId);
         if (info && info.id) {
@@ -105,7 +108,6 @@ tabs.onActivated = async function(activeInfo) {
                 }
                 tabs.switchTab(info);
             }
-            tabs.currentTabId = info.id;
         }
     } catch (err) {
         logError(err.message);
@@ -119,7 +121,7 @@ tabs.onActivated = async function(activeInfo) {
  */
 tabs.onCreated = async function(tab) {
     if (tab?.id > 0 && tab?.selected) {
-        tabs.currentTabId = tab.id;
+        tabs.leaveFor(tab.id);
 
         if (!tabs.getTabFromId(tab.id)) {
             await tabs.createTabEntry(tab.id);
@@ -167,15 +169,13 @@ tabs.onUpdated = async function(tabId, changeInfo, tab) {
     }
 };
 
-// Activates current tab, and triggers credential clearing to background tabs
-tabs.switchTab = function(tab) {
-    // Stop clear timeout for this tab if set
-    tabs.clearTimeout(tab.id);
+// Keeps the logins of the tab the person goes to, and clears those of the one they leave after a while.
+tabs.leaveFor = function(tabId) {
+    tabs.clearTimeout(tabId);
 
-    // Clear logins after timeout for the previous tab.
-    // Id is stored in tabs.currentTabId which is still pointing to the previous tab (updated later).
-    if (tabs?.currentTabId > 0 && tabs?.currentTabId !== tab?.id) {
+    if (tabs.currentTabId > 0 && tabs.currentTabId !== tabId) {
         const backgroundTabId = tabs.currentTabId;
+        tabs.clearTimeout(backgroundTabId);
         tabs.timeoutList.set(
             backgroundTabId,
             setTimeout(() => {
@@ -185,6 +185,11 @@ tabs.switchTab = function(tab) {
         );
     }
 
+    tabs.currentTabId = tabId;
+};
+
+// Shows the current tab's state, and tells its page the person is on it
+tabs.switchTab = function(tab) {
     browserAction.showDefault(tab);
     if (tab?.id) {
         browser.tabs.sendMessage(tab.id, { action: 'activated_tab' }).catch((e) => {
