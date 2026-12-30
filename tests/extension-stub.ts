@@ -1,4 +1,4 @@
-import { Locator, Page } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 
@@ -154,7 +154,10 @@ export const GENERATOR = { open_generator: { state: 'open', window: 'w1' }, ask_
 // Opens it from a click in the field, which only offers the button.
 export const openGenerator = async (page: Page, field: Locator) => {
     await field.click();
-    await pressOnceSeen(page, () => page.getByRole('button', { name: message('generatorOpen') }).click());
+    const open = page.getByRole('button', { name: message('generatorOpen') });
+    // A notice beside it can be ready first, and a press before the popup itself has been seen counts for nothing.
+    await expect.poll(() => open.evaluate(button => (button.getRootNode() as ShadowRoot).host?.hasAttribute('data-keypaste-ready') ?? false)).toBe(true);
+    await pressOnceSeen(page, () => open.click());
 };
 
 // The person applies a password in keypaste's window.
