@@ -44,4 +44,4 @@ const drawSvg = function(className, viewBox, paths) {
 const createIcon = (name) => drawSvg('kp-icon', '0 0 24 24', ICON_PATHS[name]);
 
 // keypaste's symbol, filled in the text's colour by the stylesheet's .kp-symbol.
-const createSymbol = () => drawSvg('kp-symbol', '0 0 64 64', SYMBOL_PATHS);
+const createSymbol = () => drawSvg('kp-symbol', '7.33 6.33 49.34 49.34', SYMBOL_PATHS);

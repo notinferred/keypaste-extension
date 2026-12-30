@@ -67,4 +67,7 @@ browser.runtime.onMessage.addListener((message, sender) => {
     }
 });
 
-document.querySelector('.brand').prepend(createSymbol());
+// Beside the name the symbol is the logo, which keeps its clear space.
+const logo = createSymbol();
+logo.setAttribute('viewBox', '0 0 64 64');
+document.querySelector('.brand').prepend(logo);
