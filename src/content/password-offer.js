@@ -17,6 +17,12 @@ class PasswordOffer extends Autocomplete {
         this.label = tr('generatorTitle');
     }
 
+    // One width and one left edge whatever it says, the field's own, or enough for a button beside its words.
+    widthsFor(rect) {
+        const width = Math.max(rect.width, this.minWidth);
+        return { least: width, most: width - 2 };
+    }
+
     async open(field, { direct = false, chosen = false } = {}) {
         // Before what this opening starts with, since showing a list closes the one that is open.
         this.closeList();
@@ -125,10 +131,10 @@ class PasswordOffer extends Autocomplete {
     statusRow(state) {
         const again = { button: tr('loginListTryAgain'), act: 'make' };
         return {
-            offer: { icon: 'wand-2', text: tr('generatorTitle'), button: tr('generatorOpen'), act: 'make', ready: true },
+            offer: { icon: 'dice', text: tr('generatorTitle'), button: tr('generatorOpen'), act: 'make', ready: true },
             readable: { icon: 'alert-triangle', text: tr('generatorReadable'), button: tr('generatorOpen'), act: 'make' },
-            asking: { icon: 'wand-2', text: tr('generatorAsking') },
-            open: { icon: 'wand-2', text: tr('generatorIsOpen'), button: tr('generatorClose'), act: 'close' },
+            asking: { icon: 'dice', text: tr('generatorAsking') },
+            open: { icon: 'dice', text: tr('generatorIsOpen'), button: tr('generatorClose'), act: 'close' },
             outdated: { icon: 'alert-triangle', text: tr('generatorOutdated'), button: tr('loginListOpenKeypaste'), act: 'open' },
             locked: { icon: 'lock', text: tr('loginListKeypasteLocked'), button: tr('loginListUnlock'), act: 'unlock' },
             unlocking: { icon: 'lock', text: tr('unlockingInKeypaste') },

@@ -202,21 +202,21 @@ test('Of the two icons in a field that could be either, each does its one job, a
     const entry = { name: 'Site', login: 'dana', uuid: '0123456789abcdef0123456789abcdef', vault: '' };
     await loadSite(page, ACCOUNT(), { ...GENERATOR, list_logins: { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [], entries: [ entry, { ...entry, login: 'sam', uuid: 'f' } ] } });
     const icon = (pair: string) => page.locator(`.kpxc-username-icon[pair="${pair}"]`);
-    const [ field, symbol, wand ] = await Promise.all([ page.locator('#lone'), icon('symbol'), icon('wand') ].map(async drawn => (await drawn.boundingBox())!));
-    expect(symbol.x + symbol.width).toBeLessThan(wand.x);
-    expect(wand.x + wand.width).toBeLessThan(field.x + field.width);
+    const [ field, symbol, dice ] = await Promise.all([ page.locator('#lone'), icon('symbol'), icon('dice') ].map(async drawn => (await drawn.boundingBox())!));
+    expect(symbol.x + symbol.width).toBeLessThan(dice.x);
+    expect(dice.x + dice.width).toBeLessThan(field.x + field.width);
 
     const list = page.locator('.kpxcAutocomplete-container--visible').getByRole('listbox');
     await icon('symbol').click();
     await expect(list.getByRole('option')).toHaveCount(2);
-    await icon('wand').click();
+    await icon('dice').click();
     await expect(page.locator(POPUP)).toContainText(message('generatorIsOpen'));
     await page.keyboard.press('Escape');
     await page.locator('#lone').click({ position: { x: 20, y: 10 } });
     await expect(list.getByRole('option')).toHaveCount(2);
     await expect(page.locator(POPUP)).not.toContainText(message('generatorIsOpen'));
 
-    await icon('wand').click();
+    await icon('dice').click();
     await applyInKeypaste(page, 'made-in-keypaste');
     await expect(page.locator('#lone')).not.toHaveValue('');
     await expect.poll(() => sentWith(page, 'keep_draft')).toHaveLength(1);
@@ -225,5 +225,5 @@ test('Of the two icons in a field that could be either, each does its one job, a
 test('A field with room for one icon keeps keypaste\'s symbol alone', async ({ page }) => {
     await loadSite(page, ACCOUNT().replaceAll('width:240px', 'width:80px'));
     await expect(page.locator('.kpxc-username-icon[pair="symbol"]')).toBeVisible();
-    await expect(page.locator('.kpxc-username-icon[pair="wand"]')).toBeHidden();
+    await expect(page.locator('.kpxc-username-icon[pair="dice"]')).toBeHidden();
 });

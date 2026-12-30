@@ -182,3 +182,20 @@ test('A vault that locks while the window is open says so, and Unlock opens it a
     await expect(popup(page)).toContainText(message('unlockingInKeypaste'));
     expect((await sentWith(page, 'open_generator')).at(-1)).toEqual([ RULES, { unlock: true } ]);
 });
+
+for (const width of [ 160, 240, 420 ]) {
+    test(`The popup keeps one width and one left edge whatever it says, lined up with a field ${width} pixels wide`, async ({ page }) => {
+        await loadSite(page, SIGN_UP.replaceAll('width:240px', `width:${width}px;box-sizing:border-box`), GENERATOR);
+        await page.locator('#password').click();
+        await expect(popup(page).getByRole('button', { name: message('generatorOpen') })).toBeVisible();
+        const field = (await page.locator('#password').boundingBox())!;
+        const place = async () => (({ x, width }) => ({ x, width }))((await popup(page).boundingBox())!);
+        const lined = { x: field.x, width: Math.max(width, 260) };
+        await expect.poll(place).toEqual(lined);
+        for (const state of [ 'open', 'outdated', 'locked', 'unpaired', 'refused', 'readable', 'not-taken' ]) {
+            await page.evaluate(state => kpxcPasswordOffer.show({ state }), state);
+            await expect.poll(place, state).toEqual(lined);
+            expect(await popup(page).evaluate(popup => [ ...popup.querySelectorAll('span, button, div') ].every(part => part.getBoundingClientRect().right <= popup.getBoundingClientRect().right)), state).toBe(true);
+        }
+    });
+}

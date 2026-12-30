@@ -295,7 +295,7 @@ keepass.openGenerator = async function(tab, args = []) {
             await keepass.testAssociation(tab, [ true ]);
         }
 
-        // What a locked keypaste offers is not known, and an older one refuses these settings rather than make a password.
+        // What a locked keypaste offers is not known. Its host asks an app from before the window for nothing, and a host from before it refuses these settings.
         const messageData = { url: url, settings: 'window' };
         for (const name of [ 'passwordrules', 'minlength', 'maxlength', 'pattern' ]) {
             if (rules[name]) {

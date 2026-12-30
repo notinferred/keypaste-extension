@@ -632,7 +632,7 @@
         "message": "Choose a password in keypaste's window"
     },
     "generatorOutdated": {
-        "message": "Update the keypaste app to make passwords here"
+        "message": "Update the keypaste app first"
     },
     "generatorNoField": {
         "message": "This page takes no password here. Make it in keypaste."

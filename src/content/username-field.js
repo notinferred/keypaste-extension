@@ -127,7 +127,7 @@ UsernameFieldIcon.prototype.createIcon = function(field) {
             'size': size,
             'popover': 'manual',
             ...(this.beside ? { 'beside': 'true' } : {}),
-            ...(this.pair ? { 'pair': this.iconType === kpxcIcons.iconTypes.DEFAULT ? 'symbol' : 'wand' } : {})
+            ...(this.pair ? { 'pair': this.iconType === kpxcIcons.iconTypes.DEFAULT ? 'symbol' : 'dice' } : {})
         });
 
     icon.append(this.iconType === kpxcIcons.iconTypes.DEFAULT ? createSymbol() : createIcon(ICON_KINDS[this.iconType]));
@@ -287,7 +287,7 @@ const isBesideField = function(field, iconType) {
 // The library's icon for what a new-password or code field offers; a login field has keypaste's own symbol. A login's
 // and a new password's are drawn whether or not keypaste has anything for the site, since an icon that came only with a login would tell the page
 // that there is one. A code's is not drawn where no login has a code, which a page can notice.
-const ICON_KINDS = { 1: 'wand-2', 2: 'one-time-code' };
+const ICON_KINDS = { 1: 'dice', 2: 'one-time-code' };
 
 const ICON_TEXTS = {
     [DatabaseState.UNLOCKED]: [ 'usernameFieldText', 'newPasswordFieldText', 'codeFieldText' ],

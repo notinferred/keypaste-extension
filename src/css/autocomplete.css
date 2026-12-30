@@ -301,6 +301,11 @@
     padding: 0 6px 0 10px;
 }
 
+/* With no title over it, the first line keeps the room below it above it too. */
+.kpxcAutocomplete-site:empty + .kpxcAutocomplete-items > .kpxcAutocomplete-status {
+    margin-top: 6px;
+}
+
 .kpxcAutocomplete-status__label {
     flex: 1;
     min-width: 0;

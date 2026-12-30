@@ -934,14 +934,14 @@ test('Each kind of field carries its own mark, named by what it offers: a login,
     expect(await icons()).toEqual({
         username: [ 'symbol', 'button', message('usernameFieldText') ],
         code: [ 'one-time-code', 'button', message('codeFieldText') ],
-        new: [ 'wand-2', 'button', message('newPasswordFieldText') ],
+        new: [ 'dice', 'button', message('newPasswordFieldText') ],
     });
 
     await page.evaluate(() => kpxcUsernameIcons.switchIcon(DatabaseState.LOCKED));
     expect(await icons()).toEqual({
         username: [ 'symbol', 'button', message('usernameLockedFieldText') ],
         code: [ 'one-time-code', 'button', message('codeLockedFieldText') ],
-        new: [ 'wand-2', 'button', message('newPasswordLockedFieldText') ],
+        new: [ 'dice', 'button', message('newPasswordLockedFieldText') ],
     });
 });
 
