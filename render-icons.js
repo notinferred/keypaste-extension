@@ -21,8 +21,9 @@ const TILE_SIZES = [ 16, 32, 48, 96, 128 ];
 // The Web Store's 128 px icon is 96 px of artwork in 16 px of transparent padding.
 const STORE_SIZE = 128;
 const STORE_ARTWORK = 96 / 128;
-// The symbol's own clear space inside the tile.
-const SYMBOL_ON_TILE = 0.86;
+// An icon takes its space from where it sits, so the symbol's clear space is left out: it fills the toolbar's canvas, and
+// is this much of a tile's width.
+const SYMBOL_ON_TILE = 0.9;
 
 const BADGE = { cx: 47, cy: 47, r: 15, gap: 18.5, ink: '#03060C' };
 
@@ -114,8 +115,8 @@ const colorAt = function(x, y, { ink, tile, state }) {
         return !insideCircle(x, y, BADGE.r) ? null : state.glyph.some(shape => insideContours(x, y, [ shape ])) ? BADGE.ink : state.fill;
     }
 
-    const scale = tile ? SYMBOL_ON_TILE : 1;
-    if (insideContours(32 + (x - 32) / scale, 32 + (y - 32) / scale, symbol)) {
+    const scale = (tile ? SYMBOL_ON_TILE : 1) * 64 / mark.width;
+    if (insideContours(mark.cx + (x - 32) / scale, mark.cy + (y - 32) / scale, symbol)) {
         return ink;
     }
 
@@ -199,6 +200,11 @@ const pathsOf = (file) => [ ...fs.readFileSync(file, 'utf8').matchAll(/<path [^>
 const iris = pathsOf(path.join(SOURCES, 'keypaste-brand', 'iris.svg'));
 const symbol = iris.flatMap(contours);
 
+// The symbol's own box, and the square around it that its in-page drawings show.
+const [ xs, ys ] = [ 0, 1 ].map((axis) => symbol.flat().map((point) => point[axis]));
+const mark = { width: Math.max(...xs) - Math.min(...xs), cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2 };
+const markViewBox = [ mark.cx - mark.width / 2, mark.cy - mark.width / 2, mark.width, mark.width ].map((value) => +value.toFixed(2)).join(' ');
+
 fs.rmSync(ICONS, { recursive: true, force: true });
 fs.mkdirSync(ICONS, { recursive: true });
 for (const size of TILE_SIZES) {
@@ -245,5 +251,5 @@ const drawSvg = function(className, viewBox, paths) {
 const createIcon = (name) => drawSvg('kp-icon', '0 0 24 24', ICON_PATHS[name]);
 
 // keypaste's symbol, filled in the text's colour by the stylesheet's .kp-symbol.
-const createSymbol = () => drawSvg('kp-symbol', '0 0 64 64', SYMBOL_PATHS);
+const createSymbol = () => drawSvg('kp-symbol', '${markViewBox}', SYMBOL_PATHS);
 `);
