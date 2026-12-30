@@ -25,8 +25,7 @@ test('A keypaste that gives no answer in five seconds is said not to answer, and
     await page.clock.runFor(200);
     await expect(popup(page)).toContainText(message('loginListNotAnswering'));
     await answer(page, 'list_logins', LOGINS);
-    await page.clock.runFor(1000);
-    await page.getByRole('button', { name: message('loginListTryAgain') }).click();
+    await press(page, message('loginListTryAgain'));
     await expect(popup(page).getByRole('option')).toHaveCount(1);
 });
 
@@ -47,7 +46,7 @@ test('While the person is asked to unlock, the list waits and shows the logins a
 test('A pick and a password keypaste does not answer are said too', async ({ page }) => {
     await slow(page, SIGN_IN, { list_logins: LOGINS, fill_login: 'pending' });
     await page.locator('#user').click();
-    await page.clock.runFor(700);
+    await settle(page);
     await page.keyboard.press('Enter');
     await afterAnswers(page).catch(() => {});
     await page.clock.runFor(5100);
@@ -55,7 +54,7 @@ test('A pick and a password keypaste does not answer are said too', async ({ pag
 
     await loadSite(page, SIGN_UP, { open_generator: 'pending' });
     await page.locator('#new').click();
-    await page.clock.runFor(700);
+    await settle(page);
     await page.keyboard.press('Enter');
     await page.clock.runFor(5100);
     await expect(popup(page)).toContainText(message('loginListNotAnswering'));
