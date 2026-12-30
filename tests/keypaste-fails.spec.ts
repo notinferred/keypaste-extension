@@ -54,7 +54,7 @@ test('A pick and a password keypaste does not answer are said too', async ({ pag
 
     await loadSite(page, SIGN_UP, { open_generator: 'pending' });
     await page.locator('#new').click();
-    await page.clock.runFor(700);
+    await settle(page);
     await page.keyboard.press('Enter');
     await page.clock.runFor(5100);
     await expect(popup(page)).toContainText(message('loginListNotAnswering'));
