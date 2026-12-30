@@ -11,9 +11,9 @@ const PAGE = `<form onsubmit="event.preventDefault()"><input id="username" autoc
         window.addEventListener(type, e => window.heard.push(type + ' ' + (e.key ?? e.data ?? '')), true);
     }
 </script>`;
-const UNLOCK = [ 'list_logins', 'generate_password', 'unlock_keypaste', 'await_unlock', 'answer_save_offer' ];
+const UNLOCK = [ 'list_logins', 'open_generator', 'unlock_keypaste', 'await_unlock', 'answer_save_offer' ];
 // The person's own acts, the answer and the time end the hold; what a page can bring about by itself does not.
-const waiting = { list_logins: { state: 'locked', entries: [], lockedVaults: [] }, generate_password: { state: 'locked' } };
+const waiting = { list_logins: { state: 'locked', entries: [], lockedVaults: [] }, open_generator: { state: 'locked' } };
 
 // The page with a locked keypaste, whose answer to the person's press on Unlock comes only by answerUnlock or failUnlock.
 const site = async (page: Page, answers: Record<string, unknown> = {}) => {
@@ -21,7 +21,7 @@ const site = async (page: Page, answers: Record<string, unknown> = {}) => {
     await page.evaluate(unlocking => {
         const send = browser.runtime.sendMessage;
         browser.runtime.sendMessage = m => {
-            const isPress = unlocking.includes(m.action) && (![ 'list_logins', 'generate_password' ].includes(m.action) || m.args.at(-1)?.unlock);
+            const isPress = unlocking.includes(m.action) && (![ 'list_logins', 'open_generator' ].includes(m.action) || m.args.at(-1)?.unlock);
             return isPress ? new Promise((resolve, reject) => Object.assign(window, { pressed: m.action, answerUnlock: resolve, failUnlock: () => reject(new Error('gone')) })) : send(m);
         };
     }, UNLOCK);
@@ -367,7 +367,7 @@ test('Unlock in the password popup holds the keys too', async ({ page }) => {
     await page.evaluate(async () => {
         password.setAttribute('autocomplete', 'new-password');
         password.focus();
-        await kpxcPasswordOffer.open(password);
+        await kpxcPasswordOffer.open(password, { direct: true });
     });
     await settle(page);
     await button(page).click();

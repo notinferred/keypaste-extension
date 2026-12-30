@@ -683,13 +683,13 @@ test('A request that may unlock names the pairing and asks to unlock, and the po
         keepass.testAssociation = async () => true;
         keepass.ask = async (action, tab, data, triggerUnlock) => {
             asked.push({ action, data, triggerUnlock, waits: keepass.unlockWaits });
-            return { message: { password: 'generated-1', generated: 'history-1' } };
+            return { message: { window: 'w1' } };
         };
-        const answer = await keepass.generatePassword(TAB, [ TAB.url, { passwordrules: 'minlength: 20;', minlength: 12, ignored: 'x' }, undefined, { unlock: true } ]);
+        const answer = await keepass.openGenerator(TAB, [ TAB.url, { passwordrules: 'minlength: 20;', minlength: 12, ignored: 'x' }, { unlock: true } ]);
         return { answer, asked, waits: keepass.unlockWaits, heard: broadcast.filter(m => m.action === 'unlock_wait_changed').map(m => m.waiting) };
     }, { TAB });
 
-    expect(result.answer).toEqual({ state: 'done', password: 'generated-1', generated: 'history-1' });
+    expect(result.answer).toEqual({ state: 'open', window: 'w1' });
     const { version } = result.asked[0].data;
     expect(result.asked).toEqual([ {
         // A check first, so a relay that still holds the pairing it proved before the lock lets it go.
@@ -698,7 +698,7 @@ test('A request that may unlock names the pairing and asks to unlock, and the po
         waits: 1,
     }, {
         action: 'generate-password',
-        data: { url: TAB.url, passwordrules: 'minlength: 20;', minlength: '12', action: 'generate-password', id: 'Chrome on MacBook Pro', key: 'identification-key' },
+        data: { url: TAB.url, settings: 'window', passwordrules: 'minlength: 20;', minlength: '12', action: 'generate-password', id: 'Chrome on MacBook Pro', key: 'identification-key' },
         triggerUnlock: true,
         waits: 1,
     } ]);
@@ -1523,48 +1523,47 @@ test('The setup page\'s status reaches for keypaste again only once no connectio
     expect(reconnects).toEqual([ 0, 1 ]);
 });
 
-// keypaste's answers to generate-password, each from what was sent, with the features it announces once it is unlocked.
-const generating = (page: Page, { locked = false, features = [ 'generator' ], refusesSettings = false, gives = {} }) =>
-    page.evaluate(async ({ TAB, SENDER, locked, features, refusesSettings, gives }) => {
+// What asking for the generator comes to on a keypaste with these features, known only once it is unlocked, and what it was sent.
+const opening = (page: Page, { locked = false, features = [ 'generator-window' ], os = 'mac' } = {}) =>
+    page.evaluate(async ({ TAB, SENDER, locked, features, os }) => {
         const asked = [];
         keepass.isDatabaseClosed = locked;
         keepass.features = locked ? [] : features;
+        keepass.isAssociated = () => true;
+        browser.runtime.getPlatformInfo = async () => ({ os });
+        keepassClient.replaceNative = async () => void asked.push('new connection');
+        keepass.changePublicKeys = async () => true;
+        keepass.testAssociation = async () => (keepass.features = features, asked.push('check'), true);
         keepass.askUnlocking = async (_action, _tab, message) => {
             asked.push(message);
             keepass.isDatabaseClosed = false;
             keepass.features = features;
-            return refusesSettings && message.settings ? { errorCode: '6' } : { message: { password: 'made-up-1', generated: 'g', ...gives } };
+            return features.includes('generator-window') ? { message: { window: 'w1' } } : { errorCode: '6' };
         };
-        const answer = await page.generatePassword(TAB, [ {}, 'password length=20 lower', { unlock: locked } ], SENDER);
-        return { asked, answer };
-    }, { TAB, SENDER, locked, features, refusesSettings, gives });
+        return { answer: await page.openGenerator(TAB, [ {}, { unlock: locked } ], SENDER), asked };
+    }, { TAB, SENDER, locked, features, os });
 
-test('The person\'s settings go only to a keypaste that follows them, or to a locked one, whose answer says whether it did', async ({ page }) => {
-    const plain = { url: TAB.url };
-    const chosen = { ...plain, settings: 'password length=20 lower' };
-    const held = { bits: '94', limits: 'max=16 lower' };
-    const adjustable = { state: 'done', password: 'made-up-1', generated: 'g', adjustable: true, bits: 94, limits: 'max=16 lower' };
-    const kept = { state: 'done', password: 'made-up-1', generated: 'g' };
-    expect(await generating(page, { gives: held })).toEqual({ asked: [ chosen ], answer: adjustable });
-    expect(await generating(page, { features: [ 'fill' ] })).toEqual({ asked: [ plain ], answer: kept });
-    expect(await generating(page, { locked: true, gives: held })).toEqual({ asked: [ chosen ], answer: adjustable });
-    // An older relay leaves the settings out, and a newer one refuses them for an older keypaste, which is then asked without them.
-    expect(await generating(page, { locked: true, features: [ 'fill' ] })).toEqual({ asked: [ chosen ], answer: kept });
-    expect(await generating(page, { locked: true, features: [ 'fill' ], refusesSettings: true })).toEqual({ asked: [ chosen, plain ], answer: kept });
-    expect((await generating(page, { refusesSettings: true })).answer).toEqual({ state: 'refused' });
+test('Only a keypaste that opens its window is asked for one, and an older one is said to need an update and makes no password', async ({ page }) => {
+    const opens = { url: TAB.url, settings: 'window' };
+    expect(await opening(page)).toEqual({ answer: { state: 'open', window: 'w1' }, asked: [ opens ] });
+    expect(await opening(page, { features: [ 'fill', 'generator' ] })).toEqual({ answer: { state: 'outdated' }, asked: [] });
+    // Known only once it is unlocked, and by then it has refused the settings it doesn't know.
+    expect(await opening(page, { locked: true, features: [ 'fill', 'generator' ] })).toEqual({ answer: { state: 'outdated' }, asked: [ opens ] });
+    // Windows lets keypaste's window have the keyboard only through a host the browser has just started.
+    expect(await opening(page, { os: 'win' })).toEqual({ answer: { state: 'open', window: 'w1' }, asked: [ 'new connection', 'check', opens ] });
 });
 
 test('A page is told whether keypaste is locked, not running or not answering, and a password unlocks none unasked', async ({ page }) => {
     const told = await page.evaluate(async ({ TAB, SENDER }) => {
         const asked = [];
         const states = [];
-        keepass.features = [ 'generator' ];
+        keepass.features = [ 'generator-window' ];
         keepass.testAssociation = async () => false;
         keepass.askUnlocking = async (action) => (asked.push(action), { errorCode: '1' });
         for (const [ running, available, port ] of [ [ true, true, {} ], [ false, true, {} ], [ true, false, {} ], [ true, false, null ] ]) {
             Object.assign(keepass, { isDatabaseClosed: true, isKeypasteRunning: running, isKeypasteAvailable: available, isConnected: available });
             keepassClient.nativePort = port;
-            states.push([ (await page.listLogins(TAB, [ '', {} ], SENDER)).state, (await page.generatePassword(TAB, [ {}, 'password length=20' ], SENDER)).state ]);
+            states.push([ (await page.listLogins(TAB, [ '', {} ], SENDER)).state, (await page.openGenerator(TAB, [ {} ], SENDER)).state ]);
         }
         return { asked, states };
     }, { TAB, SENDER });
@@ -1572,23 +1571,25 @@ test('A page is told whether keypaste is locked, not running or not answering, a
     expect(told.asked).toEqual([]);
 });
 
-test('A password applied or copied is named to keypaste by its id alone, and a keypaste that locked since is not asked to unlock for it', async ({ page }) => {
+test('A page asks about its window by the id alone and gets a password only once keypaste gives one, and another site\'s frame gets none', async ({ page }) => {
     const result = await page.evaluate(async ({ TAB, SENDER }) => {
         const asked = [];
-        keepass.isDatabaseClosed = false;
-        keepass.askUnlocking = async (action, _tab, message) => (asked.push([ action, message ]), { message: { password: '', generated: 'history-1' } });
-        const used = await page.useGenerated(TAB, [ 'held-1' ], SENDER);
-        const framed = await page.useGenerated(TAB, [ 'held-1' ], { url: 'https://other.example/', frameId: 3 });
-        keepass.isDatabaseClosed = true;
-        const locked = await page.useGenerated(TAB, [ 'held-1' ], SENDER);
-        return { asked, used, framed, locked };
+        const answers = [ { message: { window: 'w1' } }, { message: { password: 'made-1', generated: 'h1' } }, { errorCode: '6' }, { errorCode: '1' } ];
+        window.setTimeout = act => queueMicrotask(act);
+        keepass.ask = async (_action, _tab, message, triggerUnlock) => (asked.push([ message, triggerUnlock ]), answers.shift());
+        const states = [];
+        for (let i = 0; i < 4; i++) {
+            states.push(await page.askGenerator(TAB, [ 'w1' ], SENDER));
+        }
+        const framed = await page.askGenerator(TAB, [ 'w1' ], { url: 'https://other.example/', frameId: 3 });
+        answers.push({ message: { window: '' } });
+        await page.leaveGenerator(TAB, [ 'w1' ], SENDER);
+        return { states, framed, asked };
     }, { TAB, SENDER });
-    expect(result).toEqual({
-        asked: [ [ 'generate-password', { url: TAB.url, used: 'held-1' } ] ],
-        used: { state: 'done', generated: 'history-1' },
-        framed: { state: 'frame' },
-        locked: { state: 'locked' },
-    });
+    const ask = { action: 'generate-password', url: TAB.url, window: 'w1' };
+    expect(result.states).toEqual([ { state: 'open' }, { state: 'done', password: 'made-1', generated: 'h1' }, { state: 'closed' }, { state: 'locked' } ]);
+    expect(result.framed).toEqual({ state: 'closed' });
+    expect(result.asked).toEqual([ ...Array(4).fill([ ask, false ]), [ { ...ask, left: 'true' }, false ] ]);
 });
 
 test('A site counts as given a new password on that page and the next, on its own origin, once one was applied or sent, not saved from the menu', async ({ page }) => {

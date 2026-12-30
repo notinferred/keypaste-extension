@@ -1166,15 +1166,19 @@ const writeActs = async function(app, tab, ports, items, name, atOnce, nothingLi
     const unoffered = (await tab.state()).ready;
     await tab.clickAt(fieldPoint(await rectOf('password')));
     await readyAfter(tab, name, unoffered);
-    // The waiting message can settle too. Watch through the generator's answer window (keypaste.js), then wait for any redraw.
+    const askedFor = app.next(/^generator /);
+    await tab.press('Enter');
+    const windowFor = await askedFor;
+    if (windowFor !== `generator browser=${runsFirefoxAddOn(name) ? 'Firefox' : name === 'edge' ? 'Edge' : 'Chrome'} site=${new URL(draftSite).host}`) {
+        throw new Error(`${name}: keypaste's generator opened for "${windowFor}", not for ${draftSite}`);
+    }
     await pause(QUIET_MS);
-    await readyAfter(tab, name, unoffered);
     if (await valueOf('password') || await valueOf('confirm') || browserRecords(since).some(({ args }) => [ 'generate', 'draft', 'save' ].includes(args.field))) {
-        throw new Error(`${name}: keypaste filled or kept the preview before Apply`);
+        throw new Error(`${name}: keypaste filled or kept a password before Apply`);
     }
     since = auditText().length;
-    await tab.press('Enter');
-    await recorded(name, since, 'generate', 'answered', `generated a password from keypaste's default, kept in the generator history, on ${draftSite}`);
+    await app.act('apply', /^applied$/);
+    await recorded(name, since, 'generate', 'prompt', `the person applied it in keypaste's generator, on ${draftSite}`);
     const generated = await until(async () => {
         const [ password, confirm ] = [ await valueOf('password'), await valueOf('confirm') ];
         return password && password === confirm && password.length >= 12 ? password : undefined;

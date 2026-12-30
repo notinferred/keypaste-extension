@@ -1,6 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import palette from '../styles/palette.js';
-import { CONTENT_SCRIPTS, afterAnswers, iconSettled, loadSite, message, sentWith, settle, settleAfter, showing } from './extension-stub';
+import { CONTENT_SCRIPTS, GENERATOR, afterAnswers, applyInKeypaste, iconSettled, loadSite, message, sentWith, settle, settleAfter, showing } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const LOGIN = `<input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}>`;
@@ -628,11 +628,12 @@ test('Escape closes the list and leaves the dialog around it open', async ({ pag
 });
 
 test('A generated password can be used in a modal dialog', async ({ page }) => {
-    await loadSite(page, inDialog(`<input id="new" type="password" autocomplete="new-password" ${FIELD}>`), { ...FILLS, generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g' } });
+    await loadSite(page, inDialog(`<input id="new" type="password" autocomplete="new-password" ${FIELD}>`), { ...FILLS, ...GENERATOR });
     await openDialog(page);
     await page.locator('#new').click();
     await ready(page);
-    await page.getByText(message('generatorApply'), { exact: true }).click();
+    await page.getByRole('button', { name: message('generatorOpen') }).click();
+    await applyInKeypaste(page, 'made-up-by-keypaste');
     await expect.poll(() => fieldValue(page, 'new')).toBe('made-up-by-keypaste');
 });
 

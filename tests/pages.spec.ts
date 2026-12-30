@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { CONTENT_SCRIPTS, loadSite, message, sentWith, stubExtension } from './extension-stub';
 
-const FEATURES = [ 'fill', 'continued', 'frames', 'generator', 'saves' ];
+const FEATURES = [ 'fill', 'continued', 'frames', 'generator-window', 'saves' ];
 const STATUS = (status = {}) => ({
     keypasteAvailable: true, keypasteRunning: true, configured: true, associated: true, databaseClosed: false, encryptionKeyUnrecognized: false,
     error: undefined, iframeDetected: false, paired: true, features: FEATURES, ...status,

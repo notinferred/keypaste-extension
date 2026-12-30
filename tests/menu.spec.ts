@@ -1,16 +1,14 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, loadSite, message, sentWith, settle, settleAfter, showing } from './extension-stub';
+import { applyInKeypaste, GENERATOR, loadSite, message, sentWith, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const LOGIN = { name: 'Site', login: 'dana', uuid: '0123456789abcdef0123456789abcdef', vault: '' };
 const ANSWERS = {
-    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'generator' ] },
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'generator-window' ] },
     list_logins: { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [], entries: [ LOGIN ] },
     fill_login: { ...LOGIN, password: 's3cret' },
     fill_totp: { state: 'done', totp: '482913' },
-    generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g', adjustable: true, bits: 119, limits: '' },
-    use_generated: { state: 'done', generated: 'kept' },
-    keep_draft: { state: 'done', written: 'drafted' },
+    ...GENERATOR,
 };
 
 // A choice in the browser's menu, which the browser sends to the frame and not to the field it was opened on.
@@ -76,7 +74,8 @@ test('Fill one-time code fills the code picked into the field that was right-cli
 test('Make a password fills any password field at once, and no field of its form with it', async ({ page }) => {
     await loadSite(page, `<form><input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}></form>`, ANSWERS);
     await choose(page, '#pass', 'make-password');
-    await press(page, `${message('generatorApply')}, ${message('generatorFillsOne')}`);
+    await expect(popup(page)).toContainText(message('generatorIsOpen'));
+    await applyInKeypaste(page, 'made-up-by-keypaste');
     await expect(page.locator('#pass')).toHaveValue('made-up-by-keypaste');
     await expect(page.locator('#user')).toHaveValue('');
 });
@@ -85,33 +84,26 @@ test('Make a password in a field that shows what is typed asks first, and a fiel
     await loadSite(page, `<input id="field" ${FIELD}><input id="pass" type="password" ${FIELD}>`, ANSWERS);
     await choose(page, '#field', 'make-password');
     await expect(popup(page)).toContainText(message('generatorReadable'));
-    expect(await sentWith(page, 'generate_password')).toEqual([]);
-    await settle(page);
-    const asked = await showing(page);
-    await press(page, message('contextMenuMakePassword'));
-    await settleAfter(page, asked);
-    await press(page, `${message('generatorApply')}, ${message('generatorFillsOne')}`);
+    expect(await sentWith(page, 'open_generator')).toEqual([]);
+    await press(page, message('generatorOpen'));
+    await applyInKeypaste(page, 'made-up-by-keypaste');
     await expect(page.locator('#field')).toHaveValue('made-up-by-keypaste');
 
+    await page.evaluate(() => { window.answers.ask_generator = { state: 'open' }; });
     await choose(page, '#pass', 'make-password');
-    await expect(page.locator('[data-part="apply"]')).toBeVisible();
+    await expect(popup(page)).toContainText(message('generatorIsOpen'));
     await page.evaluate(() => ((document.getElementById('pass') as HTMLInputElement).type = 'text'));
-    await press(page, `${message('generatorApply')}, ${message('generatorFillsOne')}`);
-    await afterAnswers(page);
+    await expect.poll(() => sentWith(page, 'leave_generator')).toHaveLength(1);
+    await applyInKeypaste(page, 'made-up-by-keypaste');
     await expect(page.locator('#pass')).toHaveValue('');
 });
 
-test('Make a password where nothing can be filled gives it to copy instead', async ({ page, browserName }) => {
-    test.skip(browserName === 'firefox', 'The test driver gives Firefox no clipboard permission');
-    await page.context().grantPermissions([ 'clipboard-read', 'clipboard-write' ]);
+test('Make a password where nothing can be filled opens no window for the page, and offers keypaste', async ({ page }) => {
     await loadSite(page, '<textarea id="note"></textarea>', ANSWERS);
     await choose(page, '#note', 'make-password');
-    await expect(page.locator('[data-part="copy"]')).toHaveText(message('generatorCopyShort'));
-    await expect(page.locator('[data-part="apply"]')).toHaveCount(0);
-    await press(page, message('generatorCopy'));
-    await expect(popup(page)).toContainText(message('generatorCopied'));
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('made-up-by-keypaste');
-    await expect(page.locator('#note')).toHaveValue('');
+    await expect(popup(page)).toContainText(message('generatorNoField'));
+    await expect(popup(page).getByRole('button')).toHaveText([ message('loginListOpenKeypaste') ]);
+    expect(await sentWith(page, 'open_generator')).toEqual([]);
 });
 
 test('Save this login is asked of the field that was right-clicked, in the page\'s own shadow root too', async ({ page }) => {

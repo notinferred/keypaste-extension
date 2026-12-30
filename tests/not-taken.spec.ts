@@ -1,18 +1,17 @@
 import { test, expect, Page } from '@playwright/test';
-import { iconSettled, loadSite, message, sentWith, settle, wordsIn } from './extension-stub';
+import { GENERATOR, iconSettled, loadSite, message, openGenerator, sentWith, settle, wordsIn } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const SIGN_IN = `<form onsubmit="return false"><input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}><button>Sign in</button></form><input id="search" ${FIELD}>`;
 const SIGN_UP = `<form onsubmit="return false"><input id="email" type="email" ${FIELD}><input id="new" type="password" autocomplete="new-password" ${FIELD}><input id="confirm" type="password" autocomplete="new-password" ${FIELD}></form>`;
 const LOGIN = { name: 'Site', login: 'dana@site.test', uuid: '0123456789abcdef0123456789abcdef', vault: '' };
 const ANSWERS = {
-    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'generator', 'saves' ] },
+    get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'generator-window', 'saves' ] },
     list_logins: { state: 'unlocked', site: 'site.test', warning: '', lockedVaults: [], entries: [ LOGIN ] },
     fill_login: { ...LOGIN, password: 's3cret' },
     fill_totp: { state: 'done', totp: '482913' },
-    generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g', adjustable: true, bits: 119, limits: '' },
-    use_generated: { state: 'done', generated: 'kept' },
-    keep_draft: { state: 'done', written: 'drafted' },
+    ...GENERATOR,
+    ask_generator: { state: 'done', password: 'made-up-by-keypaste', generated: 'kept' },
     open_keypaste: { state: 'done' },
 };
 const POPUP = '.kpxcAutocomplete-container--visible';
@@ -220,15 +219,12 @@ test('A one-time code the site cleared is said, and Try again fills it', async (
     await expect(page.locator('#code')).toHaveValue('482913');
 });
 
-const APPLY = `${message('generatorApply')}, ${message('generatorFillsBoth')}`;
-
 test('A password the site cleared is said without being shown, keeps no draft and offers no save', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox', 'The test driver gives Firefox no clipboard permission');
     await page.context().grantPermissions([ 'clipboard-read', 'clipboard-write' ]);
     await loadSite(page, SIGN_UP, ANSWERS);
     await clears(page, 'new');
-    await page.locator('#new').click();
-    await press(page, APPLY);
+    await openGenerator(page, page.locator('#new'));
     const popup = page.locator(POPUP);
     await expect(popup).toContainText(message('generatorNotTaken'));
     expect(await popup.innerHTML()).not.toContain('made-up-by-keypaste');
@@ -236,7 +232,6 @@ test('A password the site cleared is said without being shown, keeps no draft an
     await press(page, message('generatorCopyPassword'));
     await expect(popup).toContainText(message('generatorCopied'));
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('made-up-by-keypaste');
-    expect(await sentWith(page, 'use_generated')).toEqual([ [ 'g' ] ]);
     await page.locator('#confirm').press('Enter');
     await looked(page);
     expect(await sentWith(page, 'remember_submitted_login')).toEqual([]);
@@ -247,8 +242,7 @@ test('Where the page has no clipboard, Open keypaste closes the password popup, 
     await loadSite(page, SIGN_UP, { ...ANSWERS, open_keypaste: { state: 'refused', reason: MARKUP } });
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
     await clears(page, 'new');
-    await page.locator('#new').click();
-    await press(page, APPLY);
+    await openGenerator(page, page.locator('#new'));
     const popup = page.locator(POPUP);
     await press(page, message('loginListOpenKeypaste'));
     // The one line that says where the password is stays.
@@ -273,13 +267,12 @@ test('Try again puts the same password in, and only then is its draft kept', asy
         const field = document.getElementById('new') as HTMLInputElement;
         field.addEventListener('change', () => setTimeout(() => (field.value = ''), 50), { once: true });
     });
-    await page.locator('#new').click();
-    await press(page, APPLY);
+    await openGenerator(page, page.locator('#new'));
     await expect(page.locator(POPUP)).toContainText(message('generatorNotTaken'));
     await press(page, message('loginListTryAgain'));
     await expect(page.locator('#new')).toHaveValue('made-up-by-keypaste');
     await expect.poll(() => sentWith(page, 'keep_draft')).toEqual([ [ '', 'kept' ] ]);
-    expect(await sentWith(page, 'generate_password')).toHaveLength(1);
+    expect(await sentWith(page, 'open_generator')).toHaveLength(1);
 });
 
 for (const [ when, fade ] of [

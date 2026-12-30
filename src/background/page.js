@@ -469,26 +469,35 @@ page.countPage = function(tabId) {
     }
 };
 
-// A new password the person asked for in a page's new-password field, made to the field's rules and what the person chose.
-page.generatePassword = async function(tab, args = [], sender) {
+// How long keypaste is left between two questions of whether the person has applied a password. It takes a page that asks nothing for five
+// seconds to have gone.
+const GENERATOR_LOOK_MS = 400;
+
+// Has keypaste open its generator window for a page's new-password field, held to the field's rules, at the person's press.
+page.openGenerator = async function(tab, args = [], sender) {
     const url = pageUrlOf(tab, sender);
     if (!url) {
         return { state: 'frame' };
     }
 
-    const [ rules, settings, options ] = args;
-    return withReach(await keepass.generatePassword(tab, [ url, rules, settings, options ]));
+    const [ rules, options ] = args;
+    return withReach(await keepass.openGenerator(tab, [ url, rules, options ]));
 };
 
-// The person applied or copied a password keypaste holds for the page, so keypaste keeps it before it goes anywhere.
-page.useGenerated = async function(tab, args = [], sender) {
+// What the person applied in that window: open while nothing yet, done with the password, or closed. The wait is here, since a browser
+// holds back the timers of a page it no longer shows.
+page.askGenerator = async function(tab, args = [], sender) {
+    const [ generator ] = args;
+    await new Promise(resolve => setTimeout(resolve, GENERATOR_LOOK_MS));
     const url = pageUrlOf(tab, sender);
-    if (!url) {
-        return { state: 'frame' };
-    }
+    return url ? await keepass.askGenerator(tab, [ url, generator ]) : { state: 'closed' };
+};
 
-    const [ generated ] = args;
-    return await keepass.useGenerated(tab, [ url, generated ]);
+// The page waits for the window no more.
+page.leaveGenerator = async function(tab, args = [], sender) {
+    const [ generator ] = args;
+    const url = pageUrlOf(tab, sender);
+    return url ? await keepass.askGenerator(tab, [ url, generator, true ]) : { state: 'closed' };
 };
 
 // The generated password was filled in the page, so keypaste keeps a draft login with it until the person saves or cancels.
