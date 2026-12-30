@@ -4,7 +4,7 @@ const items = document.querySelectorAll('[data-i18n]');
 for (const item of items) {
     let key = item.getAttribute('data-i18n');
     if (key) {
-        let attr = '';
+        let attr;
         [ attr, key ] = trAttribute(key);
 
         const placeholder = item.getAttribute('data-i18n-placeholder');
