@@ -160,7 +160,7 @@ const Feature = Object.freeze({
     FILL: 'fill',
     CONTINUED: 'continued',
     FRAMES: 'frames',
-    GENERATOR: 'generator',
+    GENERATOR_WINDOW: 'generator-window',
     SAVES: 'saves',
     EMAIL: 'email',
     CODES: 'codes',

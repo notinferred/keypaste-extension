@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { loadSite, sentWith, settle } from './extension-stub';
+import { GENERATOR, loadSite, sentWith, openGenerator } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const form = (after: string, attributes = '', before = '') => `<form><input id="email" type="email" ${FIELD}>${before}<label for="new">Password</label>
@@ -103,26 +103,22 @@ test('A page can\'t have its words sent, nor ask in words for less than eight le
         [ `${'must a '.repeat(5000)}`, {} ],
         [ '1 '.repeat(5000), {} ],
     ] as const) {
-        await loadSite(page, form(`<p>${words}</p>`), { ...AGAIN, generate_password: 'pending' });
+        await loadSite(page, form(`<p>${words}</p>`), { ...AGAIN, open_generator: 'pending' });
         const started = Date.now();
-        await page.locator('#new').click();
-        await expect.poll(() => sentWith(page, 'generate_password')).toHaveLength(1);
-        expect(Date.now() - started, words.slice(0, 40)).toBeLessThan(1500);
-        expect((await sentWith(page, 'generate_password'))[0][0], words.slice(0, 40)).toEqual(rules);
+        await openGenerator(page, page.locator('#new'));
+        await expect.poll(() => sentWith(page, 'open_generator')).toHaveLength(1);
+        expect(Date.now() - started, words.slice(0, 40)).toBeLessThan(2500);
+        expect((await sentWith(page, 'open_generator'))[0][0], words.slice(0, 40)).toEqual(rules);
     }
 });
 
-const MADE = { state: 'done', password: 'made-up-by-keypaste', generated: 'g', adjustable: true, bits: 71, limits: '' };
-
 test('Before a site was given a new password nothing is read from its words, and after it asks again they are used', async ({ page }) => {
-    await loadSite(page, form('<div id="error">8 to 12 characters, letters and numbers only.</div>'), { generate_password: MADE, use_generated: { state: 'done', generated: 'kept' }, keep_draft: { state: 'done', written: 'drafted' } });
-    await page.locator('#new').click();
-    await settle(page);
-    await page.locator('[data-part="apply"]').click();
+    await loadSite(page, form('<div id="error">8 to 12 characters, letters and numbers only.</div>'), { ...GENERATOR, ask_generator: { state: 'done', password: 'made-up-by-keypaste', generated: 'kept' } });
+    await openGenerator(page, page.locator('#new'));
     await expect(page.locator('#new')).toHaveValue('made-up-by-keypaste');
     await expect.poll(() => sentWith(page, 'new_password_given')).toHaveLength(1);
     await page.evaluate(() => (window.answers.new_password_was_given = true));
     await expect.poll(() => sentWith(page, 'keep_draft')).toHaveLength(1);
-    await page.locator('#new').click();
-    await expect.poll(async () => (await sentWith(page, 'generate_password')).map(([ rules ]) => rules)).toEqual([ {}, { minlength: '8', maxlength: '12', passwordrules: PLAIN } ]);
+    await openGenerator(page, page.locator('#new'));
+    await expect.poll(async () => (await sentWith(page, 'open_generator')).map(([ rules ]) => rules)).toEqual([ {}, { minlength: '8', maxlength: '12', passwordrules: PLAIN } ]);
 });

@@ -13,7 +13,7 @@ kpxcIcons.icons = [];
 // What was asked for last, { field, iconType, chosen }, until the person clicks elsewhere or types, and what they last typed past.
 kpxcIcons.asked = undefined;
 kpxcIcons.typedPast = undefined;
-// What a field's key icon, and a trusted click in the field, offers: the page's logins, a generated password or a one-time code.
+// What a field's key icon, and a trusted click in the field, offers: the page's logins, keypaste's generator or a one-time code.
 kpxcIcons.iconTypes = {
     DEFAULT: 0,
     NEW_PASSWORD: 1,
@@ -173,7 +173,7 @@ kpxcIcons.offerOf = async function(field) {
 };
 
 /**
- * Opens what a field offers: the list of the page's logins, the generated password offer, or the list of logins' codes. Direct, the
+ * Opens what a field offers: the list of the page's logins, the offer of keypaste's generator, or the list of logins' codes. Direct, the
  * person clicked keypaste's own icon or pressed the fill shortcut, which fills with no list where nothing is left to choose: what
  * continues the tab's last fill, such as the password page after the username's or the code page after the password's, or the page's
  * one login. A click in the field itself, which a page can disguise, only opens the list. Reaching, the fill shortcut chose this
@@ -202,7 +202,7 @@ kpxcIcons.activate = async function(field, { iconType, direct = false, reaching 
     }
 
     if (iconType === kpxcIcons.iconTypes.NEW_PASSWORD) {
-        await kpxcPasswordOffer.open(field, { chosen: chosen || !kpxcNewPassword.isNewPasswordField(field) });
+        await kpxcPasswordOffer.open(field, { direct, chosen: chosen || !kpxcNewPassword.isNewPasswordField(field) });
     } else if (iconType === kpxcIcons.iconTypes.ONE_TIME_CODE) {
         await kpxcCodeAutocomplete.open(field, { chosen });
     } else {
@@ -363,11 +363,11 @@ kpxcIcons.setIconPosition = function(icon, field, rtl = false) {
     // As far in from the field's edge as from its top, and past whatever the site has put there.
     const edge = Math.min(offset, ICON_INSET) + kpxcIcons.siteIconInset(field, rtl) / zoom;
     const fits = (inset) => inset + size <= field.offsetWidth / 2;
-    // Of a pair, the symbol stands in from the wand, or takes its place where the field has room for one.
+    // Of a pair, the symbol stands in from the dice, or takes its place where the field has room for one.
     const beyond = edge + size + ICON_GAP;
     const pair = icon.getAttribute('pair');
     const inset = pair === 'symbol' && fits(beyond) ? beyond : edge;
-    icon.style.visibility = fits(pair === 'wand' ? beyond : inset) ? 'visible' : 'hidden';
+    icon.style.visibility = fits(pair === 'dice' ? beyond : inset) ? 'visible' : 'hidden';
     icon.style.left = rtl
         ? Pixels(left + scrollLeft + inset)
         : Pixels(left + scrollLeft + field.offsetWidth - size - inset);

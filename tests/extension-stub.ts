@@ -1,4 +1,4 @@
-import { Locator, Page } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 
@@ -51,7 +51,12 @@ export const stubExtension = async (page: Page, answers: Record<string, unknown>
                     sendMessage: (m: { action: string, args?: unknown[] }) => {
                         sent.push(m.action);
                         sentMessages.push(JSON.parse(JSON.stringify(m)));
-                        const answer = (globalThis as unknown as { answers: Record<string, unknown> }).answers[m.action];
+                        const answers = () => (globalThis as unknown as { answers: Record<string, unknown> }).answers[m.action];
+                        // The background waits before it asks keypaste again.
+                        if (m.action === 'ask_generator') {
+                            return new Promise(resolve => setTimeout(() => resolve(answers()), 20));
+                        }
+                        const answer = answers();
                         return answer === 'pending' ? new Promise(() => {}) : Promise.resolve(answer);
                     },
                     openOptionsPage: () => Promise.resolve(),
@@ -142,6 +147,22 @@ export const loadSite = async (page: Page, body: string, answers: Record<string,
     await page.addScriptTag({ path: 'src/content/keypaste.js' });
     await page.waitForFunction('typeof kpxcForm !== "undefined" && kpxcForm.watching === true');
 };
+
+// keypaste's generator, open in its own window for the page, with nothing applied yet.
+export const GENERATOR = { open_generator: { state: 'open', window: 'w1' }, ask_generator: { state: 'open' }, keep_draft: { state: 'done', written: 'drafted' } };
+
+// Opens it from a click in the field, which only offers the button.
+export const openGenerator = async (page: Page, field: Locator) => {
+    await field.click();
+    const open = page.getByRole('button', { name: message('generatorOpen') });
+    // A notice beside it can be ready first, and a press before the popup itself has been seen counts for nothing.
+    await expect.poll(() => open.evaluate(button => (button.getRootNode() as ShadowRoot).host?.hasAttribute('data-keypaste-ready') ?? false)).toBe(true);
+    await pressOnceSeen(page, () => open.click());
+};
+
+// The person applies a password in keypaste's window.
+export const applyInKeypaste = (page: Page, password: string, generated = 'history-1') =>
+    page.evaluate(done => { window.answers.ask_generator = done; }, { state: 'done', password, generated });
 
 // The messages the extension's scripts sent with an action, as their arguments.
 export const sentWith = (page: Page, action: string) =>

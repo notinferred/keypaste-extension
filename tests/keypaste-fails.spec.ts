@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
+import { GENERATOR, afterAnswers, iconSettled, loadSite, message, sentWith, settle } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const SIGN_IN = `<form onsubmit="return false"><input id="user" autocomplete="username" ${FIELD}><input id="pass" type="password" autocomplete="current-password" ${FIELD}></form>`;
@@ -53,8 +53,10 @@ test('A pick and a password keypaste does not answer are said too', async ({ pag
     await page.clock.runFor(5100);
     await expect(popup(page)).toContainText(message('loginListNotAnswering'));
 
-    await loadSite(page, SIGN_UP, { generate_password: 'pending' });
+    await loadSite(page, SIGN_UP, { open_generator: 'pending' });
     await page.locator('#new').click();
+    await page.clock.runFor(700);
+    await page.keyboard.press('Enter');
     await page.clock.runFor(5100);
     await expect(popup(page)).toContainText(message('loginListNotAnswering'));
     await expect(popup(page).getByRole('button', { name: message('loginListTryAgain') })).toBeVisible();
@@ -72,9 +74,12 @@ test('A one-time code keypaste refuses is said in the list, with Try again', asy
 
 test('A closed keypaste that Open keypaste could not open is left to the person, with Try again', async ({ page }) => {
     const closed = { state: 'not-running', site: 'site.test' };
-    for (const [ body, field, action, args ] of [ [ SIGN_IN, '#user', 'list_logins', { askTrust: true, unlock: true } ], [ SIGN_UP, '#new', 'generate_password', { unlock: true } ] ] as const) {
+    for (const [ body, field, action, args ] of [ [ SIGN_IN, '#user', 'list_logins', { askTrust: true, unlock: true } ], [ SIGN_UP, '#new', 'open_generator', { unlock: true } ] ] as const) {
         await loadSite(page, body, { [action]: closed });
         await page.locator(field).click();
+        if (action === 'open_generator') {
+            await press(page, message('generatorOpen'));
+        }
         await expect(popup(page)).toContainText(message('popupNotRunning'));
         await press(page, message('loginListOpenKeypaste'));
         await expect(popup(page)).toContainText(message('loginListNotRunning'));
@@ -94,16 +99,17 @@ test('An unlock the person called off fills nothing and says so, and Try again a
     expect((await sentWith(page, 'list_logins')).map(([ , options ]) => (options as { unlock?: boolean }).unlock ?? false)).toEqual([ false, true, true ]);
 });
 
-test('The password popup on a locked keypaste offers Unlock and Close, and unlocks only when asked', async ({ page }) => {
-    await loadSite(page, SIGN_UP, { generate_password: { state: 'locked' } });
+test('The password popup on a locked keypaste offers Unlock, and unlocks only when asked', async ({ page }) => {
+    await loadSite(page, SIGN_UP, { ...GENERATOR, open_generator: { state: 'locked' } });
     await page.locator('#new').click();
+    await press(page, message('generatorOpen'));
     await expect(popup(page)).toContainText(message('loginListKeypasteLocked'));
-    await expect(popup(page).getByRole('button')).toHaveText([ message('generatorClose'), message('loginListUnlock') ]);
-    expect((await sentWith(page, 'generate_password'))[0]).toHaveLength(2);
-    await answer(page, 'generate_password', { state: 'done', password: 'made-up', generated: 'g', adjustable: true, bits: 90, limits: '' });
+    await expect(popup(page).getByRole('button')).toHaveText([ message('loginListUnlock') ]);
+    expect((await sentWith(page, 'open_generator'))[0]).toHaveLength(1);
+    await answer(page, 'open_generator', GENERATOR.open_generator);
     await press(page, message('loginListUnlock'));
-    await expect(page.locator('[data-part="apply"]')).toBeVisible();
-    expect((await sentWith(page, 'generate_password'))[1][2]).toEqual({ unlock: true });
+    await expect(popup(page)).toContainText(message('generatorIsOpen'));
+    expect((await sentWith(page, 'open_generator'))[1][1]).toEqual({ unlock: true });
 });
 
 test('After the extension was updated under a page, a click on its icon offers to reload the page, and a click in the field does nothing', async ({ page }) => {
@@ -193,7 +199,7 @@ test('A second click on the icon while its fill is under way asks for no other',
 
 test('While one fill waits, another field\'s icon still answers, and the fill it left is called off', async ({ page }) => {
     await loadSite(page, `<form><input id="pass" type="password" autocomplete="current-password" ${FIELD}></form>${SIGN_UP}`,
-        { ...CONTINUES, generate_password: { state: 'done', password: 'made-up', generated: 'g', adjustable: true, bits: 71, limits: '' } });
+        { ...CONTINUES, ...GENERATOR });
     await page.evaluate(() => {
         const send = browser.runtime.sendMessage;
         browser.runtime.sendMessage = (m: { action: string }) => m.action === 'continue_login' ? new Promise(resolve => (window.answerContinued = resolve)) : send(m);
@@ -202,7 +208,7 @@ test('While one fill waits, another field\'s icon still answers, and the fill it
     });
     await page.waitForFunction(() => window.answerContinued);
     await page.locator('.kpxc-username-icon').nth(await page.evaluate(() => kpxcUsernameIcons.icons.findIndex(icon => icon.inputField.id === 'new'))).click();
-    await expect(page.locator('[data-part="apply"]')).toBeVisible();
+    await expect(popup(page)).toContainText(message('generatorTitle'));
     await page.evaluate(last => window.answerContinued(last), LAST);
     await afterAnswers(page);
     await expect(page.locator('#pass')).toHaveValue('');

@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { afterAnswers, clickIconOnceSeen, iconSettled, loadSite, message, pressOnceSeen, sentWith, settle, wordsIn } from './extension-stub';
+import { GENERATOR, afterAnswers, clickIconOnceSeen, iconSettled, loadSite, message, pressOnceSeen, sentWith, settle, wordsIn } from './extension-stub';
 
 const FIELD = 'style="display:block;width:240px;height:28px;margin:8px 0"';
 const BOX = 'style="width:32px;height:40px;margin:0 4px"';
@@ -934,14 +934,14 @@ test('Each kind of field carries its own mark, named by what it offers: a login,
     expect(await icons()).toEqual({
         username: [ 'symbol', 'button', message('usernameFieldText') ],
         code: [ 'one-time-code', 'button', message('codeFieldText') ],
-        new: [ 'wand-2', 'button', message('newPasswordFieldText') ],
+        new: [ 'dice', 'button', message('newPasswordFieldText') ],
     });
 
     await page.evaluate(() => kpxcUsernameIcons.switchIcon(DatabaseState.LOCKED));
     expect(await icons()).toEqual({
         username: [ 'symbol', 'button', message('usernameLockedFieldText') ],
         code: [ 'one-time-code', 'button', message('codeLockedFieldText') ],
-        new: [ 'wand-2', 'button', message('newPasswordLockedFieldText') ],
+        new: [ 'dice', 'button', message('newPasswordLockedFieldText') ],
     });
 });
 
@@ -1414,7 +1414,7 @@ test('The shortcut in a code or new-password field keypaste drew no icon in open
     await expect(openedList(page).locator('.kpxcAutocomplete--chosen .kpxcAutocomplete-item__hint')).toHaveText(message('fillHintCode'));
     await page.keyboard.press('Escape');
     await askByShortcut(page, 'fresh');
-    await expect(openedList(page)).toHaveAttribute('aria-label', message('generatorTitle'));
+    await expect(openedList(page).getByRole('listbox')).toHaveAttribute('aria-label', message('generatorTitle'));
 });
 
 // A tab opened in the background, as the content scripts see it until the person shows it.
@@ -1453,7 +1453,7 @@ for (const [ how, body ] of [
         \`${password('current', 'autocomplete=current-password')}${password('fresh', 'autocomplete=new-password')}${password('again', 'autocomplete=new-password')}\`</script>` ],
 ]) {
     test(`The shortcut in a new-password field gives it no saved password while ${how}`, async ({ page }) => {
-        await loadSite(page, body, { ...CHANGES_FILL, generate_password: { state: 'done', password: 'made-up', generated: 'g' } });
+        await loadSite(page, body, { ...CHANGES_FILL, ...GENERATOR });
         const field = page.locator('#fresh');
         if (await page.locator('#shown').count() > 0) {
             await field.click();
@@ -1635,11 +1635,9 @@ test('Apply fills the new password\'s confirmation and no other field, seen or n
         [ `${fresh}${far}${labelled('second', 'Re-enter webhook secret to change it')}`, 'kept', false ],
         [ `${fresh}${far}${labelled('second', 'Confirm password')}`, '', true ],
     ] as const) {
-        await loadSite(page, body, { generate_password: { state: 'done', password: 'made-up', generated: 'g' }, keep_draft: { state: 'done', written: 'drafted' } });
+        await loadSite(page, body, { ...GENERATOR, ask_generator: { state: 'done', password: 'made-up', generated: 'g' } });
         await page.locator('#second').evaluate((input: HTMLInputElement, value) => (input.value = value), value);
-        await page.evaluate(() => kpxcPasswordOffer.open(document.getElementById('fresh')));
-        await settle(page);
-        await page.keyboard.press('Enter');
+        await page.evaluate(() => kpxcPasswordOffer.open(document.getElementById('fresh'), { direct: true }));
         await expect(page.locator('#fresh')).toHaveValue('made-up');
         await expect.poll(() => sentWith(page, 'keep_draft')).toHaveLength(1);
         expect((await inputValues(page)).second, body).toBe(taken ? 'made-up' : value);
@@ -1793,7 +1791,7 @@ for (const [ how, move ] of Object.entries(MOVES)) {
 for (const [ what, form, field ] of [ [ 'list', SIGN_IN, '#username' ],
     [ 'password offer', `<form onsubmit="event.preventDefault()"><input id="new" type="password" autocomplete="new-password" ${FIELD}></form>`, '#new' ] ]) {
     test(`An open ${what} and the icon go with their field when the page puts something above it`, async ({ page }) => {
-        await loadSite(page, form, { list_logins: LOGINS, generate_password: { state: 'done', password: 'made-up-password-1', bits: '90', generated: 'g1' } });
+        await loadSite(page, form, { list_logins: LOGINS, ...GENERATOR });
         await page.locator(field).click();
         const open = '.kpxcAutocomplete-container--visible';
         await expect(page.locator(open)).toBeVisible();

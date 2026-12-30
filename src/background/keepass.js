@@ -276,60 +276,55 @@ const reasonOf = function(errorCode, error) {
     return words.length > REASON_LENGTH ? `${words.slice(0, REASON_LENGTH - 1).join('')}…` : words.join('');
 };
 
-// A new password for a page's field, made by keypaste to the field's own rules: passwordrules, minlength, maxlength and pattern. One made to
-// the person's settings (feature generator) is adjustable: keypaste only holds it until useGenerated says it is applied or copied. A locked
-// keypaste asks the person to unlock it only with unlock, their press on Unlock.
-keepass.generatePassword = async function(tab, args = []) {
+// Has keypaste open its generator window for a page's field, held to the field's own rules: passwordrules, minlength, maxlength and pattern.
+// Answers with the name keypaste gives that window's wait. A locked keypaste asks the person to unlock it only with unlock, their press on Unlock.
+keepass.openGenerator = async function(tab, args = []) {
     try {
-        const [ url, rules = {}, settings, { unlock = false } = {} ] = args;
+        const [ url, rules = {}, { unlock = false } = {} ] = args;
         // The news of an unlock may not have come.
         if (!unlock && keepass.isDatabaseClosed && !await keepass.testAssociation(tab, [ true, LIST_TIMEOUT_MS ]) && keepass.isDatabaseClosed) {
             return { state: keepass.isKeypasteAvailable ? 'locked' : 'disconnected' };
         }
 
-        const messageData = { url: url };
+        const isOutdated = () => keepass.isAssociated() && !keepass.isDatabaseClosed && !keepass.features.includes(Feature.GENERATOR_WINDOW);
+        if (isOutdated()) {
+            return { state: 'outdated' };
+        }
+
+        if (!keepass.isDatabaseClosed && await keepass.connectForPress(tab, keepass.unlockWaits) === Connection.NEW) {
+            await keepass.testAssociation(tab, [ true ]);
+        }
+
+        // What a locked keypaste offers is not known. Its host asks an app from before the window for nothing, and a host from before it refuses these settings.
+        const messageData = { url: url, settings: 'window' };
         for (const name of [ 'passwordrules', 'minlength', 'maxlength', 'pattern' ]) {
             if (rules[name]) {
                 messageData[name] = String(rules[name]);
             }
         }
 
-        // What a locked keypaste decides is not known until it is unlocked for this request, so the settings go with it, and its answer
-        // says whether it followed them.
-        const decides = () => keepass.features.includes(Feature.GENERATOR);
-        const guessed = !decides() && keepass.isDatabaseClosed;
-        const adjusted = typeof settings === 'string' && (decides() || guessed);
-        let { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, adjusted ? { ...messageData, settings: settings } : messageData, { unlock });
-        if (guessed && adjusted && !message?.password && refusalOf(errorCode) === 'refused' && !decides()) {
-            ({ message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, messageData, { unlock }));
-        }
-
-        if (!message?.password) {
-            return { state: refusalOf(errorCode) };
-        }
-
-        const made = { state: 'done', password: message.password, generated: message.generated ?? '' };
-        return message.bits === undefined ? made : { ...made, adjustable: true, bits: Number(message.bits), limits: message.limits ?? '' };
+        const { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, messageData, { unlock });
+        return message?.window ? { state: 'open', window: message.window } : { state: isOutdated() ? 'outdated' : refusalOf(errorCode) };
     } catch (err) {
-        logError(`generatePassword failed: ${err}`);
+        logError(`openGenerator failed: ${err}`);
         return { state: 'refused' };
     }
 };
 
-// Has keypaste keep a password it holds, and answers with the generator history's id for it. A keypaste that locked since holds none, so
-// it is not asked to unlock.
-keepass.useGenerated = async function(tab, args = []) {
+// What the person applied in the window that waits by this name, or, with left, that the page waits no more.
+keepass.askGenerator = async function(tab, args = []) {
     try {
-        const [ url, generated ] = args;
-        if (keepass.isDatabaseClosed) {
-            return { state: 'locked' };
+        const [ url, generator, left = false ] = args;
+        const { message, errorCode } = await keepass.ask(kpActions.GENERATE_PASSWORD, tab,
+            { action: kpActions.GENERATE_PASSWORD, url: url, window: String(generator), ...(left ? { left: 'true' } : {}) }, false, LIST_TIMEOUT_MS);
+        if (message?.password) {
+            return { state: 'done', password: message.password, generated: message.generated ?? '' };
         }
 
-        const { message, errorCode } = await keepass.askUnlocking(kpActions.GENERATE_PASSWORD, tab, { url: url, used: String(generated) });
-        return message?.generated ? { state: 'done', generated: message.generated } : { state: refusalOf(errorCode) };
+        return { state: message?.window ? 'open' : refusalOf(errorCode) === 'locked' ? 'locked' : 'closed' };
     } catch (err) {
-        logError(`useGenerated failed: ${err}`);
-        return { state: 'refused' };
+        logError(`askGenerator failed: ${err}`);
+        return { state: 'closed' };
     }
 };
 

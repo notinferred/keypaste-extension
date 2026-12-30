@@ -27,7 +27,7 @@ const SURFACES = {
 
 const load = async (page: Page, theme: string) => {
     await loadSite(page, `<style>html, body { background: ${theme === 'dark' ? '#14171C' : '#FFFFFF'}; color-scheme: ${theme} }</style>${LOGIN}`, {
-        list_logins: LOGINS, take_save_offer: OFFER, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'generator', 'saves' ] } });
+        list_logins: LOGINS, take_save_offer: OFFER, get_status: { keypasteAvailable: true, features: [ 'fill', 'continued', 'frames', 'generator-window', 'saves' ] } });
 };
 
 // The contrast of every word, icon and button on a surface with what is painted behind it, and of the surface's border with its own ground.
@@ -119,21 +119,6 @@ const tabRound = async (page: Page, most = 20) => {
     }
     return seen;
 };
-
-test('With forced colours, everything in the password popup is outlined while it has the keyboard', async ({ page }) => {
-    await forced(page);
-    const HELD = { state: 'done', password: 'vT4r-qe9X-mB2k-Lp7wZ', generated: 'held-1', adjustable: true, bits: 119, limits: '' };
-    await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="email" type="email" ${FIELD}><input id="password" type="password" autocomplete="new-password" ${FIELD}></form>`, { generate_password: HELD });
-    await page.locator('#password').click();
-    await page.locator('.kpxcPopup-value').waitFor();
-    await page.keyboard.press('Tab');
-    expect((await tabRound(page)).length).toBeGreaterThanOrEqual(5);
-
-    for (const more of [ 'generatorChange', 'generatorMore' ]) {
-        await page.locator('.kpxcAutocomplete-container--popup').getByText(message(more), { exact: true }).press('Enter');
-        expect((await tabRound(page)).length).toBeGreaterThanOrEqual(7);
-    }
-});
 
 test('With forced colours, each of the save bar\'s buttons has an edge, and an outline while it has the keyboard', async ({ page }) => {
     await forced(page);

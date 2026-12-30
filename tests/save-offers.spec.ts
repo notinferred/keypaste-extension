@@ -1,5 +1,5 @@
 import { test, expect, BrowserContext } from '@playwright/test';
-import { afterAnswers, loadSite, message, sentWith, settle } from './extension-stub';
+import { GENERATOR, afterAnswers, loadSite, message, sentWith, settle, openGenerator } from './extension-stub';
 import { F, Keypaste, signIn, Site, start } from './save-offers-harness';
 
 const SAVE = message('barSave');
@@ -157,14 +157,12 @@ test('A password shown as text when its form is sent is still taken as the passw
     expect(await sentAfter(page, FORM, () => (document.getElementById('pass').type = 'text'))).toEqual(SENT);
 });
 
-test('A generated password taken with Use is sent when its field is scrolled away', async ({ page }) => {
+test('A generated password applied in keypaste is sent when its field is scrolled away', async ({ page }) => {
     await loadSite(page, `<form onsubmit="event.preventDefault()"><input id="user" autocomplete="username" ${F}><input id="new" type="password" autocomplete="new-password" ${F}>
         <div style="height:900px">Terms</div><button id="go">Create account</button></form>`,
-    { generate_password: { state: 'done', password: 'made-up-generated', generated: 'history-1' }, keep_draft: { state: 'done', written: 'drafted' } });
+    { ...GENERATOR, ask_generator: { state: 'done', password: 'made-up-generated', generated: 'history-1' } });
     await page.locator('#user').fill('dana');
-    await page.locator('#new').click();
-    await settle(page);
-    await page.getByText(message('generatorApply'), { exact: true }).click();
+    await openGenerator(page, page.locator('#new'));
     await expect(page.locator('#new')).toHaveValue('made-up-generated');
     await page.locator('#go').click();
     const [ [ sent ] ] = await sentWith(page, REMEMBERED);

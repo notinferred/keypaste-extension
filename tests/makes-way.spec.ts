@@ -1,5 +1,5 @@
 import { test, expect, BrowserContext, Locator, Page } from '@playwright/test';
-import { afterAnswers, loadSite, message, pressOnceSeen, sentWith, settle } from './extension-stub';
+import { GENERATOR, afterAnswers, loadSite, message, pressOnceSeen, sentWith, settle } from './extension-stub';
 import { signIn, start } from './save-offers-harness';
 
 // What keypaste draws over a page gives way to the field the person goes to next. Each click is a press at the field's own place in the
@@ -62,9 +62,9 @@ test('Typing while keypaste is still being asked keeps the list from opening ove
 });
 
 test('Typing closes the password popup too, so the confirmation under it takes the click', async ({ page }) => {
-    await loadSite(page, SIGN_UP, { generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g' } });
+    await loadSite(page, SIGN_UP, GENERATOR);
     await clickAt(page, 'new');
-    await expect(page.locator('.kpxcPopup-value')).toBeVisible();
+    await expect(list(page)).toBeVisible();
     await settle(page);
     expect(await isCovered(page, 'again')).toBe(true);
 
@@ -108,7 +108,7 @@ test('After typing, Down and the icon open the list again, and Down stays the pa
 });
 
 test('In a comment box a password was made for, Down after typing moves the caret and opens nothing', async ({ page }) => {
-    await loadSite(page, '<textarea id="note" rows="4">one\ntwo</textarea>', { generate_password: { state: 'done', password: 'made-up-by-keypaste', generated: 'g' } });
+    await loadSite(page, '<textarea id="note" rows="4">one\ntwo</textarea>', GENERATOR);
     await page.locator('#note').click({ button: 'right' });
     await page.evaluate(() => window.runtimeListeners.forEach(listener => listener({ action: 'act_from_menu', act: 'make-password' })));
     await expect(list(page)).toBeVisible();
@@ -258,7 +258,8 @@ const signingUp = async (context: BrowserContext) => {
     const r = await start(context, { 'https://site.test/join': { body: LONG_SIGN_UP }, 'https://site.test/welcome': { body: '<h1>Account created</h1><a href="/out">Sign out</a>' } }, { features: [ 'saves', 'email' ] });
     await r.bg.evaluate(password => {
         window.vault = [];
-        keepass.generatePassword = async () => ({ state: 'done', password, generated: 'history-1' });
+        keepass.openGenerator = async () => ({ state: 'open', window: 'w1' });
+        keepass.askGenerator = async () => ({ state: 'done', password, generated: 'history-1' });
         keepass.writeLogin = async (_tab, [ action, , , { login, email, answer } ]) => {
             const draft = window.vault.find(kept => kept.isDraft && [ '', login ].includes(kept.username));
             if (action === kpActions.KEEP_DRAFT) {
@@ -281,10 +282,7 @@ const signingUp = async (context: BrowserContext) => {
     }
     const apply = async () => {
         await r.tab.locator('#user_password').click();
-        await expect(r.tab.locator('.kpxcPopup-value')).toBeVisible();
-        await settle(r.tab);
-        expect(await isCovered(r.tab, 'user_handle')).toBe(true);
-        await pressOnceSeen(r.tab, () => r.tab.getByRole('button', { name: message('generatorApply') }).click());
+        await pressOnceSeen(r.tab, () => r.tab.getByRole('button', { name: message('generatorOpen') }).click());
         await expect(r.tab.locator('#user_password')).toHaveValue(MADE);
         await expect(bar(r.tab)).toContainText(message('barDraftKept'));
     };

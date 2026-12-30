@@ -298,13 +298,7 @@
         "message": "Open in keypaste"
     },
     "generatorAsking": {
-        "message": "Asking keypaste for a password…"
-    },
-    "generatorFillsBoth": {
-        "message": "fills the password and its confirmation"
-    },
-    "generatorFillsOne": {
-        "message": "fills this field"
+        "message": "Opening keypaste's generator…"
     },
     "lockDatabase": {
         "message": "Lock vault",
@@ -631,131 +625,20 @@
     "generatorTitle": {
         "message": "Generate password"
     },
-    "generatorValue": {
-        "message": "Generated password"
+    "generatorOpen": {
+        "message": "Open generator"
     },
-    "generatorAnother": {
-        "message": "New value"
+    "generatorIsOpen": {
+        "message": "Choose a password in keypaste's window"
     },
-    "generatorCopy": {
-        "message": "Copy the generated value"
+    "generatorOutdated": {
+        "message": "Update the keypaste app first"
     },
-    "generatorApply": {
-        "message": "Apply"
+    "generatorNoField": {
+        "message": "This page takes no password here. Make it in keypaste."
     },
     "generatorClose": {
         "message": "Close"
-    },
-    "generatorChange": {
-        "message": "Change length or characters"
-    },
-    "generatorMore": {
-        "message": "More"
-    },
-    "generatorLengthLabel": {
-        "message": "Length"
-    },
-    "generatorCharactersUse": {
-        "message": "Use"
-    },
-    "generatorUpper": {
-        "message": "Upper case"
-    },
-    "generatorLower": {
-        "message": "Lower case"
-    },
-    "generatorDigits": {
-        "message": "Digits"
-    },
-    "generatorSymbols": {
-        "message": "Symbols"
-    },
-    "generatorUpperSaid": {
-        "message": "upper-case letters"
-    },
-    "generatorLowerSaid": {
-        "message": "lower-case letters"
-    },
-    "generatorDigitsSaid": {
-        "message": "numbers"
-    },
-    "generatorSymbolsSaid": {
-        "message": "symbols"
-    },
-    "generatorLetters": {
-        "message": "letters"
-    },
-    "generatorCharacters": {
-        "message": "characters"
-    },
-    "generatorAnd": {
-        "message": "$1 and $2"
-    },
-    "generatorNeeds": {
-        "message": "This site needs $1."
-    },
-    "generatorTakesBetween": {
-        "message": "This site takes $1 to $2 $3."
-    },
-    "generatorTakesUpTo": {
-        "message": "This site takes up to $1 $2."
-    },
-    "generatorTakesAtLeast": {
-        "message": "This site takes at least $1 $2."
-    },
-    "generatorTakesOnly": {
-        "message": "This site takes only $1."
-    },
-    "generatorPassword": {
-        "message": "Password"
-    },
-    "generatorPassphrase": {
-        "message": "Passphrase"
-    },
-    "generatorQuality": {
-        "message": "Password quality: $1"
-    },
-    "generatorWeak": {
-        "message": "Weak"
-    },
-    "generatorGood": {
-        "message": "Good"
-    },
-    "generatorStrong": {
-        "message": "Strong"
-    },
-    "generatorBits": {
-        "message": "$1 bits"
-    },
-    "generatorNoLookalikes": {
-        "message": "Avoid look-alikes, such as 0 and O"
-    },
-    "generatorWords": {
-        "message": "Words"
-    },
-    "generatorBetween": {
-        "message": "Between"
-    },
-    "generatorPoint": {
-        "message": "A full stop between the words"
-    },
-    "generatorLine": {
-        "message": "An underscore between the words"
-    },
-    "generatorComma": {
-        "message": "A comma between the words"
-    },
-    "generatorCapitals": {
-        "message": "First Capital"
-    },
-    "generatorNumber": {
-        "message": "Add a number"
-    },
-    "generatorNoKinds": {
-        "message": "Choose at least one kind of character."
-    },
-    "generatorRefused": {
-        "message": "keypaste didn't make a password. Try again, or change its length or characters."
     },
     "generatorNoneMade": {
         "message": "keypaste didn't make a password. Try again."
@@ -763,35 +646,14 @@
     "generatorPageChanged": {
         "message": "The page changed, so nothing was filled"
     },
-    "generatorPassphraseRefused": {
-        "message": "This site can't take this passphrase. Change it, or choose Password."
-    },
-    "generatorNotKept": {
-        "message": "keypaste couldn't keep this password, so it wasn't used. Try again or make a new one."
-    },
-    "generatorNotKeptLocked": {
-        "message": "keypaste is locked. Unlock it, then make a new password."
-    },
     "generatorCopied": {
         "message": "Copied. Copy something else once you have pasted it."
     },
     "generatorNotCopied": {
         "message": "The browser didn't let keypaste copy it."
     },
-    "generatorReady": {
-        "message": "A password is ready. Press Enter to apply it."
-    },
-    "generatorReadySettings": {
-        "message": "A password is ready. Press Enter to apply it, or Tab to change it."
-    },
     "generatorReadable": {
         "message": "This field shows what is typed, so anyone who sees the screen can read the password."
-    },
-    "generatorNoWayOut": {
-        "message": "This page takes no password here and doesn't let keypaste copy one. Make it in keypaste."
-    },
-    "generatorCopyShort": {
-        "message": "Copy"
     },
     "generatorNotTaken": {
         "message": "The site didn't take the password"
